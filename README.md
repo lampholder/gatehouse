@@ -3,7 +3,7 @@
 A macOS desktop app that sits between Claude Desktop and Google Drive. Claude only
 sees what the active profile allows, read-only, for a limited time. The full
 design is in [`docs/HANDOFF.md`](docs/HANDOFF.md); progress is in
-[`docs/progress.md`](docs/progress.md).
+[`docs/progress.md`](docs/progress.md). Releases: [`docs/release.md`](docs/release.md).
 
 ## Layout
 
