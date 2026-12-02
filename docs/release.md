@@ -51,23 +51,21 @@ Only the team's **Account Holder** can create Developer ID certificates.
 Store the `.p12` and its password in the team password manager. Delete the
 local copies once they're in GitHub.
 
-### 3. App Store Connect API key (for notarisation)
+### 3. Notarisation credentials (Apple ID)
 
-An API key is better than an Apple ID and app-specific password: it isn't tied
-to one person and can be revoked on its own.
+Gatehouse notarises with an Apple ID and an app-specific password, the same
+method as Wigwag.
 
-If your individual account doesn't offer team API keys, use an Apple ID
-instead: an [app-specific password](https://account.apple.com) plus your Team
-ID. The workflow then needs `APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID`
-in place of the three `APPLE_API_*` values. Tell Claude and it will switch
-the workflow over. Don't set both: the bundler prefers `APPLE_ID` whenever it
-is set, even if it's empty.
+1. At [account.apple.com](https://account.apple.com) → Sign-In and Security →
+   App-Specific Passwords, create one labelled `Gatehouse CI`. Use a new one
+   rather than Wigwag's, so either can be revoked on its own.
+2. Your Team ID is on the [membership page](https://developer.apple.com/account#MembershipDetailsCard).
+   It's the same as Wigwag's.
 
-1. [App Store Connect](https://appstoreconnect.apple.com/access/integrations/api)
-   → Users and Access → Integrations → *Team Keys* → generate a key with the
-   **Developer** role.
-2. Note the **Issuer ID** (above the table) and the **Key ID**.
-3. Download the `.p8` file. Apple only lets you download it once.
+(An App Store Connect API key would also work and isn't tied to a person's
+Apple ID. Switching needs `APPLE_API_ISSUER`, `APPLE_API_KEY` and
+`APPLE_API_KEY_PATH` in the workflow instead. Never set both sets: the bundler
+uses `APPLE_ID` whenever it is set, even if it's empty.)
 
 ### 4. GitHub environment and secrets
 
@@ -80,14 +78,21 @@ In the repository: Settings → Environments → **New environment** named
   rule `v*`, so no other ref can use the environment.
 - **Environment secrets** (not repository secrets):
 
-| Secret | Value |
-|---|---|
-| `APPLE_CERTIFICATE` | Contents of `Gatehouse.p12.b64` |
-| `APPLE_CERTIFICATE_PASSWORD` | The `.p12` export password |
-| `APPLE_SIGNING_IDENTITY` | e.g. `Developer ID Application: Element Ltd (ABCDE12345)` |
-| `APPLE_API_ISSUER` | Issuer ID from step 3 |
-| `APPLE_API_KEY` | Key ID from step 3 |
-| `APPLE_API_PRIVATE_KEY` | Full text of the `.p8` file, including the BEGIN/END lines |
+| Secret | Value | Same as Wigwag? |
+|---|---|---|
+| `APPLE_CERTIFICATE` | Base64 of the Developer ID `.p12` | Yes |
+| `APPLE_CERTIFICATE_PASSWORD` | The `.p12` export password | Yes |
+| `APPLE_SIGNING_IDENTITY` | e.g. `Developer ID Application: Tom Lant (ABCDE12345)` | Yes |
+| `APPLE_ID` | Your Apple ID email | Yes |
+| `APPLE_PASSWORD` | The `Gatehouse CI` app-specific password | No, a new one |
+| `APPLE_TEAM_ID` | Your Team ID | Yes |
+
+GitHub secrets can't be read back, so these come from wherever you kept the
+originals (password manager, or Keychain Access for the `.p12`), not from the
+Wigwag repo.
+
+Don't copy Wigwag's `TAURI_SIGNING_PRIVATE_KEY`. That's the updater key, and
+each app needs its own (see "Later").
 
 Also add a tag ruleset (Settings → Rules → Rulesets → New tag ruleset,
 target `v*`) that restricts creation, so only people allowed to release can
@@ -96,14 +101,14 @@ trigger the workflow.
 ### Why it's set up this way
 
 - Secrets are scoped to an environment with required reviewers, so a PR or
-  a stray workflow can't reach them.
+  a stray workflow can't reach them. (Wigwag uses repository secrets; an
+  environment is worth it here because Gatehouse guards Drive access.)
 - Third-party actions are pinned to commit SHAs, not tags. Update them on
   purpose, checking the diff.
 - The release job has no build cache, so a cache written by a PR build can't
   end up in a signed binary.
 - The bundler imports the certificate into a temporary keychain that is
-  thrown away with the runner. The API key file is written with mode 0600 and
-  deleted at the end.
+  thrown away with the runner.
 
 ## Cutting a release
 
@@ -131,8 +136,7 @@ APPLE_SIGNING_IDENTITY="Developer ID Application: …" npm run tauri build -- --
 codesign --verify --deep --strict --verbose=2 target/aarch64-apple-darwin/release/bundle/macos/Gatehouse.app
 ```
 
-Add `APPLE_API_ISSUER`, `APPLE_API_KEY` and `APPLE_API_KEY_PATH` to notarise
-as well.
+Add `APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID` to notarise as well.
 
 ## Later
 
@@ -142,5 +146,8 @@ as well.
 - **Universal binary**: one `.dmg` for both architectures needs `lipo` for the
   sidecar (`gatehouse-mcp-universal-apple-darwin`). Two `.dmg`s is simpler for now.
 - **Auto-update**: Tauri's updater uses its own signing key
-  (`TAURI_SIGNING_PRIVATE_KEY`), separate from Apple's. Not set up yet.
+  (`TAURI_SIGNING_PRIVATE_KEY`), separate from Apple's. Not set up yet. When
+  it is, generate a new key with `npm run tauri signer generate`; don't reuse
+  Wigwag's. Its public key is built into the app, so a shared key would let
+  anyone holding it ship updates to both apps.
 - **Windows and Linux**: separate signing setups, after macOS.
