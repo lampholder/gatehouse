@@ -1,0 +1,83 @@
+name: Release
+
+# Builds signed and notarised macOS bundles and attaches them to a draft
+# GitHub release. Triggered by pushing a tag like v0.1.0 that matches the
+# version in src-tauri/tauri.conf.json. See docs/release.md.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: macOS (${{ matrix.arch }})
+    # Signing secrets live in this environment, not at repo level, so they
+    # are only released to this job and only after a required reviewer approves.
+    environment: release
+    permissions:
+      contents: write # create the draft release and upload assets
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: aarch64
+            target: aarch64-apple-darwin
+          - arch: x86_64
+            target: x86_64-apple-darwin
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the tag matches the app version
+        run: |
+          app_version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          if [ "v${app_version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} doesn't match tauri.conf.json version ${app_version}"
+            exit 1
+          fi
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+
+      # No build cache here on purpose: a poisoned cache must never reach a signed build.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci
+
+      # The bundler imports APPLE_CERTIFICATE into a temporary keychain,
+      # signs the app and the gatehouse-mcp sidecar with the hardened
+      # runtime, then notarises and staples using the Apple ID and an
+      # app-specific password.
+      - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: Gatehouse ${{ github.ref_name }}
+          releaseBody: Signed and notarised macOS builds. Download the .dmg for your Mac (aarch64 for Apple silicon, x86_64 for Intel).
+          releaseDraft: true
+          prerelease: true
+          args: --target ${{ matrix.target }}
+
+      - name: Verify signature and notarisation
+        run: |
+          app=$(find "target/${{ matrix.target }}/release/bundle/macos" -maxdepth 1 -name '*.app' | head -1)
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign --verify --strict --verbose=2 "$app/Contents/MacOS/gatehouse-mcp"
+          codesign -dv --verbose=4 "$app/Contents/MacOS/gatehouse-mcp" 2>&1 | grep -E 'TeamIdentifier|flags=.*runtime'
+          spctl --assess --type execute --verbose=4 "$app"
+          xcrun stapler validate "$app"

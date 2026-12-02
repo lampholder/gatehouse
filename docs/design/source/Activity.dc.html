@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Gatehouse: activity log</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/compound/styles.css">
+<link rel="stylesheet" href="ds/compound/components/bundle.css">
+<script src="ds/compound/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:var(--cpd-color-bg-canvas-default)}
+a{color:var(--cpd-color-text-link-external)}a:hover{color:var(--cpd-color-blue-1200)}
+.ic{display:inline-block;flex:none;width:20px;height:20px;background-color:currentColor;-webkit-mask-position:center;mask-position:center;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-size:contain;mask-size:contain}
+.i-lock-solid{-webkit-mask-image:url(ds/compound/assets/icons/lock-solid.svg);mask-image:url(ds/compound/assets/icons/lock-solid.svg)}
+.i-search{-webkit-mask-image:url(ds/compound/assets/icons/search.svg);mask-image:url(ds/compound/assets/icons/search.svg)}
+.i-settings{-webkit-mask-image:url(ds/compound/assets/icons/settings.svg);mask-image:url(ds/compound/assets/icons/settings.svg)}
+.i-link{-webkit-mask-image:url(ds/compound/assets/icons/link.svg);mask-image:url(ds/compound/assets/icons/link.svg)}
+.i-overflow{-webkit-mask-image:url(ds/compound/assets/icons/overflow-horizontal.svg);mask-image:url(ds/compound/assets/icons/overflow-horizontal.svg)}
+.i-check-circle{-webkit-mask-image:url(ds/compound/assets/icons/check-circle-solid.svg);mask-image:url(ds/compound/assets/icons/check-circle-solid.svg)}
+.i-user{-webkit-mask-image:url(ds/compound/assets/icons/user-profile.svg);mask-image:url(ds/compound/assets/icons/user-profile.svg)}
+.navlink{text-decoration:none;color:var(--cpd-color-text-primary)}
+.navlink:hover{color:var(--cpd-color-text-primary);background:var(--cpd-color-bg-subtle-secondary)}
+.logrow:hover{background:var(--cpd-color-bg-action-secondary-hovered) !important}
+.mono{font-family:var(--font-mono)}
+</style>
+</helmet>
+<div style="min-height: 820px; display: flex; flex-wrap: wrap; font-family: var(--font-sans); color: var(--cpd-color-text-primary); background: var(--cpd-color-bg-canvas-default)">
+
+  <nav aria-label="Gatehouse" style="flex: 1 1 260px; box-sizing: border-box; padding: 20px 16px; display: flex; flex-direction: column; gap: 20px; border-right: 1px solid var(--cpd-color-separator-primary); background: var(--cpd-color-gray-100)">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 0 8px">
+      <span style="width: 32px; height: 32px; border-radius: 8px; background: var(--cpd-color-bg-accent-rest); color: var(--cpd-color-icon-on-solid-primary); display: flex; align-items: center; justify-content: center"><span class="ic i-lock-solid" style="width: 18px; height: 18px"></span></span>
+      <span style="font: var(--cpd-font-body-lg-semibold); letter-spacing: var(--cpd-font-letter-spacing-body-lg)">Gatehouse</span>
+    </div>
+    <section aria-label="Live session" style="border-radius: 12px; padding: 14px; background: var(--cpd-color-gradient-subtle-linear); border: 1px solid var(--cpd-color-border-accent-subtle); display: flex; flex-direction: column; gap: 6px">
+      <div style="display: flex; align-items: center; gap: 6px; font: var(--cpd-font-body-sm-semibold); color: var(--cpd-color-text-success-primary)"><span style="width: 8px; height: 8px; border-radius: 50%; background: var(--cpd-color-bg-accent-rest)"></span>Live for Claude</div>
+      <div style="font: var(--cpd-font-body-md-semibold)">Product research</div>
+      <div style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Ends 15:40 · 1 h 12 min left</div>
+    </section>
+    <div style="display: flex; flex-direction: column; gap: 2px">
+      <a class="navlink" href="Main.dc.html" style="display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: 8px; font: var(--cpd-font-body-md-medium)"><span class="ic i-user" style="color: var(--cpd-color-icon-secondary)"></span>Profiles</a>
+      <a class="navlink" href="#" aria-current="page" style="display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: 8px; font: var(--cpd-font-body-md-semibold); background: var(--cpd-color-bg-subtle-secondary)"><span class="ic i-overflow" style="color: var(--cpd-color-icon-primary)"></span>Activity</a>
+      <a class="navlink" href="Connect.dc.html" style="display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: 8px; font: var(--cpd-font-body-md-medium)"><span class="ic i-link" style="color: var(--cpd-color-icon-secondary)"></span>Connection</a>
+      <a class="navlink" href="#" style="display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: 8px; font: var(--cpd-font-body-md-medium)"><span class="ic i-settings" style="color: var(--cpd-color-icon-secondary)"></span>Settings</a>
+    </div>
+  </nav>
+
+  <main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 28px 32px 40px; display: flex; flex-direction: column; gap: 20px">
+    <header style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px">
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <h1 style="margin: 0; font: var(--cpd-font-heading-lg-semibold); letter-spacing: var(--cpd-font-letter-spacing-heading-lg)">Activity</h1>
+        <p style="margin: 0; font: var(--cpd-font-body-md-regular); color: var(--cpd-color-text-secondary)">Every call Claude made through Gatehouse today, and what it got back.</p>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+        <span style="display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: 9999px; background: var(--cpd-color-bg-success-subtle); color: var(--cpd-color-text-success-primary); font: var(--cpd-font-body-sm-semibold)"><span class="ic i-check-circle" style="width: 16px; height: 16px"></span>Hash chain intact · 1,284 entries</span>
+        <x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Button" kind="secondary" size="md">Export</x-import>
+      </div>
+    </header>
+
+    <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
+      <div role="group" aria-label="Filter events" style="display: flex; gap: 4px; flex-wrap: wrap">
+        <sc-for list="{{filters}}" as="f" hint-placeholder-count="4">
+          <button type="button" aria-pressed="{{f.on}}" onClick="{{f.pick}}" style="min-height: 36px; padding: 0 14px; border-radius: 9999px; border: 1px solid {{f.border}}; background: {{f.bg}}; color: {{f.color}}; font: var(--cpd-font-body-sm-semibold); cursor: pointer">{{f.label}}</button>
+        </sc-for>
+      </div>
+      <p style="margin: 0; font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Also sent to <span class="mono" style="color: var(--cpd-color-text-primary)">#gatehouse-audit:element.io</span> and the SIEM file</p>
+    </div>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start">
+      <section aria-label="Events" style="flex: 999 1 520px; min-width: 0; border: 1px solid var(--cpd-color-separator-primary); border-radius: 12px; overflow: hidden">
+        <div style="overflow-x: auto">
+          <div style="min-width: 600px">
+            <div style="display: grid; grid-template-columns: 76px 112px minmax(0, 1fr) 176px; gap: 12px; padding: 8px 16px; background: var(--cpd-color-gray-100); border-bottom: 1px solid var(--cpd-color-separator-primary); font: var(--cpd-font-body-xs-semibold); color: var(--cpd-color-text-secondary); letter-spacing: 0.02em">
+              <span>TIME</span><span>CALL</span><span>TARGET</span><span>DECISION</span>
+            </div>
+            <sc-for list="{{rows}}" as="r" hint-placeholder-count="8">
+              <button type="button" class="logrow" aria-pressed="{{r.on}}" onClick="{{r.pick}}" style="display: grid; grid-template-columns: 76px 112px minmax(0, 1fr) 176px; gap: 12px; align-items: center; width: 100%; min-height: 52px; padding: 6px 16px; border: 0; border-bottom: 1px solid var(--cpd-color-separator-secondary); border-left: 3px solid {{r.edge}}; background: {{r.bg}}; text-align: left; cursor: pointer; color: var(--cpd-color-text-primary); font: var(--cpd-font-body-sm-regular)">
+                <span class="mono" style="color: var(--cpd-color-text-secondary)">{{r.time}}</span>
+                <span class="mono" style="font-weight: 600">{{r.tool}}</span>
+                <span style="display: flex; flex-direction: column; min-width: 0">
+                  <span style="font: var(--cpd-font-body-md-medium); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.target}}</span>
+                  <span style="color: var(--cpd-color-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.sub}}</span>
+                </span>
+                <span style="justify-self: start; display: inline-flex; align-items: center; min-height: 24px; padding: 0 10px; border-radius: 9999px; background: {{r.badgeBg}}; color: {{r.badgeColor}}; font: var(--cpd-font-body-sm-semibold)">{{r.result}}</span>
+              </button>
+            </sc-for>
+          </div>
+        </div>
+      </section>
+
+      <aside aria-label="Event detail" style="flex: 1 1 320px; min-width: 0; border: 1px solid var(--cpd-color-separator-primary); border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 16px">
+        <div style="display: flex; flex-direction: column; gap: 6px">
+          <span style="align-self: flex-start; display: inline-flex; align-items: center; min-height: 24px; padding: 0 10px; border-radius: 9999px; background: {{d.badgeBg}}; color: {{d.badgeColor}}; font: var(--cpd-font-body-sm-semibold)">{{d.result}}</span>
+          <h2 style="margin: 0; font: var(--cpd-font-heading-sm-semibold); letter-spacing: var(--cpd-font-letter-spacing-heading-sm)">{{d.target}}</h2>
+          <p style="margin: 0; font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">{{d.time}} · <span class="mono">{{d.tool}}</span> · {{d.profile}}</p>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 4px">
+          <h3 style="margin: 0; font: var(--cpd-font-body-sm-semibold); color: var(--cpd-color-text-secondary)">Why</h3>
+          <p style="margin: 0; font: var(--cpd-font-body-md-regular)">{{d.why}}</p>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 4px">
+          <h3 style="margin: 0; font: var(--cpd-font-body-sm-semibold); color: var(--cpd-color-text-secondary)">What Claude received</h3>
+          <pre class="mono" style="margin: 0; padding: 12px; border-radius: 8px; background: var(--cpd-color-bg-subtle-secondary); font-size: 14px; line-height: 1.45; white-space: pre-wrap; word-break: break-word">{{d.reply}}</pre>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 4px">
+          <h3 style="margin: 0; font: var(--cpd-font-body-sm-semibold); color: var(--cpd-color-text-secondary)">Google audit log</h3>
+          <p style="margin: 0; font: var(--cpd-font-body-sm-regular)">{{d.google}}</p>
+        </div>
+        <p style="margin: 0; padding-top: 12px; border-top: 1px solid var(--cpd-color-separator-secondary); font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Entry <span class="mono" style="color: var(--cpd-color-text-primary)">{{d.hash}}</span> · chained to the entry before</p>
+      </aside>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":820}}'>
+var STAMP = '[Gatehouse] profile: Product research · read-only · ends 15:40';
+var EVENTS = [
+  { id: 'e1', time: '14:28:03', tool: 'read_file', kind: 'allowed', target: 'Matrix 2.0 migration spec', sub: 'Product › Specs', result: 'Allowed', profile: 'Product research',
+    why: 'Matched rule: include Product › Specs › Matrix 2.0 migration spec.',
+    reply: STAMP + '\n\n# Matrix 2.0 migration spec\n(4,812 words, plain text)', google: 'Recorded as a view by you, through the Gatehouse app.', hash: 'b41e…9c07' },
+  { id: 'e2', time: '14:27:51', tool: 'search', kind: 'filtered', target: '"pricing 2027"', sub: '9 matches in your Drive', result: 'Filtered · 3 of 9', profile: 'Product research',
+    why: 'Six matches sit outside this profile, five of them under Pricing drafts. They were dropped before Claude saw the results, and their names are not logged here.',
+    reply: STAMP + '\n\n3 results\n· Q1 themes\n· Customer asks tracker\n· Competitor battlecards', google: 'One search request under your name. Google does not know which results Gatehouse dropped.', hash: '07d2…a1f4' },
+  { id: 'e3', time: '14:27:40', tool: 'read_file', kind: 'blocked', target: '2027 price book draft', sub: 'Requested by file ID 1aF3…k9Qx', result: 'Blocked', profile: 'Product research',
+    why: 'Matched rule: exclude Product › Roadmap 2027 › Pricing drafts. Claude asked by ID, so Gatehouse walked the parent folders to find the rule.',
+    reply: STAMP + '\n\nError: this file is outside the active profile.', google: 'Nothing. The request never reached Google.', hash: 'e96c…3b58' },
+  { id: 'e4', time: '14:26:12', tool: 'list_folder', kind: 'allowed', target: 'Roadmap 2027', sub: '3 items returned, 1 hidden', result: 'Allowed · 1 hidden', profile: 'Product research',
+    why: 'Matched rule: include Product › Roadmap 2027. Pricing drafts is excluded, so it was left out of the listing.',
+    reply: STAMP + '\n\n· Q1 themes\n· Customer asks tracker', google: 'Recorded as a folder listing by you, through the Gatehouse app.', hash: '5a10…d2e9' },
+  { id: 'e5', time: '14:25:02', tool: 'session', kind: 'session', target: 'Session started', sub: 'Product research for 1 hour, from the tray', result: 'Session', profile: 'Product research',
+    why: 'You switched profile from the tray menu.', reply: 'Next call carries: profile changed to Product research. Results from earlier calls may no longer apply.', google: 'Not applicable.', hash: '2c7b…80aa' },
+  { id: 'e6', time: '14:25:01', tool: 'session', kind: 'session', target: 'Session ended', sub: 'Customer Success playbooks, switched away', result: 'Session', profile: 'Customer Success playbooks',
+    why: 'Ended early because you switched profile.', reply: 'Not sent to Claude.', google: 'Not applicable.', hash: 'f3e8…1c46' },
+  { id: 'e7', time: '13:41:17', tool: 'search', kind: 'blocked', target: '"renewal risk Q4"', sub: 'No session was active', result: 'Refused · no session', profile: 'None',
+    why: 'Claude called while no profile was live. Gatehouse refuses every call until you start a session.',
+    reply: '[Gatehouse] No active profile. Ask the user to start a session in Gatehouse.', google: 'Nothing. The request never reached Google.', hash: '9b55…6e12' },
+  { id: 'e8', time: '13:10:00', tool: 'session', kind: 'session', target: 'Session expired', sub: 'Customer Success playbooks, after 1 hour', result: 'Session', profile: 'Customer Success playbooks',
+    why: 'The session reached its end time.', reply: 'Not sent to Claude.', google: 'Not applicable.', hash: '4d0a…b7f3' }
+];
+var LOOK = {
+  allowed: { badgeBg: 'var(--cpd-color-bg-success-subtle)', badgeColor: 'var(--cpd-color-text-success-primary)', edge: 'transparent' },
+  filtered: { badgeBg: 'var(--cpd-color-bg-info-subtle)', badgeColor: 'var(--cpd-color-text-info-primary)', edge: 'var(--cpd-color-blue-900)' },
+  blocked: { badgeBg: 'var(--cpd-color-bg-critical-subtle)', badgeColor: 'var(--cpd-color-text-critical-primary)', edge: 'var(--cpd-color-border-critical-primary)' },
+  session: { badgeBg: 'var(--cpd-color-bg-subtle-secondary)', badgeColor: 'var(--cpd-color-text-secondary)', edge: 'transparent' }
+};
+var FILTERS = [['all', 'All'], ['allowed', 'Allowed'], ['blocked', 'Blocked and filtered'], ['session', 'Sessions']];
+function matches(f, k) { if (f === 'all') return true; if (f === 'blocked') return k === 'blocked' || k === 'filtered'; return f === k; }
+class Component extends DCLogic {
+  renderVals() {
+    var self = this, s = Object.assign({ f: 'all', sel: 'e3' }, this.state || {});
+    var rows = EVENTS.filter(function (e) { return matches(s.f, e.kind); }).map(function (e) {
+      var on = e.id === s.sel, lk = LOOK[e.kind];
+      return Object.assign({}, e, lk, { key: e.id, on: on ? 'true' : 'false', bg: on ? 'var(--cpd-color-bg-subtle-secondary)' : 'transparent', pick: function () { self.setState({ sel: e.id }); } });
+    });
+    var cur = EVENTS.filter(function (e) { return e.id === s.sel; })[0] || EVENTS[0];
+    var d = Object.assign({}, cur, LOOK[cur.kind]);
+    var filters = FILTERS.map(function (f) {
+      var on = s.f === f[0];
+      return { key: f[0], label: f[1], on: on ? 'true' : 'false', bg: on ? 'var(--cpd-color-text-primary)' : 'transparent', color: on ? 'var(--cpd-color-text-on-solid-primary)' : 'var(--cpd-color-text-primary)', border: on ? 'var(--cpd-color-text-primary)' : 'var(--cpd-color-border-interactive-secondary)', pick: function () { self.setState({ f: f[0] }); } };
+    });
+    return { rows: rows, d: d, filters: filters };
+  }
+}
+</script>
+</body>
+</html>

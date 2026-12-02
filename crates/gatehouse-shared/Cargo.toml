@@ -1,0 +1,11 @@
+[package]
+name = "gatehouse-shared"
+description = "Definitions shared by the Gatehouse app and its MCP sidecar: paths, tool list, fixed messages."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+dirs.workspace = true

@@ -1,0 +1,103 @@
+//! Shared app state, owned by the main process.
+//!
+//! The UI reads it through [`Core::subscribe`]; it never sees tokens.
+
+use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
+
+use serde::Serialize;
+use tokio::sync::watch;
+
+/// What the UI and the tray show. Cheap to clone; contains no secrets.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Snapshot {
+    /// Number of sidecar connections currently open (normally 0 or 1).
+    pub claude_connections: usize,
+    /// When Claude last called a tool, in milliseconds since the Unix epoch.
+    pub last_call_ms: Option<u64>,
+    /// Where the socket is listening, if it is.
+    pub socket_path: Option<String>,
+    /// Set if the socket server couldn't start.
+    pub socket_error: Option<String>,
+}
+
+/// Handle to the core state. Clone freely.
+#[derive(Clone)]
+pub struct Core {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    snapshot: Mutex<Snapshot>,
+    tx: watch::Sender<Snapshot>,
+}
+
+impl Default for Core {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Core {
+    pub fn new() -> Self {
+        let (tx, _rx) = watch::channel(Snapshot::default());
+        Self {
+            inner: Arc::new(Inner {
+                snapshot: Mutex::new(Snapshot::default()),
+                tx,
+            }),
+        }
+    }
+
+    /// Current state.
+    pub fn snapshot(&self) -> Snapshot {
+        self.lock().clone()
+    }
+
+    /// Receives every change to the snapshot.
+    pub fn subscribe(&self) -> watch::Receiver<Snapshot> {
+        self.inner.tx.subscribe()
+    }
+
+    pub(crate) fn update(&self, f: impl FnOnce(&mut Snapshot)) {
+        let snap = {
+            let mut guard = self.lock();
+            f(&mut guard);
+            guard.clone()
+        };
+        self.inner.tx.send_replace(snap);
+    }
+
+    /// Records that the socket server couldn't start, for the UI to show.
+    pub fn set_socket_error(&self, error: String) {
+        self.update(|s| {
+            s.socket_path = None;
+            s.socket_error = Some(error);
+        });
+    }
+
+    pub(crate) fn connection_opened(&self) {
+        self.update(|s| s.claude_connections += 1);
+    }
+
+    pub(crate) fn connection_closed(&self) {
+        self.update(|s| s.claude_connections = s.claude_connections.saturating_sub(1));
+    }
+
+    pub(crate) fn record_call(&self) {
+        let ms = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .ok();
+        self.update(|s| s.last_call_ms = ms);
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Snapshot> {
+        // A panic while holding this lock can't leave the snapshot in an
+        // unsafe state (it's display data only), so recover from poisoning.
+        self.inner
+            .snapshot
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+}
