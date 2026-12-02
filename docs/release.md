@@ -16,11 +16,19 @@ every pull request. It never sees signing secrets.
 You need a paid Apple Developer Program membership. A free account can sign
 but can't notarise, so Gatehouse would still be blocked by Gatekeeper.
 
-Decide which team signs Gatehouse: Element's organisation team for anything
-people outside the team will install, or a personal team for early testing.
-The Team ID becomes part of the app's identity, and the later hardening
-(spec 3.3: check the sidecar's code signature matches our Team ID) depends on
-it. Changing teams later is possible but disruptive, so it's best decided now.
+**Decision (2026-12-02): the proof of concept is signed with the owner's
+personal Apple Developer account.** With an individual membership you are the
+Account Holder, so you can do every step below yourself. The certificate
+name, and so what macOS shows as the developer, will be your own name.
+
+Moving to Element's organisation team later means:
+- a new certificate and Team ID, and new values for the signing secrets;
+- the Keychain entry holding the Google refresh token is tied to the signing
+  identity, so after the switch macOS will ask for access once or users will
+  need to sign in again;
+- the spec 3.3 hardening (sidecar signature must match our Team ID) should
+  read the Team ID from the app's own signature at runtime, not hard-code it,
+  so the switch needs no code change.
 
 ### 2. Developer ID Application certificate
 
@@ -47,6 +55,13 @@ local copies once they're in GitHub.
 
 An API key is better than an Apple ID and app-specific password: it isn't tied
 to one person and can be revoked on its own.
+
+If your individual account doesn't offer team API keys, use an Apple ID
+instead: an [app-specific password](https://account.apple.com) plus your Team
+ID. The workflow then needs `APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID`
+in place of the three `APPLE_API_*` values. Tell Claude and it will switch
+the workflow over. Don't set both: the bundler prefers `APPLE_ID` whenever it
+is set, even if it's empty.
 
 1. [App Store Connect](https://appstoreconnect.apple.com/access/integrations/api)
    → Users and Access → Integrations → *Team Keys* → generate a key with the
