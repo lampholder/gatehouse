@@ -1,0 +1,24 @@
+[workspace]
+resolver = "3"
+members = ["crates/gatehouse-shared", "crates/gatehouse-core", "crates/gatehouse-mcp", "src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+[workspace.dependencies]
+gatehouse-shared = { path = "crates/gatehouse-shared" }
+gatehouse-core = { path = "crates/gatehouse-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tracing = "0.1"
+tokio = { version = "1", default-features = false }
+dirs = "7"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

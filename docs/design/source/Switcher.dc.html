@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Gatehouse: tray switcher</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/compound/styles.css">
+<link rel="stylesheet" href="ds/compound/components/bundle.css">
+<script src="ds/compound/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:var(--cpd-color-text-link-external)}a:hover{color:var(--cpd-color-blue-1200)}
+.ic{display:inline-block;flex:none;width:20px;height:20px;background-color:currentColor;-webkit-mask-position:center;mask-position:center;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-size:contain;mask-size:contain}
+.i-lock-solid{-webkit-mask-image:url(ds/compound/assets/icons/lock-solid.svg);mask-image:url(ds/compound/assets/icons/lock-solid.svg)}
+.i-error{-webkit-mask-image:url(ds/compound/assets/icons/error.svg);mask-image:url(ds/compound/assets/icons/error.svg)}
+.i-info{-webkit-mask-image:url(ds/compound/assets/icons/info.svg);mask-image:url(ds/compound/assets/icons/info.svg)}
+.opt:hover{background:var(--cpd-color-bg-action-secondary-hovered) !important}
+</style>
+</helmet>
+<div style="width: 480px; height: 780px; box-sizing: border-box; padding: 24px 40px; background: var(--cpd-color-bg-subtle-secondary); font-family: var(--font-sans); color: var(--cpd-color-text-primary); display: flex; justify-content: center; align-items: flex-start">
+  <div role="dialog" aria-label="Gatehouse" style="width: 400px; box-sizing: border-box; background: var(--cpd-color-bg-canvas-default); border-radius: 16px; box-shadow: var(--cpd-shadow-menu); padding: 16px; display: flex; flex-direction: column; gap: 14px">
+    <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+      <div style="display: flex; align-items: center; gap: 8px">
+        <span style="width: 28px; height: 28px; border-radius: 7px; background: var(--cpd-color-bg-accent-rest); color: var(--cpd-color-icon-on-solid-primary); display: flex; align-items: center; justify-content: center"><span class="ic i-lock-solid" style="width: 16px; height: 16px"></span></span>
+        <span style="font: var(--cpd-font-body-md-semibold)">Gatehouse</span>
+      </div>
+      <span style="display: inline-flex; align-items: center; gap: 6px; font: var(--cpd-font-body-sm-medium); color: var(--cpd-color-text-success-primary)"><span style="width: 8px; height: 8px; border-radius: 50%; background: var(--cpd-color-bg-accent-rest)"></span>Claude connected</span>
+    </div>
+
+    <section aria-label="Live now" style="border-radius: 12px; padding: 12px; background: var(--cpd-color-gradient-subtle-linear); border: 1px solid var(--cpd-color-border-accent-subtle); display: flex; flex-direction: column; gap: 6px">
+      <div style="display: flex; justify-content: space-between; gap: 8px; font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)"><span style="font: var(--cpd-font-body-sm-semibold); color: var(--cpd-color-text-success-primary)">Live now</span><span>47 min left</span></div>
+      <div style="font: var(--cpd-font-body-md-semibold)">Product research</div>
+      <div style="height: 4px; border-radius: 2px; background: var(--cpd-color-alpha-gray-400)"><div style="width: 22%; height: 4px; border-radius: 2px; background: var(--cpd-color-bg-accent-rest)"></div></div>
+      <div style="display: flex; gap: 8px; margin-top: 4px">
+        <x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Button" kind="secondary" size="md">Add 30 min</x-import>
+        <x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Button" kind="tertiary" size="md" destructive="{{yes}}">End now</x-import>
+      </div>
+    </section>
+
+    <fieldset style="border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px">
+      <legend style="padding: 0 0 6px; font: var(--cpd-font-body-sm-semibold); color: var(--cpd-color-text-secondary)">Switch to</legend>
+      <sc-for list="{{profiles}}" as="p" hint-placeholder-count="3">
+        <button type="button" class="opt" role="radio" aria-checked="{{p.on}}" onClick="{{p.pick}}" style="display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 6px 10px; border: 0; border-radius: 8px; background: {{p.bg}}; text-align: left; cursor: pointer; color: var(--cpd-color-text-primary)">
+          <span style="width: 18px; height: 18px; box-sizing: border-box; border-radius: 50%; border: {{p.ring}}; flex: none"></span>
+          <span style="display: flex; flex-direction: column; min-width: 0">
+            <span style="font: var(--cpd-font-body-md-medium)">{{p.name}}</span>
+            <span style="font: var(--cpd-font-body-sm-regular); color: {{p.metaColor}}">{{p.meta}}</span>
+          </span>
+        </button>
+      </sc-for>
+    </fieldset>
+
+    <div style="display: flex; flex-direction: column; gap: 8px">
+      <span style="font: var(--cpd-font-body-sm-semibold); color: var(--cpd-color-text-secondary)">For</span>
+      <div role="group" aria-label="Session length" style="display: flex; flex-wrap: wrap; gap: 6px">
+        <sc-for list="{{lens}}" as="l" hint-placeholder-count="4">
+          <button type="button" aria-pressed="{{l.on}}" onClick="{{l.pick}}" style="min-height: 36px; padding: 0 12px; border-radius: 9999px; border: 1px solid {{l.border}}; background: {{l.bg}}; color: {{l.color}}; font: var(--cpd-font-body-sm-semibold); cursor: pointer">{{l.label}}</button>
+        </sc-for>
+      </div>
+    </div>
+
+    <div style="display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 8px; background: var(--cpd-color-bg-info-subtle)">
+      <span class="ic i-info" style="width: 18px; height: 18px; color: var(--cpd-color-icon-info-primary); margin-top: 2px"></span>
+      <span style="font: var(--cpd-font-body-sm-regular)">Open chats may still hold file names and text from Product research. Start a new chat after switching.</span>
+    </div>
+    <sc-if value="{{wide}}" hint-placeholder-val="{{no}}">
+      <div style="display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 8px; background: var(--cpd-color-bg-critical-subtle)">
+        <span class="ic i-error" style="width: 18px; height: 18px; color: var(--cpd-color-icon-critical-primary); margin-top: 2px"></span>
+        <span style="font: var(--cpd-font-body-sm-regular)">Claude will be able to read anything you can open, including Finance and Legal. Capped at 1 hour.</span>
+      </div>
+    </sc-if>
+
+    <x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Button" kind="primary" size="lg" destructive="{{wide}}">{{cta}}</x-import>
+    <div style="display: flex; justify-content: space-between; font: var(--cpd-font-body-sm-semibold)">
+      <a href="Main.dc.html">Open Gatehouse</a>
+      <a href="Activity.dc.html">Activity</a>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":480,"height":780}}'>
+var PROFILES = [
+  { id: 'cs', name: 'Customer Success playbooks', meta: '1 drive · read-only' },
+  { id: 'battle', name: 'Battlecard refresh', meta: '2 folders · can edit' },
+  { id: 'all', name: 'Everything I can open', meta: 'No limit beyond your own access', wide: true }
+];
+var LENS = [['30m', '30 min'], ['1h', '1 hour'], ['4h', '4 hours'], ['eod', 'Until 18:00']];
+var LABEL = { '30m': '30 minutes', '1h': '1 hour', '4h': '4 hours', 'eod': 'until 18:00' };
+class Component extends DCLogic {
+  renderVals() {
+    var self = this, s = Object.assign({ pick: 'cs', len: '1h' }, this.state || {});
+    var cur = PROFILES.filter(function (p) { return p.id === s.pick; })[0];
+    var len = cur.wide && s.len !== '30m' ? '1h' : s.len;
+    var profiles = PROFILES.map(function (p) {
+      var on = p.id === s.pick;
+      return {
+        key: p.id, name: p.name, meta: p.meta, on: on ? 'true' : 'false',
+        bg: on ? 'var(--cpd-color-bg-subtle-secondary)' : 'transparent',
+        ring: on ? '5px solid var(--cpd-color-bg-accent-rest)' : '2px solid var(--cpd-color-border-interactive-primary)',
+        metaColor: p.wide ? 'var(--cpd-color-text-critical-primary)' : 'var(--cpd-color-text-secondary)',
+        pick: function () { self.setState({ pick: p.id }); }
+      };
+    });
+    var lens = LENS.map(function (l) {
+      var on = len === l[0], blocked = cur.wide && (l[0] === '4h' || l[0] === 'eod');
+      return {
+        key: l[0], label: l[1], on: on ? 'true' : 'false',
+        bg: on ? 'var(--cpd-color-text-primary)' : 'transparent',
+        color: on ? 'var(--cpd-color-text-on-solid-primary)' : (blocked ? 'var(--cpd-color-text-disabled)' : 'var(--cpd-color-text-primary)'),
+        border: on ? 'var(--cpd-color-text-primary)' : 'var(--cpd-color-border-interactive-secondary)',
+        pick: function () { if (!blocked) self.setState({ len: l[0] }); }
+      };
+    });
+    return { yes: true, no: false, profiles: profiles, lens: lens, wide: !!cur.wide, cta: 'Switch for ' + LABEL[len] };
+  }
+}
+</script>
+</body>
+</html>
