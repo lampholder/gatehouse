@@ -158,19 +158,6 @@ impl T {
         p
     }
 
-    async fn unrestricted(&self) -> Profile {
-        let p = self
-            .profiles
-            .list()
-            .await
-            .profiles
-            .into_iter()
-            .find(|p| p.unrestricted)
-            .unwrap();
-        self.sessions.start(&p, SessionLength::Hour).unwrap();
-        p
-    }
-
     async fn call(&self, tool: &str, args: Value) -> Reply {
         self.gate
             .call(&self.conn, tool, args)
@@ -422,18 +409,17 @@ async fn list_roots_gives_the_includes() {
 }
 
 #[tokio::test]
-async fn list_roots_when_unrestricted() {
+async fn a_profile_with_no_rules_sees_nothing() {
     let t = T::new().await;
-    t.unrestricted().await;
+    t.start("Empty", Vec::new()).await;
     let b = body(&t.call(names::LIST_ROOTS, json!({})).await);
-    let ids: Vec<_> = b["roots"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|r| r["id"].as_str().unwrap())
-        .collect();
-    assert_eq!(ids, ["my-root", "d-product", "d-sales"]);
-    assert_eq!(t.last().reason, Some("unrestricted"));
+    assert_eq!(b["roots"], json!([]));
+    let r = t
+        .call(names::READ_FILE, json!({"file_id": "x-diary"}))
+        .await;
+    assert!(r.is_error);
+    assert!(!r.text.contains("dear diary"));
+    assert_eq!(t.last().reason, Some("no_matching_rule"));
 }
 
 #[tokio::test]
@@ -768,21 +754,6 @@ async fn shortcuts_read_their_target_only_if_allowed() {
     t.start("Sales", sales).await;
     let r = t.call(names::READ_FILE, json!({"file_id": "s-spec"})).await;
     assert!(r.text.contains("id=x-spec name=\"Sales spec\""));
-}
-
-#[tokio::test]
-async fn unrestricted_reads_anything_the_user_can() {
-    let t = T::new().await;
-    t.unrestricted().await;
-    let r = t
-        .call(names::READ_FILE, json!({"file_id": "x-diary"}))
-        .await;
-    assert!(r.text.contains("dear diary"));
-    assert_eq!(t.last().reason, Some("unrestricted"));
-    let r = t
-        .call(names::GET_METADATA, json!({"file_id": "no-such"}))
-        .await;
-    assert!(r.is_error);
 }
 
 #[test]

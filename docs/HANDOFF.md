@@ -130,7 +130,7 @@ decide(chain, rules):
 Notes:
 - A shared drive's root folder id equals its `driveId`. A drive-level rule targets that id.
 - The My Drive root is resolved once via `files.get('root')` and cached for the session.
-- The "Everything I can open" profile is a flag (`unrestricted: true`), not a rule. It allows any item the user can open. Its sessions are capped at 60 minutes and the UI shows it in red.
+- There is no unrestricted profile. Every allow comes from an include rule, so a profile with no rules allows nothing. (An earlier draft had an "Everything I can open" profile; it was removed. Gatehouse drops one from an older `profiles.json` on load.)
 
 ### 5.3 Building the ancestor chain (I/O layer)
 
@@ -233,7 +233,6 @@ This doesn't stop prompt injection, but it gives the model a clear boundary and 
 - Start (from the UI or tray), extend (+30 min), end now. Expiry is checked on every call and also by a timer that updates the UI.
 - **Sessions don't survive a restart.** Launching the app always starts in `none`. Fail closed.
 - Saving changes to the active profile applies on the next call; log a `profile_saved` event.
-- Unrestricted profile: max 60 minutes, extensions capped at the same total.
 
 ### 7.2 Audit log
 
@@ -249,7 +248,7 @@ This doesn't stop prompt injection, but it gives the model a clear boundary and 
 
 - `event`: `tool_call`, `session_start`, `session_end`, `session_expired`, `profile_saved`, `auth_signed_in`, `auth_needs_sign_in`, `app_start`, `app_quit`.
 - `decision`: `allow`, `deny`, `filtered`, `refused_no_session`, `error`.
-- `reason` codes: `rule_include`, `excluded_by_rule`, `no_matching_rule`, `ambiguous_ancestry`, `orphan`, `lookup_failed`, `ancestry_too_deep`, `shortcut_unresolvable`, `trashed`, `unsupported_type`, `no_session`, `needs_sign_in`, `unrestricted`.
+- `reason` codes: `rule_include`, `excluded_by_rule`, `no_matching_rule`, `ambiguous_ancestry`, `orphan`, `lookup_failed`, `ancestry_too_deep`, `shortcut_unresolvable`, `trashed`, `unsupported_type`, `no_session`, `needs_sign_in`.
 - **Never log** file content, search terms (log `query_len` only) or names of filtered-out results. File names of *allowed* items may go in the UI's in-memory view, but not in the JSONL.
 - `hash = sha256(prev_hash_bytes || canonical_json(entry_without_hash))`, where `prev_hash_bytes` is the 32 raw bytes decoded from the hex `prev` (not the hex string), and `canonical_json` is RFC 8785 (JCS): sorted keys, no whitespace, JCS number and string escaping, UTF-8. `hash` and `prev` are lowercase hex. The first entry's `prev` is 64 zeros.
 - Verify the chain on startup and on demand. Any mismatch shows a red banner in the UI and is logged as an event.
@@ -283,7 +282,7 @@ This doesn't stop prompt injection, but it gives the model a clear boundary and 
 | `design/screens/04-activity-log.png` | Activity, with a blocked call selected |
 | `design/screens/05-connection.png` | Connection |
 | `design/screens/06-tray-switcher.png` | Tray popover |
-| `design/screens/07-tray-switcher-unrestricted.png` | Tray popover with "Everything I can open" selected |
+| `design/screens/07-tray-switcher-unrestricted.png` | Tray popover with "Everything I can open" selected. That profile has since been removed (5.2), so ignore this screen. |
 
 Screenshots are at 2x. **Treat them as the visual target, and take exact values from the source.** `design/source/*.dc.html` holds the markup each screenshot was rendered from. It's a design-tool format: plain HTML and inline CSS, plus `{{holes}}`, `<sc-for>`, `<sc-if>` for loops and conditions, and `<x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Button">` for Compound components (map these to `@vector-im/compound-web`). Every colour, font and radius in it is a Compound token (`var(--cpd-…)`), so copy the token names, not hex values. The script at the bottom of `Main.dc.html` is a working reference for the tri-state tree logic (`effOf`, `descHas`, `normalise`); port it to the Rust policy module and its tests.
 
@@ -297,7 +296,7 @@ Use Compound throughout: Inter, a neutral palette, pill buttons, green for the a
 
 - App name and mark.
 - **Live session card** (subtle green gradient): profile name, end time, time left, a progress bar, and "Extend" and "End now" buttons. With no session, show "Nothing live" and a "Start session" button.
-- **Profiles list**: name and a one-line summary. The active one has a green dot. The unrestricted profile's summary is in critical red. A "+" button creates a profile.
+- **Profiles list**: name and a one-line summary. The active one has a green dot. A "+" button creates a profile. On first run there are no profiles.
 - Navigation: Profiles, Activity, Connection, Settings.
 
 ### 9.2 Profile editor
@@ -341,10 +340,9 @@ Four cards:
 - Status: "Claude connected" when the sidecar is connected.
 - Live card: profile, time left, progress, "Add 30 min" and "End now".
 - "Switch to": radio list of the other profiles.
-- "For": length chips. When the unrestricted profile is selected, only 30 min and 1 hour are allowed.
+- "For": length chips. "Until 18:00" is disabled after 18:00.
 - Info note: "Open chats may still hold file names and text from <current profile>. Start a new chat after switching."
-- Critical note when the unrestricted profile is selected.
-- Primary button "Switch for <length>". It turns destructive red when the unrestricted profile is selected.
+- Primary button "Switch for <length>" ("Start for <length>" when nothing is live).
 - Links: Open Gatehouse, Activity.
 
 ---
@@ -352,7 +350,7 @@ Four cards:
 ## 10. Storage
 
 `~/Library/Application Support/Gatehouse/` (directory mode 0700):
-- `profiles.json`: `{ "version": 1, "profiles": [ { "id", "name", "unrestricted": false, "allow_edits": false, "default_length": "30m|1h|4h|until_18", "rules": [ { "id", "target_id", "target_kind": "drive|folder|file", "effect": "include|exclude", "display_path", "drive_id", "ancestor_ids": [] } ], "created_at", "updated_at" } ] }`. `ancestor_ids` is where the target sat in the editor's tree when it was ticked (outermost first); the editor uses it for the tri-state display and tidying, and enforcement never does (5.2 always uses a fresh chain). A rule on a shortcut targets the shortcut's target. Mode 0600. If the file can't be read, Gatehouse refuses to write it rather than replace it.
+- `profiles.json`: `{ "version": 1, "profiles": [ { "id", "name", "allow_edits": false, "default_length": "30m|1h|4h|until_18", "rules": [ { "id", "target_id", "target_kind": "drive|folder|file", "effect": "include|exclude", "display_path", "drive_id", "ancestor_ids": [] } ], "created_at", "updated_at" } ] }`. `ancestor_ids` is where the target sat in the editor's tree when it was ticked (outermost first); the editor uses it for the tri-state display and tidying, and enforcement never does (5.2 always uses a fresh chain). A rule on a shortcut targets the shortcut's target. Mode 0600. If the file can't be read, Gatehouse refuses to write it rather than replace it.
 - `audit/*.jsonl`
 - `mcp.sock`
 - `account.json` (mode 0600): `{ "email", "name" }` of the signed-in Google account, so the Keychain item (keyed by email) can be found after a restart. Nothing secret.
@@ -373,7 +371,7 @@ Every item needs a test or a code-review note in the PR that closes it.
 - [ ] `q` strings are escaped, with tests covering injection attempts.
 - [ ] Size and character caps on all content.
 - [ ] No content, search terms or filtered-out names in logs, including `tracing` output.
-- [ ] Sessions reset to none on launch. Unrestricted sessions are capped at 60 minutes.
+- [ ] Sessions reset to none on launch. There is no unrestricted profile.
 - [ ] Tauri v2 capabilities restricted to the commands the UI needs. Strict CSP. No remote content loaded in the webview.
 - [ ] The client secret isn't committed. `.env*` is in `.gitignore`.
 
@@ -381,7 +379,7 @@ Every item needs a test or a code-review note in the PR that closes it.
 
 ## 12. Testing
 
-- `policy`: table-driven unit tests covering every checkbox transition in 9.2, nested include/exclude/include, a rule on a drive root, the unrestricted flag, empty rules, and redundant-rule cleanup. Add property tests: with no include rule in the chain, the result is always deny.
+- `policy`: table-driven unit tests covering every checkbox transition in 9.2, nested include/exclude/include, a rule on a drive root, empty rules, and redundant-rule cleanup. Add property tests: with no include rule in the chain, the result is always deny.
 - `drive`: a trait with a fake in-memory Drive (a tree with shared drives, My Drive, shortcuts, multiple parents, trashed items and orphans) for integration tests of `resolve`, `list_folder` and `search` filtering.
 - MCP: run against the official MCP Inspector (`npx @modelcontextprotocol/inspector`) through the sidecar. Check that the fallback server works with the app closed.
 - Audit: append, verify, tamper with one byte, and check that verification fails at the right `seq`.

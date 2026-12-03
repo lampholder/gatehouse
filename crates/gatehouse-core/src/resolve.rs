@@ -20,13 +20,6 @@ use crate::policy::{self, AllowedBy, Decision, DenyReason, Rule};
 pub const FOLDER_TTL: Duration = Duration::from_secs(10 * 60);
 pub const MAX_DEPTH: usize = 50;
 
-/// What the active profile says, for one call.
-#[derive(Clone, Copy)]
-pub struct Scope<'a> {
-    pub rules: &'a [Rule],
-    pub unrestricted: bool,
-}
-
 /// Short-lived; boxing the file would buy nothing.
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,9 +82,9 @@ impl Resolver {
     }
 
     /// Fetches `id` fresh and decides on it.
-    pub async fn resolve(&self, scope: Scope<'_>, id: &str) -> Result<Outcome, AuthError> {
+    pub async fn resolve(&self, rules: &[Rule], id: &str) -> Result<Outcome, AuthError> {
         match self.api.get_file(id).await {
-            Ok(meta) => self.resolve_meta(scope, meta).await,
+            Ok(meta) => self.resolve_meta(rules, meta).await,
             Err(e) => {
                 auth_error(e)?;
                 Ok(Outcome::Denied(DenyReason::LookupFailed))
@@ -102,7 +95,7 @@ impl Resolver {
     /// Decides on metadata fetched moments ago (a search result).
     pub async fn resolve_meta(
         &self,
-        scope: Scope<'_>,
+        rules: &[Rule],
         meta: DriveFile,
     ) -> Result<Outcome, AuthError> {
         if meta.trashed {
@@ -127,14 +120,7 @@ impl Resolver {
         } else {
             meta
         };
-        if scope.unrestricted {
-            return Ok(Outcome::Allowed {
-                file: meta,
-                by: AllowedBy::Unrestricted,
-            });
-        }
-
-        let decision = match self.walk(scope, &meta).await? {
+        let decision = match self.walk(rules, &meta).await? {
             Ok(d) => d,
             Err(reason) => Decision::Deny(reason),
         };
@@ -148,7 +134,7 @@ impl Resolver {
     /// the inner one for a chain that couldn't be built.
     async fn walk(
         &self,
-        scope: Scope<'_>,
+        rules: &[Rule],
         meta: &DriveFile,
     ) -> Result<Result<Decision, DenyReason>, AuthError> {
         let root = match self.root_id().await {
@@ -162,16 +148,16 @@ impl Resolver {
         let mut node = meta.clone();
         for _ in 0..MAX_DEPTH {
             if node.is_shared_drive_root() || node.id == root {
-                return Ok(Ok(policy::decide(scope.rules, false, &chain)));
+                return Ok(Ok(policy::decide(rules, &chain)));
             }
             let parent = match node.parents.as_slice() {
-                [] => return Ok(Ok(orphan(scope, &chain))),
+                [] => return Ok(Ok(orphan(rules, &chain))),
                 [one] => one.clone(),
                 _ => return Ok(Err(DenyReason::AmbiguousAncestry)),
             };
             node = match self.folder(&parent).await {
                 Ok(f) => f,
-                Err(DriveError::NotFound) => return Ok(Ok(orphan(scope, &chain))),
+                Err(DriveError::NotFound) => return Ok(Ok(orphan(rules, &chain))),
                 Err(e) => {
                     auth_error(e)?;
                     return Ok(Err(DenyReason::LookupFailed));
@@ -211,8 +197,8 @@ impl Resolver {
 }
 
 /// Q2: decide on what can be seen; no rule there means `orphan`.
-fn orphan(scope: Scope<'_>, chain: &[String]) -> Decision {
-    match policy::decide(scope.rules, false, chain) {
+fn orphan(rules: &[Rule], chain: &[String]) -> Decision {
+    match policy::decide(rules, chain) {
         Decision::Deny(DenyReason::NoMatchingRule) => Decision::Deny(DenyReason::Orphan),
         d => d,
     }
@@ -281,15 +267,8 @@ mod tests {
         }
     }
 
-    fn scope(rules: &[Rule]) -> Scope<'_> {
-        Scope {
-            rules,
-            unrestricted: false,
-        }
-    }
-
     async fn check(r: &Resolver, rules: &[Rule], id: &str) -> Outcome {
-        r.resolve(scope(rules), id).await.unwrap()
+        r.resolve(rules, id).await.unwrap()
     }
 
     fn by(rule: &str) -> AllowedBy {
@@ -470,36 +449,6 @@ mod tests {
         assert_eq!(
             check(&r, &rules, "f59").await,
             denied(DenyReason::AncestryTooDeep)
-        );
-    }
-
-    #[tokio::test]
-    async fn unrestricted_allows_what_the_user_can_open() {
-        let (_, r) = resolver();
-        let s = Scope {
-            rules: &[],
-            unrestricted: true,
-        };
-        let out = r.resolve(s, "x-two").await.unwrap();
-        assert!(matches!(
-            out,
-            Outcome::Allowed {
-                by: AllowedBy::Unrestricted,
-                ..
-            }
-        ));
-        // ...but not trashed items, and shortcuts still go to the target.
-        assert_eq!(
-            r.resolve(s, "x-old").await.unwrap(),
-            denied(DenyReason::Trashed)
-        );
-        assert_eq!(
-            r.resolve(s, "s-spec").await.unwrap().allowed().unwrap().id,
-            "x-spec"
-        );
-        assert_eq!(
-            r.resolve(s, "no-such").await.unwrap(),
-            denied(DenyReason::LookupFailed)
         );
     }
 }

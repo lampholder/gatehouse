@@ -28,9 +28,6 @@ export interface SessionView {
   profile_id: string;
   started_at_ms: number;
   ends_at_ms: number;
-  unrestricted: boolean;
-  /** Whether "Add 30 min" would do anything. */
-  can_extend: boolean;
 }
 
 export const getStatus = (): Promise<Status> => invoke<Status>("get_status");
@@ -95,7 +92,6 @@ export type SessionLength = "30m" | "1h" | "4h" | "until_18";
 export interface Profile {
   id: string;
   name: string;
-  unrestricted: boolean;
   allow_edits: boolean;
   default_length: SessionLength;
   rules: Rule[];

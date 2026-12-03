@@ -297,3 +297,19 @@ access after a rebuild. "Always Allow" is fine for dev.
 - Sidecar end to end: `read_file` with no session.
 - Not checked: the tray popover, the dialog and the live card. The UI builds
   and type-checks but hasn't run here; it needs a look on a Mac.
+
+## Decision: no unrestricted profile (2026-12-03)
+
+The M3 choices were confirmed, except unrestricted sessions, which aren't
+wanted. "Everything I can open" is gone:
+- `policy::decide` has no unrestricted flag; every allow is an include
+  rule. The `unrestricted` audit reason is gone.
+- Profiles have no `unrestricted` field. First run starts with no profiles.
+  Loading a `profiles.json` that has an unrestricted profile drops it and
+  rewrites the file.
+- Sessions have no 60-minute cap, so "Add 30 min" always works and the
+  session view lost `unrestricted` and `can_extend`.
+- UI: no red profile, critical note or destructive Switch button. The
+  sidebar and switcher say what to do when there are no profiles.
+- Spec 5.2, 7.1, 7.2, 9.1, 9.5, 10 and 11 updated. Design screen 07 is
+  marked as out of date.

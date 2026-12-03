@@ -457,10 +457,6 @@ body {
   color: var(--cpd-color-text-secondary);
 }
 
-.gh-profile-sub--critical {
-  color: var(--cpd-color-text-critical-primary);
-}
-
 .gh-icon-button {
   width: 28px;
   height: 28px;
@@ -743,11 +739,6 @@ body {
   background: linear-gradient(var(--cpd-color-bg-success-subtle), var(--cpd-color-bg-canvas-default));
 }
 
-.gh-live--critical {
-  border-color: var(--cpd-color-border-critical-subtle);
-  background: linear-gradient(var(--cpd-color-bg-critical-subtle), var(--cpd-color-bg-canvas-default));
-}
-
 .gh-live-top {
   display: flex;
   justify-content: space-between;
@@ -758,10 +749,6 @@ body {
 .gh-live-kicker {
   font: var(--cpd-font-body-sm-semibold);
   color: var(--cpd-color-text-success-primary);
-}
-
-.gh-live--critical .gh-live-kicker {
-  color: var(--cpd-color-text-critical-primary);
 }
 
 .gh-live-left {
@@ -780,10 +767,6 @@ body {
   height: 100%;
   background: var(--cpd-color-icon-success-primary);
   transition: width 0.5s;
-}
-
-.gh-live--critical .gh-progress > span {
-  background: var(--cpd-color-icon-critical-primary);
 }
 
 .gh-live-actions {

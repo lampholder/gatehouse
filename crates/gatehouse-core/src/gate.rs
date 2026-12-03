@@ -24,7 +24,7 @@ use crate::drive::{
 };
 use crate::policy::{AllowedBy, DenyReason, Effect, Rule, TargetKind};
 use crate::profiles::{Profile, ProfileStore};
-use crate::resolve::{Outcome, Resolver, Scope};
+use crate::resolve::{Outcome, Resolver};
 use crate::session::{EndReason, Sessions, local_hhmm};
 use crate::state::{Core, GoogleStatus};
 
@@ -89,15 +89,6 @@ struct Ctx {
     stamp: String,
 }
 
-impl Ctx {
-    fn scope(&self) -> Scope<'_> {
-        Scope {
-            rules: &self.profile.rules,
-            unrestricted: self.profile.unrestricted,
-        }
-    }
-}
-
 /// How a call went, before it becomes a reply and a record.
 struct Done {
     body: String,
@@ -111,14 +102,24 @@ struct Done {
 }
 
 impl Done {
+    /// An item allowed by a rule.
     fn ok(body: String, by: &AllowedBy, file_ids: Vec<String>) -> Self {
-        let (reason, rule_id) = allowed_by(by);
+        let AllowedBy::Rule { rule_id } = by;
+        Self {
+            rule_id: Some(rule_id.clone()),
+            ..Self::listing(body, file_ids)
+        }
+    }
+
+    /// A result that isn't one item: roots, or search hits each decided on
+    /// its own.
+    fn listing(body: String, file_ids: Vec<String>) -> Self {
         Self {
             body,
             is_error: false,
             decision: "allow",
-            reason: Some(reason),
-            rule_id,
+            reason: Some("rule_include"),
+            rule_id: None,
             file_ids,
             counts: None,
             query_len: None,
@@ -158,13 +159,6 @@ impl Done {
     fn with_ids(mut self, ids: &[&str]) -> Self {
         self.file_ids = ids.iter().map(|s| s.to_string()).collect();
         self
-    }
-}
-
-fn allowed_by(by: &AllowedBy) -> (&'static str, Option<String>) {
-    match by {
-        AllowedBy::Rule { rule_id } => ("rule_include", Some(rule_id.clone())),
-        AllowedBy::Unrestricted => ("unrestricted", None),
     }
 }
 
@@ -363,7 +357,7 @@ impl Gate {
                 None,
             ));
         }
-        match self.resolver.resolve(ctx.scope(), id).await {
+        match self.resolver.resolve(&ctx.profile.rules, id).await {
             Ok(Outcome::Allowed { file, by }) => Ok((file, by)),
             Ok(Outcome::Denied(reason)) => Err(Done::denied(id, &reason)),
             Err(e) => Err(auth_done(e).with_ids(&[id])),
@@ -371,26 +365,6 @@ impl Gate {
     }
 
     async fn list_roots(&self, ctx: &Ctx) -> Done {
-        let api = self.resolver.api();
-        if ctx.profile.unrestricted {
-            let root = match api.root_id().await {
-                Ok(r) => r,
-                Err(e) => return drive_done(e),
-            };
-            let drives = match api.shared_drives().await {
-                Ok(d) => d,
-                Err(e) => return drive_done(e),
-            };
-            let mut roots =
-                vec![json!({"id": root, "name": "My Drive", "kind": "folder", "path": "My Drive"})];
-            roots.extend(
-                drives
-                    .into_iter()
-                    .map(|d| json!({"id": d.id, "name": d.name, "kind": "drive", "path": d.name})),
-            );
-            let body = pretty(&json!({ "roots": roots }));
-            return Done::ok(body, &AllowedBy::Unrestricted, Vec::new());
-        }
         let roots: Vec<Value> = ctx
             .profile
             .rules
@@ -423,8 +397,7 @@ impl Gate {
                 if excluded == 1 { "is" } else { "are" }
             ));
         }
-        let mut d = Done::ok(body, &AllowedBy::Unrestricted, Vec::new());
-        d.reason = Some("rule_include");
+        let mut d = Done::listing(body, Vec::new());
         d.counts = Some((roots.len() as u32, 0));
         d
     }
@@ -451,11 +424,7 @@ impl Gate {
             Ok(p) => p,
             Err(e) => return drive_done(e).with_ids(&[id]),
         };
-        let excluded: HashSet<&str> = if ctx.profile.unrestricted {
-            HashSet::new()
-        } else {
-            exclusions(&ctx.profile.rules)
-        };
+        let excluded: HashSet<&str> = exclusions(&ctx.profile.rules);
         let mut hidden = 0u32;
         let items: Vec<Value> = page
             .files
@@ -509,10 +478,9 @@ impl Gate {
             .filter(|r| r.effect == Effect::Include)
             .collect();
         // Nothing included: nothing to find, and no need to ask Google.
-        if !ctx.profile.unrestricted && includes.is_empty() {
-            let mut d = Done::ok(
+        if includes.is_empty() {
+            let mut d = Done::listing(
                 pretty(&json!({"results": [], "examined": 0, "returned": 0})),
-                &AllowedBy::Unrestricted,
                 Vec::new(),
             );
             d.reason = None;
@@ -523,11 +491,7 @@ impl Gate {
         }
         // Spec 5.5 step 2, for the one-drive case: page tokens stay simple.
         let scope = match includes.as_slice() {
-            [only]
-                if !ctx.profile.unrestricted
-                    && only.target_kind == TargetKind::Drive
-                    && ctx.profile.rules.len() == 1 =>
-            {
+            [only] if only.target_kind == TargetKind::Drive && ctx.profile.rules.len() == 1 => {
                 SearchScope::Drive(only.target_id.clone())
             }
             _ => SearchScope::AllDrives,
@@ -572,7 +536,7 @@ impl Gate {
                     break 'pages;
                 }
                 examined += 1;
-                match self.resolver.resolve_meta(ctx.scope(), f).await {
+                match self.resolver.resolve_meta(&ctx.profile.rules, f).await {
                     Ok(Outcome::Allowed { file, .. }) => {
                         if seen.insert(file.id.clone()) {
                             results.push(item_json(&file));
@@ -613,7 +577,7 @@ impl Gate {
         if let Some(c) = next {
             out["next_page_token"] = json!(c.encode());
         }
-        let mut d = Done::ok(pretty(&out), &AllowedBy::Unrestricted, ids);
+        let mut d = Done::listing(pretty(&out), ids);
         d.decision = if returned < examined {
             "filtered"
         } else {
@@ -807,11 +771,7 @@ impl Gate {
             Some((s, p)) => vec![
                 format!("[Gatehouse] Active profile: {}", p.name),
                 format!("Session: ends {}", local_hhmm(s.ends_at)),
-                if p.unrestricted {
-                    "Access: read-only, anything the user can open".to_owned()
-                } else {
-                    "Access: read-only".to_owned()
-                },
+                "Access: read-only".to_owned(),
             ],
         };
         lines.push(format!("Google account: {account}"));

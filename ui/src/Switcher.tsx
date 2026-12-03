@@ -9,12 +9,9 @@ import { endSession, extendSession, startSession, type Profile, type SessionLeng
 import { LENGTHS, sidebarLine } from "./profileText";
 import { LENGTH_PHRASE, pastSix, remaining, timeLeft, useNow } from "./session";
 
-/** The lengths a profile may run for, and whether each can start now. */
-function lengthChoices(p: Profile | undefined, now: number) {
-  return LENGTHS.map((l) => ({
-    ...l,
-    disabled: (p?.unrestricted && (l.value === "4h" || l.value === "until_18")) || (l.value === "until_18" && pastSix(now)),
-  }));
+/** The lengths, and whether each can start now. */
+function lengthChoices(now: number) {
+  return LENGTHS.map((l) => ({ ...l, disabled: l.value === "until_18" && pastSix(now) }));
 }
 
 /** The live card: profile, time left, progress, Add 30 min, End now. */
@@ -36,7 +33,7 @@ export function LiveCard({
     f().catch((e) => onError(String(e)));
   };
   return (
-    <section className={s.unrestricted ? "gh-live gh-live--on gh-live--critical" : "gh-live gh-live--on"} aria-label="Live session">
+    <section className="gh-live gh-live--on" aria-label="Live session">
       <div className="gh-live-top">
         <span className="gh-live-kicker">Live now</span>
         <span className="gh-live-left">{timeLeft(s, now)}</span>
@@ -53,13 +50,7 @@ export function LiveCard({
         <span style={{ width: `${remaining(s, now) * 100}%` }} />
       </div>
       <div className="gh-live-actions">
-        <Button
-          kind="secondary"
-          size="md"
-          disabled={!s.can_extend}
-          title={s.can_extend ? undefined : "This session can't run any longer"}
-          onClick={() => run(extendSession)}
-        >
+        <Button kind="secondary" size="md" onClick={() => run(extendSession)}>
           Add 30 min
         </Button>
         <button type="button" className="gh-link gh-link--critical" onClick={() => run(endSession)}>
@@ -97,7 +88,7 @@ export function Switcher({
     }
   }, [profile, picked]);
 
-  const lengths = lengthChoices(profile, now);
+  const lengths = lengthChoices(now);
   const usable = (l: SessionLength | null) => lengths.find((x) => x.value === l && !x.disabled)?.value;
   // The chosen length, else the profile's default, else the first allowed.
   const chosen = usable(length) ?? usable(profile?.default_length ?? null) ?? lengths.find((x) => !x.disabled)?.value;
@@ -128,7 +119,11 @@ export function Switcher({
       )}
 
       {choices.length === 0 ? (
-        <p className="gh-secondary gh-small">There are no other profiles to switch to.</p>
+        <p className="gh-secondary gh-small">
+          {live
+            ? "There are no other profiles to switch to."
+            : "There are no profiles yet. Create one in Gatehouse to choose what Claude can see."}
+        </p>
       ) : (
         <>
           <div role="radiogroup" aria-labelledby="sw-to" className="gh-switch-list">
@@ -150,7 +145,7 @@ export function Switcher({
                 <span className="gh-radio" aria-hidden="true" />
                 <span className="gh-profile-text">
                   <span className="gh-profile-name">{p.name}</span>
-                  <span className={p.unrestricted ? "gh-profile-sub gh-profile-sub--critical" : "gh-profile-sub"}>
+                  <span className="gh-profile-sub">
                     {sidebarLine(p)}
                   </span>
                 </span>
@@ -170,13 +165,7 @@ export function Switcher({
                   className="gh-pill"
                   aria-pressed={chosen === l.value}
                   disabled={l.disabled}
-                  title={
-                    l.disabled
-                      ? l.value === "until_18" && pastSix(now)
-                        ? "It's already past 18:00"
-                        : "Everything-you-can-open sessions are at most an hour"
-                      : undefined
-                  }
+                  title={l.disabled ? "It's already past 18:00" : undefined}
                   onClick={() => setLength(l.value)}
                 >
                   {l.label}
@@ -193,16 +182,9 @@ export function Switcher({
               </span>
             </p>
           )}
-          {profile?.unrestricted && (
-            <p className="gh-note gh-note--critical gh-small">
-              <ErrorIcon width={20} height={20} className="gh-note-icon" />
-              <span>Claude will be able to read anything you can open in Drive. Capped at 1 hour.</span>
-            </p>
-          )}
           <Button
             kind="primary"
             size="lg"
-            destructive={profile?.unrestricted}
             disabled={busy || !chosen}
             onClick={start}
           >

@@ -54,11 +54,7 @@ pub struct Rule {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "by", rename_all = "snake_case")]
 pub enum AllowedBy {
-    Rule {
-        rule_id: String,
-    },
-    /// The "Everything I can open" profile.
-    Unrestricted,
+    Rule { rule_id: String },
 }
 
 /// Why something was refused. [`DenyReason::code`] is the stable code the
@@ -104,10 +100,7 @@ pub enum Decision {
 
 /// Spec 5.2. `chain` is the item first, then its parent, up to the root.
 /// The nearest rule wins; no rule means deny.
-pub fn decide<S: AsRef<str>>(rules: &[Rule], unrestricted: bool, chain: &[S]) -> Decision {
-    if unrestricted {
-        return Decision::Allow(AllowedBy::Unrestricted);
-    }
+pub fn decide<S: AsRef<str>>(rules: &[Rule], chain: &[S]) -> Decision {
     for node in chain {
         if let Some(rule) = rules.iter().find(|r| r.target_id == node.as_ref()) {
             return match rule.effect {
@@ -559,7 +552,7 @@ mod tests {
     }
 
     fn decide_for(rules: &[Rule], id: &str) -> Decision {
-        decide(rules, false, &chain(id))
+        decide(rules, &chain(id))
     }
 
     fn allowed_by(rules: &[Rule], target: &str) -> Decision {
@@ -622,14 +615,10 @@ mod tests {
     }
 
     #[test]
-    fn unrestricted_allows_anything_even_with_no_rules() {
+    fn no_rules_allow_nothing() {
         assert_eq!(
-            decide::<&str>(&[], true, &["anything"]),
-            Decision::Allow(AllowedBy::Unrestricted)
-        );
-        assert_eq!(
-            decide::<&str>(&[], true, &[]),
-            Decision::Allow(AllowedBy::Unrestricted)
+            decide::<&str>(&[], &["anything"]),
+            Decision::Deny(DenyReason::NoMatchingRule)
         );
     }
 
@@ -637,7 +626,7 @@ mod tests {
     fn an_empty_chain_is_denied() {
         let r = clicks(&["d-cs"]);
         assert_eq!(
-            decide::<&str>(&r, false, &[]),
+            decide::<&str>(&r, &[]),
             Decision::Deny(DenyReason::NoMatchingRule)
         );
     }
@@ -648,7 +637,7 @@ mod tests {
         // file now lives in d-sales: only the fresh chain counts.
         let r = clicks(&["d-product"]);
         assert_eq!(
-            decide(&r, false, &["x-q1", "d-sales"]),
+            decide(&r, &["x-q1", "d-sales"]),
             Decision::Deny(DenyReason::NoMatchingRule)
         );
     }
@@ -728,7 +717,7 @@ mod tests {
                     .iter()
                     .any(|r| r.effect == Effect::Include && c.contains(&r.target_id));
                 if !include_in_chain {
-                    prop_assert!(matches!(decide(&rules, false, &c), Decision::Deny(_)));
+                    prop_assert!(matches!(decide(&rules, &c), Decision::Deny(_)));
                 }
             }
 
@@ -742,7 +731,7 @@ mod tests {
                     .into_iter()
                     .map(|mut r| { r.effect = Effect::Exclude; r })
                     .collect();
-                prop_assert!(matches!(decide(&excludes, false, &c), Decision::Deny(_)));
+                prop_assert!(matches!(decide(&excludes, &c), Decision::Deny(_)));
             }
 
             /// Tidying never changes what Claude can see.
@@ -753,8 +742,8 @@ mod tests {
                     rules.into_iter().filter(|r| dedup.insert(r.target_id.clone())).collect();
                 let tidy = normalise(rules.clone());
                 for (id, _, _) in TREE {
-                    let before = decide(&rules, false, &chain(id));
-                    let after = decide(&tidy, false, &chain(id));
+                    let before = decide(&rules, &chain(id));
+                    let after = decide(&tidy, &chain(id));
                     prop_assert_eq!(
                         matches!(before, Decision::Allow(_)),
                         matches!(after, Decision::Allow(_)),
@@ -778,7 +767,7 @@ mod tests {
                 prop_assert_eq!(targets.len(), rules.len());
                 for (id, _, _) in TREE {
                     let ticked = matches!(row(&rules, &node(id)).check, Check::Included | Check::Inherited);
-                    let allowed = matches!(decide(&rules, false, &chain(id)), Decision::Allow(_));
+                    let allowed = matches!(decide(&rules, &chain(id)), Decision::Allow(_));
                     prop_assert_eq!(ticked, allowed, "{}", id);
                 }
             }

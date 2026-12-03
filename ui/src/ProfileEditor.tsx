@@ -109,7 +109,6 @@ export function ProfileEditor({
   };
 
   const g = status?.google;
-  const lengths = profile.unrestricted ? LENGTHS.slice(0, 2) : LENGTHS;
   const sortedRules = [...draft.rules].sort((a, b) => a.display_path.localeCompare(b.display_path, "en-GB"));
 
   return (
@@ -124,7 +123,7 @@ export function ProfileEditor({
             disabled={locked}
             onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
           />
-          <p className="gh-secondary">{summaryLine({ unrestricted: profile.unrestricted, rules: draft.rules })}</p>
+          <p className="gh-secondary">{summaryLine(draft.rules)}</p>
           {live && (
             <p className="gh-live-line">
               <span className="gh-profile-dot gh-profile-dot--live" aria-hidden="true" />
@@ -133,22 +132,18 @@ export function ProfileEditor({
           )}
         </div>
         <div className="gh-actions">
-          {!profile.unrestricted && (
-            <>
-              <Button kind="tertiary" size="md" destructive disabled={locked || busy} onClick={() => setConfirmDelete(true)}>
-                Delete
-              </Button>
-              <Button
-                kind="secondary"
-                size="md"
-                disabled={locked || busy || dirty}
-                title={dirty ? "Save or discard your changes first" : undefined}
-                onClick={duplicate}
-              >
-                Duplicate
-              </Button>
-            </>
-          )}
+          <Button kind="tertiary" size="md" destructive disabled={locked || busy} onClick={() => setConfirmDelete(true)}>
+            Delete
+          </Button>
+          <Button
+            kind="secondary"
+            size="md"
+            disabled={locked || busy || dirty}
+            title={dirty ? "Save or discard your changes first" : undefined}
+            onClick={duplicate}
+          >
+            Duplicate
+          </Button>
           <Button kind="primary" size="md" disabled={locked || busy || !dirty} onClick={save}>
             Save changes
           </Button>
@@ -178,12 +173,7 @@ export function ProfileEditor({
 
       <div className="gh-editor">
         <div className="gh-editor-tree">
-          {profile.unrestricted ? (
-            <Alert type="critical" title="No limit beyond your own access">
-              While this profile is live, Claude can open anything in Drive that you can. Sessions are at most an
-              hour. Use a profile with rules whenever you can.
-            </Alert>
-          ) : g?.state === "signed_in" ? (
+          {g?.state === "signed_in" ? (
             <DriveTree key={g.email} rules={draft.rules} onToggle={toggle} busy={busy || locked} />
           ) : g?.state === "needs_sign_in" ? null : (
             <Alert type="info" title="Sign in to Google to choose what's in this profile">
@@ -218,53 +208,51 @@ export function ProfileEditor({
             </p>
           </section>
 
-          {!profile.unrestricted && (
-            <section className="gh-card" aria-labelledby="rules-h">
-              <h2 id="rules-h" className="gh-h2">
-                Rules <span className="gh-secondary gh-small">({draft.rules.length})</span>
-              </h2>
-              {sortedRules.length === 0 ? (
-                <p className="gh-secondary gh-small">Nothing yet. Tick drives, folders or files in the tree.</p>
-              ) : (
-                <ul className="gh-rules">
-                  {sortedRules.map((r) => (
-                    <li key={r.id}>
-                      <span
-                        className={`gh-rule-sign gh-rule-sign--${r.effect}`}
-                        aria-label={r.effect === "include" ? "Include" : "Exclude"}
-                      >
-                        {r.effect === "include" ? "+" : "−"}
-                      </span>
-                      <span className="gh-rule-path">{r.display_path}</span>
-                      <button
-                        type="button"
-                        className="gh-icon-button"
-                        aria-label={`Remove rule for ${r.display_path}`}
-                        disabled={busy || locked}
-                        onClick={() => removeRule(r.id)}
-                      >
-                        <CloseIcon width={16} height={16} />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <p className="gh-inline-note">
-                <InfoIcon width={16} height={16} />
-                <span>
-                  Files added later to an included folder are visible straight away. Exclusions win over the folder
-                  above them.
-                </span>
-              </p>
-            </section>
-          )}
+          <section className="gh-card" aria-labelledby="rules-h">
+            <h2 id="rules-h" className="gh-h2">
+              Rules <span className="gh-secondary gh-small">({draft.rules.length})</span>
+            </h2>
+            {sortedRules.length === 0 ? (
+              <p className="gh-secondary gh-small">Nothing yet. Tick drives, folders or files in the tree.</p>
+            ) : (
+              <ul className="gh-rules">
+                {sortedRules.map((r) => (
+                  <li key={r.id}>
+                    <span
+                      className={`gh-rule-sign gh-rule-sign--${r.effect}`}
+                      aria-label={r.effect === "include" ? "Include" : "Exclude"}
+                    >
+                      {r.effect === "include" ? "+" : "−"}
+                    </span>
+                    <span className="gh-rule-path">{r.display_path}</span>
+                    <button
+                      type="button"
+                      className="gh-icon-button"
+                      aria-label={`Remove rule for ${r.display_path}`}
+                      disabled={busy || locked}
+                      onClick={() => removeRule(r.id)}
+                    >
+                      <CloseIcon width={16} height={16} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="gh-inline-note">
+              <InfoIcon width={16} height={16} />
+              <span>
+                Files added later to an included folder are visible straight away. Exclusions win over the folder
+                above them.
+              </span>
+            </p>
+          </section>
 
           <section className="gh-card" aria-labelledby="len-h">
             <h2 id="len-h" className="gh-h2">
               Default session length
             </h2>
             <div role="group" aria-label="Default session length" className="gh-pills">
-              {lengths.map((l) => (
+              {LENGTHS.map((l) => (
                 <button
                   key={l.value}
                   type="button"

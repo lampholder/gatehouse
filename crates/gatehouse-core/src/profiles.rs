@@ -16,7 +16,6 @@ pub const FILE_NAME: &str = "profiles.json";
 const VERSION: u32 = 1;
 pub const MAX_NAME_CHARS: usize = 80;
 pub const MAX_RULES: usize = 500;
-pub const UNRESTRICTED_NAME: &str = "Everything I can open";
 
 /// Default session length (spec 9.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,19 +31,10 @@ pub enum SessionLength {
     UntilSix,
 }
 
-impl SessionLength {
-    /// Spec 5.2: unrestricted sessions are capped at 60 minutes.
-    pub fn allowed_unrestricted(self) -> bool {
-        matches!(self, Self::HalfHour | Self::Hour)
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Profile {
     pub id: String,
     pub name: String,
-    /// "Everything I can open" (spec 5.2): a flag, not a rule.
-    pub unrestricted: bool,
     /// Always false in v1 (spec 2).
     pub allow_edits: bool,
     pub default_length: SessionLength,
@@ -80,8 +70,6 @@ pub enum ProfileError {
     Invalid(String),
     #[error("Couldn't save profiles.json: {0}")]
     Io(String),
-    #[error("\"{UNRESTRICTED_NAME}\" can't be deleted or duplicated.")]
-    Unrestricted,
 }
 
 /// All profiles, plus why the file couldn't be read, if it couldn't.
@@ -103,21 +91,22 @@ struct State {
 }
 
 impl ProfileStore {
-    /// Reads `profiles.json` from `dir`. With no file, starts with just
-    /// "Everything I can open" and writes it.
+    /// Reads `profiles.json` from `dir`. With no file, starts with no
+    /// profiles. A profile from an older Gatehouse that allowed everything
+    /// (`"unrestricted": true`) is dropped, and the file rewritten without it.
     pub async fn load(dir: Option<PathBuf>) -> Self {
         let path = dir.map(|d| d.join(FILE_NAME));
-        let (profiles, unreadable, fresh) = match &path {
-            None => (Vec::new(), None, true),
+        let (profiles, unreadable, dropped) = match &path {
+            None => (Vec::new(), None, false),
             Some(p) => match tokio::fs::read(p).await {
                 Ok(bytes) => match parse(&bytes) {
-                    Ok(profiles) => (profiles, None, false),
+                    Ok((profiles, dropped)) => (profiles, None, dropped),
                     Err(e) => {
                         tracing::warn!("profiles.json is unreadable; not touching it");
                         (Vec::new(), Some(e), false)
                     }
                 },
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Vec::new(), None, true),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Vec::new(), None, false),
                 Err(e) => (Vec::new(), Some(e.to_string()), false),
             },
         };
@@ -128,20 +117,11 @@ impl ProfileStore {
                 unreadable,
             }),
         };
-        if fresh {
-            let mut s = store.state.lock().await;
-            s.profiles.push(Profile {
-                id: new_id("p"),
-                name: UNRESTRICTED_NAME.into(),
-                unrestricted: true,
-                allow_edits: false,
-                default_length: SessionLength::HalfHour,
-                rules: Vec::new(),
-                created_at: now(),
-                updated_at: now(),
-            });
+        if dropped {
+            tracing::info!("dropped an unrestricted profile from profiles.json");
+            let s = store.state.lock().await;
             if let Err(e) = store.write(&s.profiles).await {
-                tracing::warn!(error = %e, "couldn't write the first profiles.json");
+                tracing::warn!(error = %e, "couldn't rewrite profiles.json");
             }
         }
         store
@@ -170,7 +150,6 @@ impl ProfileStore {
             let p = Profile {
                 id: new_id("p"),
                 name,
-                unrestricted: false,
                 allow_edits: false,
                 default_length: SessionLength::Hour,
                 rules: Vec::new(),
@@ -203,18 +182,6 @@ impl ProfileStore {
                 .iter_mut()
                 .find(|p| p.id == edit.id)
                 .ok_or(ProfileError::NotFound)?;
-            if p.unrestricted {
-                if !edit.rules.is_empty() {
-                    return Err(ProfileError::Invalid(
-                        "This profile has no rules: it allows anything you can open.".into(),
-                    ));
-                }
-                if !edit.default_length.allowed_unrestricted() {
-                    return Err(ProfileError::Invalid(
-                        "Sessions for this profile can be at most an hour.".into(),
-                    ));
-                }
-            }
             let rules = valid_rules(edit.rules)?;
             p.name = name;
             p.default_length = edit.default_length;
@@ -233,9 +200,6 @@ impl ProfileStore {
                 .iter()
                 .find(|p| p.id == id)
                 .ok_or(ProfileError::NotFound)?;
-            if src.unrestricted {
-                return Err(ProfileError::Unrestricted);
-            }
             let base: String = src.name.chars().take(MAX_NAME_CHARS - 7).collect();
             let p = Profile {
                 id: new_id("p"),
@@ -264,9 +228,6 @@ impl ProfileStore {
                 .iter()
                 .position(|p| p.id == id)
                 .ok_or(ProfileError::NotFound)?;
-            if profiles[i].unrestricted {
-                return Err(ProfileError::Unrestricted);
-            }
             profiles.remove(i);
             Ok(())
         })
@@ -304,7 +265,8 @@ impl ProfileStore {
     }
 }
 
-fn parse(bytes: &[u8]) -> Result<Vec<Profile>, String> {
+/// The profiles, and whether any unrestricted ones were dropped.
+fn parse(bytes: &[u8]) -> Result<(Vec<Profile>, bool), String> {
     #[derive(Deserialize)]
     struct Version {
         version: u32,
@@ -316,8 +278,15 @@ fn parse(bytes: &[u8]) -> Result<Vec<Profile>, String> {
             v.version
         ));
     }
-    let file: File = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-    Ok(file.profiles)
+    let mut raw: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    let mut dropped = false;
+    if let Some(list) = raw.get_mut("profiles").and_then(|p| p.as_array_mut()) {
+        let before = list.len();
+        list.retain(|p| p.get("unrestricted") != Some(&serde_json::Value::Bool(true)));
+        dropped = list.len() != before;
+    }
+    let file: File = serde_json::from_value(raw).map_err(|e| e.to_string())?;
+    Ok((file.profiles, dropped))
 }
 
 fn valid_name(name: &str) -> Result<String, ProfileError> {
@@ -411,20 +380,42 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn first_run_has_only_the_unrestricted_profile() {
+    async fn first_run_has_no_profiles() {
         let dir = tempfile::tempdir().unwrap();
         let s = store(&dir).await;
         let list = s.list().await;
         assert_eq!(list.error, None);
-        assert_eq!(list.profiles.len(), 1);
-        let p = &list.profiles[0];
-        assert!(p.unrestricted);
-        assert_eq!(p.name, UNRESTRICTED_NAME);
-        assert_eq!(p.default_length, SessionLength::HalfHour);
-        // ...and it's on disk, private.
-        use std::os::unix::fs::PermissionsExt;
-        let meta = std::fs::metadata(dir.path().join(FILE_NAME)).unwrap();
-        assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+        assert!(list.profiles.is_empty());
+        // Nothing to write yet.
+        assert!(!dir.path().join(FILE_NAME).exists());
+    }
+
+    #[tokio::test]
+    async fn an_old_unrestricted_profile_is_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = store(&dir).await;
+        let kept = s.create().await.unwrap();
+        drop(s);
+        // Add an "Everything I can open" profile as an older Gatehouse wrote it.
+        let path = dir.path().join(FILE_NAME);
+        let mut json: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let mut old = json["profiles"][0].clone();
+        old["id"] = "p_old".into();
+        old["name"] = "Everything I can open".into();
+        old["unrestricted"] = true.into();
+        json["profiles"].as_array_mut().unwrap().push(old);
+        json["profiles"][0]["unrestricted"] = false.into();
+        std::fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
+
+        let s = store(&dir).await;
+        let list = s.list().await;
+        assert_eq!(list.error, None);
+        assert_eq!(list.profiles, vec![kept]);
+        // ...and gone from disk too.
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("p_old"));
+        assert!(!text.contains("unrestricted"));
     }
 
     #[tokio::test]
@@ -447,14 +438,18 @@ mod tests {
 
         let s = store(&dir).await;
         let list = s.list().await;
-        assert_eq!(list.profiles.len(), 2);
+        assert_eq!(list.profiles.len(), 1);
         assert_eq!(s.get(&p.id).await.unwrap(), saved);
+        // On disk, private.
+        use std::os::unix::fs::PermissionsExt;
+        let meta = std::fs::metadata(dir.path().join(FILE_NAME)).unwrap();
+        assert_eq!(meta.permissions().mode() & 0o777, 0o600);
         let json: serde_json::Value =
             serde_json::from_slice(&std::fs::read(dir.path().join(FILE_NAME)).unwrap()).unwrap();
         assert_eq!(json["version"], 1);
-        assert_eq!(json["profiles"][1]["default_length"], "until_18");
-        assert_eq!(json["profiles"][1]["rules"][1]["effect"], "exclude");
-        assert_eq!(json["profiles"][1]["rules"][1]["target_kind"], "folder");
+        assert_eq!(json["profiles"][0]["default_length"], "until_18");
+        assert_eq!(json["profiles"][0]["rules"][1]["effect"], "exclude");
+        assert_eq!(json["profiles"][0]["rules"][1]["target_kind"], "folder");
     }
 
     #[tokio::test]
@@ -516,36 +511,6 @@ mod tests {
             assert!(err.contains(why), "{err} should mention {why}");
         }
         assert_eq!(s.get(&p.id).await.unwrap(), p);
-    }
-
-    #[tokio::test]
-    async fn the_unrestricted_profile_has_limits() {
-        let dir = tempfile::tempdir().unwrap();
-        let s = store(&dir).await;
-        let u = s.list().await.profiles[0].clone();
-
-        let mut e = edit(&u);
-        e.rules = vec![rule("d", Effect::Include, &[])];
-        assert!(matches!(s.save(e).await, Err(ProfileError::Invalid(_))));
-
-        let mut e = edit(&u);
-        e.default_length = SessionLength::FourHours;
-        assert!(matches!(s.save(e).await, Err(ProfileError::Invalid(_))));
-        let mut e = edit(&u);
-        e.default_length = SessionLength::UntilSix;
-        assert!(matches!(s.save(e).await, Err(ProfileError::Invalid(_))));
-
-        let mut e = edit(&u);
-        e.default_length = SessionLength::Hour;
-        e.name = "Anything".into();
-        let saved = s.save(e).await.unwrap();
-        assert!(saved.unrestricted);
-
-        assert_eq!(s.delete(&u.id).await, Err(ProfileError::Unrestricted));
-        assert!(matches!(
-            s.duplicate(&u.id).await,
-            Err(ProfileError::Unrestricted)
-        ));
     }
 
     #[tokio::test]

@@ -19,15 +19,13 @@ function counts(rules: Rule[], withExclusions: boolean): string[] {
 }
 
 /** The editor's summary line (spec 9.2). */
-export function summaryLine(p: Pick<Profile, "unrestricted" | "rules">): string {
-  if (p.unrestricted) return "Read-only · Everything you can open";
-  const bits = counts(p.rules, true);
+export function summaryLine(rules: Rule[]): string {
+  const bits = counts(rules, true);
   return `Read-only · ${bits.length ? bits.join(", ") : "Nothing selected"}`;
 }
 
 /** The sidebar's one-liner (spec 9.1). */
 export function sidebarLine(p: Profile): string {
-  if (p.unrestricted) return "No limit beyond your own access";
   const bits = counts(p.rules, false);
   return `${bits.length ? bits.join(", ") : "Nothing selected"} · read-only`;
 }

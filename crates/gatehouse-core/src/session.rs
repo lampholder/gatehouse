@@ -3,8 +3,6 @@
 //! - Launching the app always starts with no session. Nothing is stored.
 //! - Expiry is checked on every call ([`Sessions::current`]) and by a timer
 //!   that keeps the UI and tray up to date ([`Sessions::run_timer`]).
-//! - The unrestricted profile is capped at 60 minutes in total, extensions
-//!   included.
 
 use std::sync::{Arc, Mutex};
 
@@ -16,7 +14,6 @@ use crate::profiles::{Profile, SessionLength};
 use crate::state::Core;
 
 pub const EXTEND_BY: Duration = Duration::minutes(30);
-pub const UNRESTRICTED_MAX: Duration = Duration::minutes(60);
 /// "Until 18:00" (spec 9.2).
 pub const END_OF_DAY: NaiveTime = NaiveTime::from_hms_opt(18, 0, 0).expect("valid time");
 
@@ -26,7 +23,6 @@ pub type Clock = Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;
 pub struct Session {
     pub profile_id: String,
     pub profile_name: String,
-    pub unrestricted: bool,
     pub started_at: DateTime<Utc>,
     pub ends_at: DateTime<Utc>,
 }
@@ -52,9 +48,6 @@ pub struct SessionView {
     pub profile_id: String,
     pub started_at_ms: i64,
     pub ends_at_ms: i64,
-    pub unrestricted: bool,
-    /// Whether "Add 30 min" would do anything.
-    pub can_extend: bool,
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -63,12 +56,8 @@ pub enum SessionError {
         "It's already past 18:00, so \"Until 18:00\" would end straight away. Pick a length instead."
     )]
     PastEndOfDay,
-    #[error("Sessions for \"Everything I can open\" can be at most an hour.")]
-    UnrestrictedTooLong,
     #[error("There's no session to change.")]
     NoSession,
-    #[error("This session can't be extended any further.")]
-    CantExtend,
 }
 
 struct Inner {
@@ -119,13 +108,9 @@ impl Sessions {
                 six
             }
         };
-        if profile.unrestricted && !length.allowed_unrestricted() {
-            return Err(SessionError::UnrestrictedTooLong);
-        }
         let session = Session {
             profile_id: profile.id.clone(),
             profile_name: profile.name.clone(),
-            unrestricted: profile.unrestricted,
             started_at: now,
             ends_at,
         };
@@ -136,23 +121,15 @@ impl Sessions {
         Ok(session)
     }
 
-    /// Adds 30 minutes. The unrestricted profile stops at an hour in all.
+    /// Adds 30 minutes.
     pub fn extend(&self) -> Result<Session, SessionError> {
         let now = self.now();
         let mut out = Err(SessionError::NoSession);
         self.set(|i| {
             expire(i, now);
             let Some(s) = i.active.as_mut() else { return };
-            let mut ends = s.ends_at + EXTEND_BY;
-            if s.unrestricted {
-                ends = ends.min(s.started_at + UNRESTRICTED_MAX);
-            }
-            out = if ends > s.ends_at {
-                s.ends_at = ends;
-                Ok(s.clone())
-            } else {
-                Err(SessionError::CantExtend)
-            };
+            s.ends_at += EXTEND_BY;
+            out = Ok(s.clone());
         });
         out
     }
@@ -239,11 +216,9 @@ impl Sessions {
         };
         if before != after {
             let view = after.map(|s| SessionView {
-                can_extend: !s.unrestricted || s.ends_at < s.started_at + UNRESTRICTED_MAX,
                 profile_id: s.profile_id,
                 started_at_ms: s.started_at.timestamp_millis(),
                 ends_at_ms: s.ends_at.timestamp_millis(),
-                unrestricted: s.unrestricted,
             });
             self.core.update(|snap| snap.session = view);
             self.changed.notify_one();
@@ -296,11 +271,10 @@ mod tests {
         }
     }
 
-    fn profile(unrestricted: bool) -> Profile {
+    fn profile() -> Profile {
         Profile {
             id: "p1".into(),
             name: "Research".into(),
-            unrestricted,
             allow_edits: false,
             default_length: SessionLength::Hour,
             rules: Vec::new(),
@@ -331,7 +305,7 @@ mod tests {
         assert!(s.current().is_none());
         assert_eq!(core.snapshot().session, None);
 
-        let started = s.start(&profile(false), SessionLength::HalfHour).unwrap();
+        let started = s.start(&profile(), SessionLength::HalfHour).unwrap();
         assert_eq!(started.ends_at - started.started_at, Duration::minutes(30));
         assert_eq!(core.snapshot().session.unwrap().profile_id, "p1");
 
@@ -352,7 +326,7 @@ mod tests {
             (SessionLength::FourHours, 240),
             (SessionLength::UntilSix, 8 * 60),
         ] {
-            let x = s.start(&profile(false), len).unwrap();
+            let x = s.start(&profile(), len).unwrap();
             assert_eq!((x.ends_at - x.started_at).num_minutes(), mins, "{len:?}");
         }
     }
@@ -361,7 +335,7 @@ mod tests {
     fn until_six_is_refused_after_six() {
         let (_, _, s) = sessions(local(18, 0));
         assert_eq!(
-            s.start(&profile(false), SessionLength::UntilSix),
+            s.start(&profile(), SessionLength::UntilSix),
             Err(SessionError::PastEndOfDay)
         );
         assert!(s.current().is_none());
@@ -371,59 +345,34 @@ mod tests {
     fn extend_adds_thirty_minutes() {
         let (_, _, s) = sessions(local(10, 0));
         assert_eq!(s.extend(), Err(SessionError::NoSession));
-        let a = s.start(&profile(false), SessionLength::Hour).unwrap();
+        let a = s.start(&profile(), SessionLength::Hour).unwrap();
         let b = s.extend().unwrap();
         assert_eq!(b.ends_at - a.ends_at, EXTEND_BY);
     }
 
     #[test]
-    fn unrestricted_is_capped_at_an_hour_in_all() {
-        let (core, cw, s) = sessions(local(10, 0));
-        let u = profile(true);
-        assert_eq!(
-            s.start(&u, SessionLength::FourHours),
-            Err(SessionError::UnrestrictedTooLong)
-        );
-        assert_eq!(
-            s.start(&u, SessionLength::UntilSix),
-            Err(SessionError::UnrestrictedTooLong)
-        );
-        let a = s.start(&u, SessionLength::HalfHour).unwrap();
-        assert!(core.snapshot().session.unwrap().can_extend);
-        cw.advance(Duration::minutes(10));
-        let b = s.extend().unwrap();
-        assert_eq!(b.ends_at - a.started_at, UNRESTRICTED_MAX);
-        assert!(!core.snapshot().session.unwrap().can_extend);
-        assert_eq!(s.extend(), Err(SessionError::CantExtend));
-
-        let a = s.start(&u, SessionLength::Hour).unwrap();
-        assert_eq!(s.extend(), Err(SessionError::CantExtend));
-        assert_eq!(s.current().unwrap().ends_at, a.ends_at);
-    }
-
-    #[test]
     fn ending_and_deleting() {
         let (_, _, s) = sessions(local(10, 0));
-        s.start(&profile(false), SessionLength::Hour).unwrap();
+        s.start(&profile(), SessionLength::Hour).unwrap();
         s.profile_deleted("other");
         assert!(s.current().is_some());
         s.profile_deleted("p1");
         assert!(s.current().is_none());
         assert_eq!(s.last_ended().unwrap().reason, EndReason::ProfileDeleted);
 
-        s.start(&profile(false), SessionLength::Hour).unwrap();
+        s.start(&profile(), SessionLength::Hour).unwrap();
         s.end();
         assert_eq!(s.last_ended().unwrap().reason, EndReason::EndedByUser);
         // Starting again clears it.
-        s.start(&profile(false), SessionLength::Hour).unwrap();
+        s.start(&profile(), SessionLength::Hour).unwrap();
         assert_eq!(s.last_ended(), None);
     }
 
     #[test]
     fn renames_reach_the_live_session() {
         let (_, _, s) = sessions(local(10, 0));
-        s.start(&profile(false), SessionLength::Hour).unwrap();
-        let mut p = profile(false);
+        s.start(&profile(), SessionLength::Hour).unwrap();
+        let mut p = profile();
         p.name = "Renamed".into();
         s.profile_saved(&p);
         assert_eq!(s.current().unwrap().profile_name, "Renamed");
@@ -434,7 +383,7 @@ mod tests {
         let core = Core::new();
         let s = Arc::new(Sessions::new(core.clone()));
         tokio::spawn(s.clone().run_timer());
-        let mut p = profile(false);
+        let mut p = profile();
         p.id = "p2".into();
         s.start(&p, SessionLength::HalfHour).unwrap();
         // Shorten it by hand: the timer must notice the change.

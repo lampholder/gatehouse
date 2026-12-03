@@ -81,6 +81,9 @@ export function Sidebar({
             <PlusIcon width={20} height={20} />
           </button>
         </div>
+        {profiles.length === 0 && (
+          <p className="gh-live-sub">No profiles yet. Press + to choose what Claude can see.</p>
+        )}
         {profiles.map((p) => (
           <button
             key={p.id}
@@ -95,7 +98,7 @@ export function Sidebar({
             />
             <span className="gh-profile-text">
               <span className="gh-profile-name">{p.name}</span>
-              <span className={p.unrestricted ? "gh-profile-sub gh-profile-sub--critical" : "gh-profile-sub"}>
+              <span className="gh-profile-sub">
                 {p.id === liveId ? "Live · read-only" : sidebarLine(p)}
               </span>
             </span>
