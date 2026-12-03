@@ -91,7 +91,7 @@ Gatehouse.app  (Tauri v2)
 6. Store the refresh token in the Keychain (service `io.element.gatehouse`, account = Google account email). Keep the access token in memory only.
 7. Refresh access tokens on demand. On `invalid_grant`, clear the stored token, set state to `needs_sign_in`, show a banner in the UI, and have MCP calls return: `Gatehouse needs the user to sign in to Google again.`
 
-Scopes in v1: `https://www.googleapis.com/auth/drive.readonly` plus `openid email` (to show who is signed in). Request `drive` only when edits arrive (phase 6), as an incremental grant.
+Scope in v1: `https://www.googleapis.com/auth/drive.readonly` only. Who is signed in comes from Drive's `about` call, so `openid email` isn't requested. Request `drive` only when edits arrive (phase 6), as an incremental grant.
 
 The client secret ships in the binary. That's expected for desktop clients; PKCE protects the exchange. Load it from a build-time env var or a gitignored config file. **Never commit it.**
 
@@ -353,6 +353,7 @@ Four cards:
 - `profiles.json`: `{ "version": 1, "profiles": [ { "id", "name", "unrestricted": false, "allow_edits": false, "default_minutes": 60, "rules": [ { "id", "target_id", "target_kind": "drive|folder|file", "effect": "include|exclude", "display_path", "drive_id" } ], "created_at", "updated_at" } ] }`
 - `audit/*.jsonl`
 - `mcp.sock`
+- `account.json` (mode 0600): `{ "email", "name" }` of the signed-in Google account, so the Keychain item (keyed by email) can be found after a restart. Nothing secret.
 - Tokens are **only** in the Keychain.
 
 ---

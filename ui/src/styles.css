@@ -32,6 +32,19 @@ body {
   background: var(--cpd-color-gray-100);
 }
 
+/* Side by side (260px + 520px bases), the sidebar stays put while the page
+   scrolls, so the nav is always at the bottom left of the window. Narrower,
+   it wraps above the page and scrolls with it. */
+@media (min-width: 780px) {
+  .gh-sidebar {
+    position: sticky;
+    top: 0;
+    align-self: flex-start;
+    height: 100vh;
+    overflow-y: auto;
+  }
+}
+
 .gh-brand {
   display: flex;
   align-items: center;

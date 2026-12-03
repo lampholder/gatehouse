@@ -111,8 +111,9 @@ Spec 4.2, done once:
 2. **Google Auth Platform → Branding / Audience**: user type **External**,
    publishing status **Testing**. Add every person who will sign in as a
    **test user**.
-3. **Data access**: add the scopes `…/auth/drive.readonly`, `openid` and
-   `…/auth/userinfo.email`.
+3. **Data access**: add the scope `…/auth/drive.readonly`. Nothing else is
+   needed. (If you added `openid` and `…/auth/userinfo.email` earlier,
+   they're harmless; remove them to keep the consent screen short.)
 4. **Clients → Create client**, type **Desktop app**. Copy the ID and secret.
 5. Put them in the `release` environment as `GOOGLE_CLIENT_ID` and
    `GOOGLE_CLIENT_SECRET`, and in `.env.local` for local builds (copy

@@ -24,7 +24,7 @@ One entry per milestone (see `HANDOFF.md` section 13).
 - UI: sidebar shell ("Nothing live"), Connection page with Claude connected status,
   last call time, the config snippet and "Copy config".
 
-**Beyond the spec (please confirm)**
+**Beyond the spec** (confirmed by the owner, 2026-12-03)
 - Spec 3.2 only asks for fallback when the app is closed. The sidecar also
   **reconnects**: before answering a request in fallback it retries the socket, and
   if the app is back it replays the client's `initialize`, then forwards. So opening
@@ -62,8 +62,6 @@ One entry per milestone (see `HANDOFF.md` section 13).
 
 M0's "done when" is met.
 
-**Still open**
-- Confirm the two beyond-spec sidecar behaviours above are wanted.
 
 ## M1: Google sign-in and browse (2026-12-03)
 
@@ -97,20 +95,24 @@ M0's "done when" is met.
 - Capabilities: `get_status`, `sign_in`, `cancel_sign_in`, `sign_out`,
   `browse`. No command returns a token.
 
-**Choices to confirm**
+**Choices** (decided by the owner, 2026-12-03)
 - `account.json` (email and display name, mode 0600) sits in the app support
-  directory so the Keychain item can be found after a restart. Spec 10 doesn't
-  list it. Nothing secret is in it.
-- Keychain through `security-framework` directly rather than `keyring`:
-  `keyring` v4 tells apps to link the store crates themselves, and this is the
-  crate its macOS store wraps.
-- OAuth by hand over `reqwest` rather than the `oauth2` crate: three POSTs,
-  PKCE tested against the RFC 7636 vector.
-- The loopback answers requests for anything but `/` (a browser fetching
-  `/favicon.ico`) with a 404 and keeps waiting. The first request to `/`
-  decides, and a wrong `state` ends the sign-in.
-- The display name and email come from Drive's `about` call. `openid email`
-  is still requested as the spec says.
+  directory so the Keychain item can be found after a restart. Agreed; added
+  to spec 10.
+- Keychain through `security-framework` directly rather than `keyring`. Fine
+  while Gatehouse is macOS-only; other platforms would add a `SecretStore`.
+- OAuth through the `oauth2` crate (v5), not by hand. Its HTTP goes through
+  Gatehouse's `reqwest` 0.13 client via a small adapter (the crate's own
+  `reqwest` feature is for 0.12), and that client doesn't follow redirects,
+  as the crate advises. The crate also refuses a non-https revoke URL; the
+  test fake is plain HTTP, so test builds alone rewrite `https://127.0.0.1:`
+  to `http://`.
+- The loopback 404s anything but `/` and keeps waiting; the first request to
+  `/` decides. Agreed.
+- Name and email come from Drive's `about` call, and the only scope requested
+  is `drive.readonly` (spec 4.1 updated). If Google omits `scope` in a token
+  reply, that means the requested scope (RFC 6749 5.1), so it counts as
+  granted.
 - `drives.list` doesn't take `supportsAllDrives`. Children of a folder in a
   shared drive are listed with `corpora=allDrives`, so folders shared out of
   a drive you're not a member of still list.
@@ -118,7 +120,13 @@ M0's "done when" is met.
   Audit events `auth_signed_in` / `auth_needs_sign_in` arrive with the log in
   M4.
 
-**Tests** (`cargo test --workspace`, 59 passing)
+**UI fix after testing**
+- The sidebar stays in place while the page scrolls, so the nav is always at
+  the bottom left. Below 780px wide the sidebar still wraps above the page.
+
+**Tests** (`cargo test --workspace`, 57 passing)
+- Authorize URL has every spec parameter, a fresh `state` and verifier per
+  sign-in, and a challenge matching the verifier.
 - Against a fake Google on 127.0.0.1: full sign-in with the PKCE verifier
   checked, restart keeps the sign-in with no network call, refresh and
   near-expiry refresh, `invalid_grant` → `needs_sign_in` (and no more refresh

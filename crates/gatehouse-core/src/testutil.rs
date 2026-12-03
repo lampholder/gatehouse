@@ -37,7 +37,7 @@ impl Default for Behaviour {
     fn default() -> Self {
         Self {
             expected_challenge: None,
-            granted_scope: format!("openid {} email", crate::auth::google::DRIVE_READONLY),
+            granted_scope: crate::auth::google::DRIVE_READONLY.into(),
             refresh_fails_with: None,
             access_ttl: 3600,
             drive: HashMap::new(),
@@ -61,7 +61,8 @@ impl FakeGoogle {
             endpoints: Endpoints {
                 authorize: format!("{base}/authorize"),
                 token: format!("{base}/token"),
-                revoke: format!("{base}/revoke"),
+                // `oauth2` only revokes over https; see `google::Http`.
+                revoke: format!("{base}/revoke").replace("http://", "https://"),
                 drive: format!("{base}/drive"),
             },
             behaviour: Default::default(),
@@ -113,7 +114,10 @@ impl FakeGoogle {
                 Some("authorization_code") => {
                     if let Some(ch) = &b.expected_challenge {
                         let verifier = req.form.get("code_verifier").cloned().unwrap_or_default();
-                        if crate::auth::pkce::challenge_for(&verifier) != *ch {
+                        let verifier = oauth2::PkceCodeVerifier::new(verifier);
+                        if oauth2::PkceCodeChallenge::from_code_verifier_sha256(&verifier).as_str()
+                            != ch
+                        {
                             return (400, r#"{"error":"invalid_grant"}"#.into());
                         }
                     }
