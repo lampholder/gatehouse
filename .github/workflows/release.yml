@@ -52,6 +52,18 @@ jobs:
           node-version: 24
       - run: npm ci
 
+      # Sign-in needs the Google OAuth client compiled in (src-tauri/build.rs).
+      # A release without it would install fine and then never sign in.
+      - name: Check the Google client is set
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+        run: |
+          if [ -z "$GOOGLE_CLIENT_ID" ] || [ -z "$GOOGLE_CLIENT_SECRET" ]; then
+            echo "::error::GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set in the release environment"
+            exit 1
+          fi
+
       # The bundler imports APPLE_CERTIFICATE into a temporary keychain,
       # signs the app and the gatehouse-mcp sidecar with the hardened
       # runtime, then notarises and staples using the Apple ID and an
@@ -65,6 +77,8 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: Gatehouse ${{ github.ref_name }}

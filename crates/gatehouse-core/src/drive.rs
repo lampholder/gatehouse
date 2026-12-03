@@ -1,0 +1,599 @@
+//! A thin Drive v3 client over `reqwest` (spec 3.1, 5.1). M1 needs only the
+//! calls behind the browse tree: shared drives, a folder's children and
+//! "Shared with me". `files.get`, search and export arrive in M3, together
+//! with a trait and an in-memory fake for policy tests (spec 12).
+//!
+//! Logging: status codes only. Never names, ids or query text.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+use crate::auth::{Auth, AuthError};
+
+pub const FOLDER_MIME: &str = "application/vnd.google-apps.folder";
+pub const SHORTCUT_MIME: &str = "application/vnd.google-apps.shortcut";
+
+/// The standard file projection (spec 5.1).
+pub const FILE_FIELDS: &str = "id,name,mimeType,parents,driveId,trashed,size,modifiedTime,\
+shortcutDetails(targetId,targetMimeType)";
+
+const PAGE_SIZE: &str = "100";
+const MAX_ATTEMPTS: u32 = 3;
+
+/// Escapes a string for a single-quoted literal in a Drive `q` expression:
+/// backslash first, then single quote (spec 5.1).
+pub fn escape_q(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('\'', "\\'")
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DriveFile {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub mime_type: String,
+    #[serde(default)]
+    pub parents: Vec<String>,
+    pub drive_id: Option<String>,
+    #[serde(default)]
+    pub trashed: bool,
+    pub size: Option<String>,
+    pub modified_time: Option<String>,
+    pub shortcut_details: Option<ShortcutDetails>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShortcutDetails {
+    pub target_id: Option<String>,
+    pub target_mime_type: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SharedDrive {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FileList {
+    #[serde(default)]
+    files: Vec<DriveFile>,
+    next_page_token: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DriveList {
+    #[serde(default)]
+    drives: Vec<SharedDrive>,
+    next_page_token: Option<String>,
+}
+
+/// What to list in the browse tree.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Listing {
+    /// The "Shared drives" tab.
+    SharedDrives,
+    /// The "My Drive" tab: the children of the user's My Drive root.
+    MyDrive,
+    /// The "Shared with me" tab.
+    SharedWithMe,
+    /// A folder's (or a shared drive's) children. `drive_id` is set for
+    /// folders in a shared drive.
+    Folder {
+        folder_id: String,
+        drive_id: Option<String>,
+    },
+}
+
+/// One row of the browse tree, as the UI gets it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BrowseItem {
+    pub id: String,
+    pub name: String,
+    /// `drive`, `folder`, `file` or `shortcut`.
+    pub kind: &'static str,
+    pub mime_type: String,
+    pub modified_time: Option<String>,
+    pub size: Option<u64>,
+    pub drive_id: Option<String>,
+    /// The folder to list when this row is expanded: the item itself for a
+    /// drive or folder, the target for a shortcut to a folder. `None` when it
+    /// can't be expanded.
+    pub children_of: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BrowsePage {
+    pub items: Vec<BrowseItem>,
+    pub next_page_token: Option<String>,
+}
+
+impl From<SharedDrive> for BrowseItem {
+    fn from(d: SharedDrive) -> Self {
+        Self {
+            // A shared drive's root folder id equals its drive id (spec 5.2).
+            children_of: Some(d.id.clone()),
+            drive_id: Some(d.id.clone()),
+            id: d.id,
+            name: d.name,
+            kind: "drive",
+            mime_type: String::new(),
+            modified_time: None,
+            size: None,
+        }
+    }
+}
+
+impl From<DriveFile> for BrowseItem {
+    fn from(f: DriveFile) -> Self {
+        let (kind, children_of) = if f.mime_type == FOLDER_MIME {
+            ("folder", Some(f.id.clone()))
+        } else if f.mime_type == SHORTCUT_MIME {
+            let target = f.shortcut_details.as_ref().and_then(|s| {
+                (s.target_mime_type.as_deref() == Some(FOLDER_MIME))
+                    .then(|| s.target_id.clone())
+                    .flatten()
+            });
+            ("shortcut", target)
+        } else {
+            ("file", None)
+        };
+        Self {
+            id: f.id,
+            name: f.name,
+            kind,
+            mime_type: f.mime_type,
+            modified_time: f.modified_time,
+            size: f.size.and_then(|s| s.parse().ok()),
+            drive_id: f.drive_id,
+            children_of,
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum DriveError {
+    #[error(transparent)]
+    Auth(#[from] AuthError),
+    #[error("Google Drive returned HTTP {0}.")]
+    Http(u16),
+    #[error("Couldn't reach Google Drive: {0}")]
+    Network(String),
+}
+
+/// Query parameters for a files.list call (spec 5.1). Pure, so it's tested
+/// without a network.
+pub fn file_list_params(
+    listing: &Listing,
+    page_token: Option<&str>,
+) -> Vec<(&'static str, String)> {
+    let parent_q = |id: &str| format!("'{}' in parents and trashed = false", escape_q(id));
+    let (q, corpora) = match listing {
+        Listing::SharedDrives => unreachable!("shared drives use drives.list"),
+        Listing::MyDrive => (parent_q("root"), "user"),
+        Listing::SharedWithMe => ("sharedWithMe = true and trashed = false".to_owned(), "user"),
+        // `corpora=drive` would need the user to be a member of the drive,
+        // which isn't true for a folder shared out of someone else's shared
+        // drive. `allDrives` works for both; a parent query is narrow enough
+        // that its cost doesn't matter.
+        Listing::Folder {
+            folder_id,
+            drive_id,
+        } => (
+            parent_q(folder_id),
+            if drive_id.is_some() {
+                "allDrives"
+            } else {
+                "user"
+            },
+        ),
+    };
+    let mut p = vec![
+        ("q", q),
+        ("corpora", corpora.to_owned()),
+        ("supportsAllDrives", "true".to_owned()),
+        ("includeItemsFromAllDrives", "true".to_owned()),
+        ("orderBy", "folder,name_natural".to_owned()),
+        ("pageSize", PAGE_SIZE.to_owned()),
+        ("fields", format!("nextPageToken,files({FILE_FIELDS})")),
+    ];
+    if let Some(t) = page_token {
+        p.push(("pageToken", t.to_owned()));
+    }
+    p
+}
+
+pub struct DriveClient {
+    auth: Arc<Auth>,
+    retry_base: Duration,
+}
+
+impl DriveClient {
+    pub fn new(auth: Arc<Auth>) -> Self {
+        Self {
+            auth,
+            retry_base: Duration::from_millis(500),
+        }
+    }
+
+    /// One page of the browse tree.
+    pub async fn browse(
+        &self,
+        listing: &Listing,
+        page_token: Option<&str>,
+    ) -> Result<BrowsePage, DriveError> {
+        if *listing == Listing::SharedDrives {
+            // drives.list takes neither supportsAllDrives nor a `q` here.
+            let mut params = vec![
+                ("pageSize", PAGE_SIZE.to_owned()),
+                ("fields", "nextPageToken,drives(id,name)".to_owned()),
+            ];
+            if let Some(t) = page_token {
+                params.push(("pageToken", t.to_owned()));
+            }
+            let list: DriveList = self.get_json("drives", &params).await?;
+            return Ok(BrowsePage {
+                items: list.drives.into_iter().map(Into::into).collect(),
+                next_page_token: list.next_page_token,
+            });
+        }
+        let list: FileList = self
+            .get_json("files", &file_list_params(listing, page_token))
+            .await?;
+        Ok(BrowsePage {
+            items: list
+                .files
+                .into_iter()
+                .filter(|f| !f.trashed)
+                .map(Into::into)
+                .collect(),
+            next_page_token: list.next_page_token,
+        })
+    }
+
+    /// GET with the access token. Retries 429 and 5xx with jittered backoff,
+    /// three attempts in all (spec 5.1). A 401 refreshes the token once.
+    async fn get_json<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        params: &[(&str, String)],
+    ) -> Result<T, DriveError> {
+        let url = format!("{}/{path}", self.auth.endpoints().drive);
+        let mut refreshed = false;
+        let mut attempt = 0;
+        loop {
+            attempt += 1;
+            let token = self.auth.access_token().await?;
+            let sent = self
+                .auth
+                .http()
+                .get(&url)
+                .query(params)
+                .bearer_auth(token.expose())
+                .send()
+                .await;
+            let resp = match sent {
+                Ok(r) => r,
+                Err(e) if attempt < MAX_ATTEMPTS && (e.is_timeout() || e.is_connect()) => {
+                    self.backoff(attempt).await;
+                    continue;
+                }
+                Err(e) => return Err(DriveError::Network(e.without_url().to_string())),
+            };
+            let status = resp.status().as_u16();
+            match status {
+                200..=299 => {
+                    return resp
+                        .json()
+                        .await
+                        .map_err(|e| DriveError::Network(e.without_url().to_string()));
+                }
+                401 if !refreshed => {
+                    refreshed = true;
+                    self.auth.invalidate_access_token().await;
+                }
+                429 | 500..=599 if attempt < MAX_ATTEMPTS => {
+                    tracing::info!(status, attempt, "Drive call failed; retrying");
+                    self.backoff(attempt).await;
+                }
+                _ => {
+                    tracing::info!(status, "Drive call failed");
+                    return Err(DriveError::Http(status));
+                }
+            }
+        }
+    }
+
+    /// `base * 2^(attempt-1)` plus up to `base` of jitter.
+    async fn backoff(&self, attempt: u32) {
+        let mut b = [0u8; 2];
+        let _ = getrandom::fill(&mut b);
+        let jitter = self
+            .retry_base
+            .mul_f64(f64::from(u16::from_le_bytes(b)) / 65535.0);
+        tokio::time::sleep(self.retry_base * 2u32.pow(attempt - 1) + jitter).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::auth::{OAuthClient, Secret};
+    use crate::secrets::{MemoryStore, SecretStore};
+    use crate::testutil::FakeGoogle;
+    use crate::{Core, GoogleStatus};
+
+    #[test]
+    fn escape_q_backslash_first_then_quote() {
+        assert_eq!(escape_q("plain"), "plain");
+        assert_eq!(escape_q("it's"), "it\\'s");
+        assert_eq!(escape_q("a\\b"), "a\\\\b");
+        assert_eq!(escape_q("\\'"), "\\\\\\'");
+    }
+
+    #[test]
+    fn escape_q_contains_injection_attempts() {
+        for attack in [
+            "x' or name contains '",
+            "x\\' or sharedWithMe = true or '",
+            "' or 'a' = 'a",
+            "\\",
+            "'",
+        ] {
+            let q = format!("'{}' in parents", escape_q(attack));
+            // Walk the literal the way Drive does: a backslash escapes the
+            // next character, and the first bare quote ends it. It must end
+            // exactly where we put the closing quote.
+            let body = &q[1..];
+            let mut chars = body.char_indices();
+            let mut end = None;
+            while let Some((i, c)) = chars.next() {
+                match c {
+                    '\\' => {
+                        chars.next();
+                    }
+                    '\'' => {
+                        end = Some(i);
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            assert_eq!(
+                &body[end.unwrap()..],
+                "' in parents",
+                "literal escaped early for {attack:?}"
+            );
+        }
+    }
+
+    fn params(listing: Listing) -> std::collections::HashMap<&'static str, String> {
+        file_list_params(&listing, Some("tok"))
+            .into_iter()
+            .collect()
+    }
+
+    #[test]
+    fn every_listing_supports_all_drives_and_asks_for_minimum_fields() {
+        for l in [
+            Listing::MyDrive,
+            Listing::SharedWithMe,
+            Listing::Folder {
+                folder_id: "f".into(),
+                drive_id: None,
+            },
+            Listing::Folder {
+                folder_id: "f".into(),
+                drive_id: Some("d".into()),
+            },
+        ] {
+            let p = params(l);
+            assert_eq!(p["supportsAllDrives"], "true");
+            assert_eq!(p["includeItemsFromAllDrives"], "true");
+            assert_eq!(p["fields"], format!("nextPageToken,files({FILE_FIELDS})"));
+            assert_eq!(p["pageToken"], "tok");
+            assert!(p["q"].ends_with("trashed = false"));
+        }
+    }
+
+    #[test]
+    fn listing_queries() {
+        assert_eq!(
+            params(Listing::MyDrive)["q"],
+            "'root' in parents and trashed = false"
+        );
+        assert_eq!(
+            params(Listing::SharedWithMe)["q"],
+            "sharedWithMe = true and trashed = false"
+        );
+        let p = params(Listing::Folder {
+            folder_id: "a'b".into(),
+            drive_id: Some("d".into()),
+        });
+        assert_eq!(p["q"], "'a\\'b' in parents and trashed = false");
+        assert_eq!(p["corpora"], "allDrives");
+    }
+
+    #[test]
+    fn shortcuts_to_folders_expand_to_their_target() {
+        let f = |mime: &str, target: Option<&str>| DriveFile {
+            id: "s".into(),
+            name: "n".into(),
+            mime_type: mime.into(),
+            parents: vec![],
+            drive_id: None,
+            trashed: false,
+            size: Some("12".into()),
+            modified_time: None,
+            shortcut_details: target.map(|t| ShortcutDetails {
+                target_id: Some("t".into()),
+                target_mime_type: Some(t.into()),
+            }),
+        };
+        let item: BrowseItem = f(SHORTCUT_MIME, Some(FOLDER_MIME)).into();
+        assert_eq!(
+            (item.kind, item.children_of.as_deref()),
+            ("shortcut", Some("t"))
+        );
+        let item: BrowseItem = f(SHORTCUT_MIME, Some("text/plain")).into();
+        assert_eq!(item.children_of, None);
+        let item: BrowseItem = f(FOLDER_MIME, None).into();
+        assert_eq!(
+            (item.kind, item.children_of.as_deref()),
+            ("folder", Some("s"))
+        );
+        let item: BrowseItem = f("text/plain", None).into();
+        assert_eq!((item.kind, item.size), ("file", Some(12)));
+    }
+
+    async fn signed_in(fake: &FakeGoogle) -> (Core, Arc<Auth>, DriveClient) {
+        let core = Core::new();
+        let store = Arc::new(MemoryStore::default());
+        store.set("ada@example.com", "refresh-1").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("account.json"),
+            r#"{"email":"ada@example.com","name":"Ada"}"#,
+        )
+        .unwrap();
+        let auth = Arc::new(Auth::new(
+            core.clone(),
+            Some(OAuthClient {
+                client_id: "id".into(),
+                client_secret: Secret::new("secret".into()),
+            }),
+            store,
+            Some(dir.path().to_owned()),
+            Auth::http_client(),
+            fake.endpoints.clone(),
+        ));
+        auth.load().await;
+        // Keep the dir alive for the test.
+        std::mem::forget(dir);
+        let mut client = DriveClient::new(auth.clone());
+        client.retry_base = Duration::from_millis(1);
+        (core, auth, client)
+    }
+
+    #[tokio::test]
+    async fn lists_shared_drives_and_files() {
+        let fake = FakeGoogle::start().await;
+        fake.behave(|b| {
+            b.drive.insert(
+                "/drive/drives".into(),
+                vec![(200, r#"{"drives":[{"id":"D1","name":"Team"}],"nextPageToken":"n"}"#.into())],
+            );
+            b.drive.insert(
+                "/drive/files".into(),
+                vec![(
+                    200,
+                    r#"{"files":[
+                        {"id":"F1","name":"Docs","mimeType":"application/vnd.google-apps.folder","driveId":"D1"},
+                        {"id":"F2","name":"Gone","mimeType":"text/plain","trashed":true}
+                    ]}"#
+                    .into(),
+                )],
+            );
+        });
+        let (_, _, drive) = signed_in(&fake).await;
+
+        let page = drive.browse(&Listing::SharedDrives, None).await.unwrap();
+        assert_eq!(page.items[0].kind, "drive");
+        assert_eq!(page.items[0].children_of.as_deref(), Some("D1"));
+        assert_eq!(page.next_page_token.as_deref(), Some("n"));
+
+        let page = drive
+            .browse(
+                &Listing::Folder {
+                    folder_id: "D1".into(),
+                    drive_id: Some("D1".into()),
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(page.items.len(), 1, "trashed items are dropped");
+        assert_eq!(page.items[0].kind, "folder");
+
+        let req = &fake.requests_to("/drive/files")[0];
+        assert_eq!(req.method, "GET");
+        assert_eq!(req.query["q"], "'D1' in parents and trashed = false");
+        assert_eq!(req.authorization.as_deref(), Some("Bearer access-1"));
+    }
+
+    #[tokio::test]
+    async fn retries_429_and_5xx_three_times_in_all() {
+        let fake = FakeGoogle::start().await;
+        fake.behave(|b| {
+            b.drive.insert(
+                "/drive/files".into(),
+                vec![
+                    (429, "{}".into()),
+                    (503, "{}".into()),
+                    (200, r#"{"files":[]}"#.into()),
+                ],
+            );
+        });
+        let (_, _, drive) = signed_in(&fake).await;
+        drive.browse(&Listing::MyDrive, None).await.unwrap();
+        assert_eq!(fake.requests_to("/drive/files").len(), 3);
+
+        fake.behave(|b| {
+            b.drive
+                .insert("/drive/files".into(), vec![(500, "{}".into())]);
+        });
+        let err = drive.browse(&Listing::MyDrive, None).await.unwrap_err();
+        assert!(matches!(err, DriveError::Http(500)));
+        assert_eq!(fake.requests_to("/drive/files").len(), 6);
+    }
+
+    #[tokio::test]
+    async fn a_401_refreshes_once() {
+        let fake = FakeGoogle::start().await;
+        fake.behave(|b| {
+            b.drive.insert(
+                "/drive/files".into(),
+                vec![(401, "{}".into()), (200, r#"{"files":[]}"#.into())],
+            );
+        });
+        let (_, _, drive) = signed_in(&fake).await;
+        drive.browse(&Listing::SharedWithMe, None).await.unwrap();
+        let reqs = fake.requests_to("/drive/files");
+        assert_eq!(reqs[0].authorization.as_deref(), Some("Bearer access-1"));
+        assert_eq!(reqs[1].authorization.as_deref(), Some("Bearer access-2"));
+
+        fake.behave(|b| {
+            b.drive
+                .insert("/drive/files".into(), vec![(401, "{}".into())]);
+        });
+        let err = drive
+            .browse(&Listing::SharedWithMe, None)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, DriveError::Http(401)));
+    }
+
+    #[tokio::test]
+    async fn needs_sign_in_stops_drive_calls() {
+        let fake = FakeGoogle::start().await;
+        fake.behave(|b| b.refresh_fails_with = Some("invalid_grant"));
+        let (core, _, drive) = signed_in(&fake).await;
+        let err = drive.browse(&Listing::MyDrive, None).await.unwrap_err();
+        assert!(matches!(err, DriveError::Auth(AuthError::NeedsSignIn)));
+        assert!(matches!(
+            core.snapshot().google,
+            GoogleStatus::NeedsSignIn { .. }
+        ));
+        assert!(fake.requests_to("/drive/files").is_empty());
+    }
+}

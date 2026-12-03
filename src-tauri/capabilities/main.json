@@ -1,11 +1,17 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The main window may read status and listen for status changes. Nothing else.",
-  "windows": ["main"],
+  "description": "The main window may read status, start and cancel Google sign-in, sign out, and browse Drive. Nothing else; it never sees a token.",
+  "windows": [
+    "main"
+  ],
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
-    "allow-get-status"
+    "allow-get-status",
+    "allow-sign-in",
+    "allow-cancel-sign-in",
+    "allow-sign-out",
+    "allow-browse"
   ]
 }

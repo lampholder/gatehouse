@@ -86,6 +86,10 @@ In the repository: Settings → Environments → **New environment** named
 | `APPLE_ID` | Your Apple ID email | Yes |
 | `APPLE_PASSWORD` | The `Gatehouse CI` app-specific password | No, a new one |
 | `APPLE_TEAM_ID` | Your Team ID | Yes |
+| `GOOGLE_CLIENT_ID` | The OAuth client ID (`….apps.googleusercontent.com`) | No |
+| `GOOGLE_CLIENT_SECRET` | The OAuth client secret | No |
+
+The Google values come from the Desktop-app OAuth client (step 5). The workflow refuses to build a release without them.
 
 GitHub secrets can't be read back, so these come from wherever you kept the
 originals (password manager, or Keychain Access for the `.p12`), not from the
@@ -97,6 +101,30 @@ each app needs its own (see "Later").
 Also add a tag ruleset (Settings → Rules → Rulesets → New tag ruleset,
 target `v*`) that restricts creation, so only people allowed to release can
 trigger the workflow.
+
+### 5. Google OAuth client
+
+Spec 4.2, done once:
+
+1. In [Google Cloud Console](https://console.cloud.google.com), create a
+   project (e.g. "Gatehouse PoC") and enable the **Google Drive API**.
+2. **Google Auth Platform → Branding / Audience**: user type **External**,
+   publishing status **Testing**. Add every person who will sign in as a
+   **test user**.
+3. **Data access**: add the scopes `…/auth/drive.readonly`, `openid` and
+   `…/auth/userinfo.email`.
+4. **Clients → Create client**, type **Desktop app**. Copy the ID and secret.
+5. Put them in the `release` environment as `GOOGLE_CLIENT_ID` and
+   `GOOGLE_CLIENT_SECRET`, and in `.env.local` for local builds (copy
+   `.env.local.example`).
+
+In Testing mode Google expires refresh tokens after 7 days, so expect the
+"Sign in to Google again" banner weekly. Only listed test users can sign in,
+and they'll see an "unverified app" screen. Both are expected for the
+proof of concept.
+
+The client secret ends up in the app binary. That's normal for desktop
+OAuth clients (PKCE protects the exchange), but it is still kept out of git.
 
 ### Why it's set up this way
 
@@ -140,9 +168,6 @@ Add `APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID` to notarise as well.
 
 ## Later
 
-- **Google OAuth client (M1)**: the client ID and secret get compiled in from
-  build-time environment variables. They'll be two more `release` environment
-  secrets; the workflow will need them passed to the build step.
 - **Universal binary**: one `.dmg` for both architectures needs `lipo` for the
   sidecar (`gatehouse-mcp-universal-apple-darwin`). Two `.dmg`s is simpler for now.
 - **Auto-update**: Tauri's updater uses its own signing key

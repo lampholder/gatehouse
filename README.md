@@ -20,6 +20,11 @@ design is in [`docs/HANDOFF.md`](docs/HANDOFF.md); progress is in
 
 Needs Rust (stable) and Node 20+.
 
+Google sign-in needs an OAuth client of type *Desktop app* (see
+`docs/HANDOFF.md` 4.2). Copy `.env.local.example` to `.env.local` and fill it
+in; it's gitignored and compiled into the app by `src-tauri/build.rs`.
+Without it the app runs but sign-in is disabled.
+
 ```sh
 npm install
 npm run tauri dev          # builds the sidecar, starts Vite and the app
