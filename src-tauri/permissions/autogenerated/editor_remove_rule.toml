@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-editor-remove-rule"
+description = "Enables the editor_remove_rule command without any pre-configured scope."
+commands.allow = ["editor_remove_rule"]
+
+[[permission]]
+identifier = "deny-editor-remove-rule"
+description = "Denies the editor_remove_rule command without any pre-configured scope."
+commands.deny = ["editor_remove_rule"]

@@ -48,6 +48,8 @@ export interface BrowseItem {
   drive_id: string | null;
   /** The folder to list when expanded; null if it can't be expanded. */
   children_of: string | null;
+  /** For a shortcut, what it points at. */
+  target_id: string | null;
 }
 
 export interface BrowsePage {
@@ -60,3 +62,79 @@ export const browse = (listing: Listing, pageToken: string | null): Promise<Brow
 
 /** True when running inside the Tauri webview rather than a plain browser. */
 export const inTauri = (): boolean => "__TAURI_INTERNALS__" in window;
+
+// -- Profiles (M2) -----------------------------------------------------------
+
+export type Effect = "include" | "exclude";
+export type TargetKind = "drive" | "folder" | "file";
+
+export interface Rule {
+  id: string;
+  target_id: string;
+  target_kind: TargetKind;
+  effect: Effect;
+  display_path: string;
+  drive_id: string | null;
+  /** The ids above the target when it was ticked, outermost first. */
+  ancestor_ids: string[];
+}
+
+export type SessionLength = "30m" | "1h" | "4h" | "until_18";
+
+export interface Profile {
+  id: string;
+  name: string;
+  unrestricted: boolean;
+  allow_edits: boolean;
+  default_length: SessionLength;
+  rules: Rule[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProfileList {
+  profiles: Profile[];
+  /** Set if profiles.json couldn't be read; nothing can be saved then. */
+  error: string | null;
+}
+
+/** What the editor knows about a tree row, for the policy commands. */
+export interface EditorNode {
+  id: string;
+  kind: TargetKind;
+  ancestor_ids: string[];
+  display_path: string;
+  drive_id: string | null;
+}
+
+export type Check = "included" | "inherited" | "excluded" | "excluded_with_parent" | "partly" | "off";
+export type RowStatus =
+  | "included"
+  | "included_with_exceptions"
+  | "inherited"
+  | "excluded"
+  | "excluded_with_exceptions"
+  | "excluded_with_parent"
+  | "partly"
+  | "off";
+
+export interface RowView {
+  check: Check;
+  status: RowStatus;
+}
+
+export const listProfiles = (): Promise<ProfileList> => invoke<ProfileList>("list_profiles");
+export const createProfile = (): Promise<Profile> => invoke<Profile>("create_profile");
+export const saveProfile = (p: Pick<Profile, "id" | "name" | "default_length" | "rules">): Promise<Profile> =>
+  invoke<Profile>("save_profile", {
+    profile: { id: p.id, name: p.name, default_length: p.default_length, rules: p.rules },
+  });
+export const duplicateProfile = (id: string): Promise<Profile> => invoke<Profile>("duplicate_profile", { id });
+export const deleteProfile = (id: string): Promise<void> => invoke("delete_profile", { id });
+
+export const editorRows = (rules: Rule[], nodes: EditorNode[]): Promise<RowView[]> =>
+  invoke<RowView[]>("editor_rows", { rules, nodes });
+export const editorToggle = (rules: Rule[], node: EditorNode): Promise<Rule[]> =>
+  invoke<Rule[]>("editor_toggle", { rules, node });
+export const editorRemoveRule = (rules: Rule[], ruleId: string): Promise<Rule[]> =>
+  invoke<Rule[]>("editor_remove_rule", { rules, ruleId });

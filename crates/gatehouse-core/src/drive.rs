@@ -110,6 +110,9 @@ pub struct BrowseItem {
     /// drive or folder, the target for a shortcut to a folder. `None` when it
     /// can't be expanded.
     pub children_of: Option<String>,
+    /// For a shortcut, what it points at. Profile rules go on the target,
+    /// because access is decided on the target (spec 5.3).
+    pub target_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -130,6 +133,7 @@ impl From<SharedDrive> for BrowseItem {
             mime_type: String::new(),
             modified_time: None,
             size: None,
+            target_id: None,
         }
     }
 }
@@ -148,7 +152,15 @@ impl From<DriveFile> for BrowseItem {
         } else {
             ("file", None)
         };
+        let target_id = if kind == "shortcut" {
+            f.shortcut_details
+                .as_ref()
+                .and_then(|s| s.target_id.clone())
+        } else {
+            None
+        };
         Self {
+            target_id,
             id: f.id,
             name: f.name,
             kind,
@@ -445,15 +457,20 @@ mod tests {
             (item.kind, item.children_of.as_deref()),
             ("shortcut", Some("t"))
         );
+        assert_eq!(item.target_id.as_deref(), Some("t"));
         let item: BrowseItem = f(SHORTCUT_MIME, Some("text/plain")).into();
         assert_eq!(item.children_of, None);
+        // A shortcut to a file can't expand, but rules still go on its target.
+        assert_eq!(item.target_id.as_deref(), Some("t"));
         let item: BrowseItem = f(FOLDER_MIME, None).into();
         assert_eq!(
             (item.kind, item.children_of.as_deref()),
             ("folder", Some("s"))
         );
+        assert_eq!(item.target_id, None);
         let item: BrowseItem = f("text/plain", None).into();
         assert_eq!((item.kind, item.size), ("file", Some(12)));
+        assert_eq!(item.target_id, None);
     }
 
     async fn signed_in(fake: &FakeGoogle) -> (Core, Arc<Auth>, DriveClient) {

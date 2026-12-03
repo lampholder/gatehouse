@@ -35,6 +35,14 @@ fn main() {
             "cancel_sign_in",
             "sign_out",
             "browse",
+            "list_profiles",
+            "create_profile",
+            "save_profile",
+            "duplicate_profile",
+            "delete_profile",
+            "editor_rows",
+            "editor_toggle",
+            "editor_remove_rule",
         ]),
     ))
     .expect("failed to run tauri-build");

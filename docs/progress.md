@@ -139,7 +139,77 @@ M0's "done when" is met.
   listing, retry counts, 401 refresh, `needs_sign_in` stops calls.
 - Secrets never appear in `Debug` output.
 
-**Still to do for M1's "done when"** (on a Mac)
-- Sign in, browse all three tabs, quit and reopen: still signed in.
-- Dev builds aren't signed the same way twice, so macOS may ask for Keychain
-  access after a rebuild. "Always Allow" is fine for dev.
+**Status:** done. Sign-in was checked on the Mac with v0.2.0 (Claude and
+Google both connect); the owner waived the remaining manual checks.
+
+Dev builds aren't signed the same way twice, so macOS may ask for Keychain
+access after a rebuild. "Always Allow" is fine for dev.
+
+## M2: Profiles and the policy engine (2026-12-03)
+
+**Built**
+- `policy` (core, pure): `decide` (spec 5.2: nearest rule up the chain wins,
+  no rule means deny, the unrestricted flag allows) and the stable deny codes
+  for the audit log. The editor's tree logic is ported from the design's
+  reference script: `effective` (effOf), `has_below` (descHas), `row`,
+  `toggle` and `normalise`.
+- `profiles` (core): `profiles.json` (version 1, 0600, atomic writes). Create,
+  save, duplicate, delete. Every save is validated (name 1–80 characters, no
+  control characters, unique ignoring case; at most 500 rules; no rule inside
+  itself) and its rules tidied, whatever the UI sent. The first run creates
+  "Everything I can open".
+- Commands: `list_profiles`, `create_profile`, `save_profile`,
+  `duplicate_profile`, `delete_profile`, and three pure editor commands,
+  `editor_rows`, `editor_toggle` and `editor_remove_rule`. All the tree
+  logic runs in Rust, so it's tested once; the UI only draws.
+- UI: profiles list in the sidebar with "+"; the editor (spec 9.2) with an
+  editable name, summary line, Delete, Duplicate and Save changes; the tree
+  with the six checkbox looks, `role="checkbox"` and `aria-checked`, 44px
+  targets and the "Claude can see" column; and the side panel (Access with
+  the disabled edit switch, Rules with remove buttons, Default session
+  length). Leaving a profile with unsaved changes asks first.
+- "Everything I can open": no tree, a critical note, lengths 30 min or
+  1 hour only, and it can't be deleted or duplicated.
+
+**Choices to confirm**
+- Rules record `ancestor_ids`, where the target sat in the tree when it was
+  ticked. The editor can't show "Partly" or tidy rules without knowing what
+  sits under what, and it has no Drive calls of its own. Enforcement never
+  uses it: `decide` takes a fresh chain from Drive (M3). If an item moves,
+  only the editor's display can be stale. Added to spec 10.
+- `default_minutes` became `default_length` (`30m`, `1h`, `4h`,
+  `until_18`), because "Until 18:00" isn't a number of minutes. Spec 10
+  updated.
+- A rule on a shortcut targets the shortcut's target, and the tree under a
+  shortcut starts a fresh chain at the target. That matches how M3 decides
+  (on the target, with the target's own ancestry). The catch: a rule above
+  the target's real location doesn't show as inherited when you browse to
+  it through a shortcut.
+- The tree's search box is left for M3, which brings Drive search and the
+  folder walk that search results need for their path and their rules.
+- Beyond the design: a Delete button (with a confirmation) and an editable
+  name. The design has neither, and profiles need both.
+- "Everything I can open" can't be deleted, so there's always a way back to
+  it. It can be renamed.
+- No profile is live until M3, so the "Live now" header line, the green dot
+  in the sidebar and "Start session" aren't wired yet.
+
+**Tests** (`cargo test --workspace`, 92 passing)
+- Policy, table-driven on the design's example tree: each spec 9.2
+  transition (off → include, included → removed, inherited → exclude,
+  excluded → removed, excluded with parent → include, partly → include),
+  every status label, nested include/exclude/include, a rule on a drive
+  root, a file rule, the unrestricted flag, empty rules, tidying (including
+  a cascade), duplicate targets, and that `decide` ignores recorded
+  ancestry.
+- Property tests: with no include in the chain, always deny; excludes alone
+  never allow; tidying never changes a decision; after any clicks the rules
+  are tidy, one per target, and every checkbox agrees with `decide`; every
+  click changes the clicked row.
+- Profiles: first run, restart, tidy on save, every refused save leaves the
+  profile unchanged, the unrestricted profile's limits, duplicate (new rule
+  ids, unique names), delete, and an unreadable or future-version file is
+  never overwritten.
+- Not checked: how the editor looks. The UI builds and type-checks, but it
+  has only run in the Tauri webview on a Mac, not here.
+

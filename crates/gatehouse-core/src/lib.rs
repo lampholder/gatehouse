@@ -4,12 +4,15 @@
 //! Modules arrive milestone by milestone (see `docs/HANDOFF.md` section 13).
 //! M0: app state, the Unix socket server and the MCP server.
 //! M1: Google sign-in, the Keychain and a browse-only Drive client.
+//! M2: the policy engine and profiles.
 
 pub mod auth;
 pub mod claude_config;
 pub mod drive;
 mod fsutil;
 pub mod mcp_server;
+pub mod policy;
+pub mod profiles;
 pub mod secrets;
 pub mod socket;
 pub mod state;

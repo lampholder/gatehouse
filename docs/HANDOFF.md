@@ -350,7 +350,7 @@ Four cards:
 ## 10. Storage
 
 `~/Library/Application Support/Gatehouse/` (directory mode 0700):
-- `profiles.json`: `{ "version": 1, "profiles": [ { "id", "name", "unrestricted": false, "allow_edits": false, "default_minutes": 60, "rules": [ { "id", "target_id", "target_kind": "drive|folder|file", "effect": "include|exclude", "display_path", "drive_id" } ], "created_at", "updated_at" } ] }`
+- `profiles.json`: `{ "version": 1, "profiles": [ { "id", "name", "unrestricted": false, "allow_edits": false, "default_length": "30m|1h|4h|until_18", "rules": [ { "id", "target_id", "target_kind": "drive|folder|file", "effect": "include|exclude", "display_path", "drive_id", "ancestor_ids": [] } ], "created_at", "updated_at" } ] }`. `ancestor_ids` is where the target sat in the editor's tree when it was ticked (outermost first); the editor uses it for the tri-state display and tidying, and enforcement never does (5.2 always uses a fresh chain). A rule on a shortcut targets the shortcut's target. Mode 0600. If the file can't be read, Gatehouse refuses to write it rather than replace it.
 - `audit/*.jsonl`
 - `mcp.sock`
 - `account.json` (mode 0600): `{ "email", "name" }` of the signed-in Google account, so the Keychain item (keyed by email) can be found after a restart. Nothing secret.

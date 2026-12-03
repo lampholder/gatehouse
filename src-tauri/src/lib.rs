@@ -10,6 +10,8 @@ use std::sync::{Arc, Mutex};
 
 use gatehouse_core::auth::{Auth, OAuthClient, Secret};
 use gatehouse_core::drive::{BrowsePage, DriveClient, Listing};
+use gatehouse_core::policy::{self, EditorNode, RowView, Rule};
+use gatehouse_core::profiles::{Profile, ProfileEdit, ProfileList, ProfileStore};
 use gatehouse_core::socket::SocketServer;
 use gatehouse_core::{Core, GoogleStatus, Snapshot, claude_config, secrets};
 use serde::Serialize;
@@ -28,6 +30,7 @@ struct AppState {
     server: Mutex<Option<SocketServer>>,
     auth: Arc<Auth>,
     drive: DriveClient,
+    profiles: ProfileStore,
 }
 
 /// The OAuth client compiled in by `build.rs`, if this build has one.
@@ -125,6 +128,62 @@ async fn browse(
         .browse(&listing, page_token.as_deref())
         .await
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn list_profiles(state: tauri::State<'_, AppState>) -> Result<ProfileList, String> {
+    Ok(state.profiles.list().await)
+}
+
+#[tauri::command]
+async fn create_profile(state: tauri::State<'_, AppState>) -> Result<Profile, String> {
+    state.profiles.create().await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn save_profile(
+    state: tauri::State<'_, AppState>,
+    profile: ProfileEdit,
+) -> Result<Profile, String> {
+    state
+        .profiles
+        .save(profile)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn duplicate_profile(
+    state: tauri::State<'_, AppState>,
+    id: String,
+) -> Result<Profile, String> {
+    state
+        .profiles
+        .duplicate(&id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn delete_profile(state: tauri::State<'_, AppState>, id: String) -> Result<(), String> {
+    state.profiles.delete(&id).await.map_err(|e| e.to_string())
+}
+
+/// The profile editor's tree logic lives in `policy` so it's tested once,
+/// in Rust. These three are pure: the draft stays in the UI until saved.
+#[tauri::command]
+fn editor_rows(rules: Vec<Rule>, nodes: Vec<EditorNode>) -> Vec<RowView> {
+    nodes.iter().map(|n| policy::row(&rules, n)).collect()
+}
+
+#[tauri::command]
+fn editor_toggle(rules: Vec<Rule>, node: EditorNode) -> Vec<Rule> {
+    policy::toggle(&rules, &node, || gatehouse_core::profiles::new_id("r"))
+}
+
+#[tauri::command]
+fn editor_remove_rule(rules: Vec<Rule>, rule_id: String) -> Vec<Rule> {
+    policy::remove_rule(&rules, &rule_id)
 }
 
 fn show_main_window(app: &AppHandle) {
@@ -231,6 +290,9 @@ pub fn run() {
         Auth::http_client(),
         Default::default(),
     ));
+    let profiles = tauri::async_runtime::block_on(ProfileStore::load(
+        gatehouse_shared::paths::app_support_dir(),
+    ));
     let app = tauri::Builder::default()
         // Must be registered first. A second launch just shows our window.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -244,13 +306,22 @@ pub fn run() {
             server: Mutex::new(None),
             drive: DriveClient::new(auth.clone()),
             auth,
+            profiles,
         })
         .invoke_handler(tauri::generate_handler![
             get_status,
             sign_in,
             cancel_sign_in,
             sign_out,
-            browse
+            browse,
+            list_profiles,
+            create_profile,
+            save_profile,
+            duplicate_profile,
+            delete_profile,
+            editor_rows,
+            editor_toggle,
+            editor_remove_rule
         ])
         .setup(move |app| {
             build_tray(app.handle())?;
