@@ -7,7 +7,6 @@
 
 pub mod google;
 pub mod loopback;
-pub mod pkce;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -20,7 +19,6 @@ use crate::secrets::SecretStore;
 use crate::state::{Core, GoogleStatus};
 use google::Endpoints;
 use loopback::{Loopback, SIGN_IN_TIMEOUT};
-use pkce::Pkce;
 
 /// A token or other credential. Never printed, never serialised.
 #[derive(Clone, PartialEq, Eq)]
@@ -178,6 +176,10 @@ impl Auth {
             .connect_timeout(Duration::from_secs(15))
             .timeout(Duration::from_secs(60))
             .https_only(!cfg!(test))
+            // Google's APIs answer directly. Not following redirects keeps
+            // tokens from being sent anywhere else (the `oauth2` crate's
+            // advice for its HTTP client).
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .expect("HTTP client settings are valid")
     }
@@ -267,31 +269,28 @@ impl Auth {
         cancel: CancellationToken,
         open_browser: impl FnOnce(&str) -> Result<(), String>,
     ) -> Result<Account, AuthError> {
-        let local = |e: getrandom::Error| AuthError::Local(format!("no random numbers: {e}"));
-        let pkce = Pkce::new().map_err(local)?;
-        let state = pkce::random_token().map_err(local)?;
         let listener = Loopback::bind()
             .await
             .map_err(|e| AuthError::Local(format!("couldn't listen for the redirect: {e}")))?;
         let redirect_uri = listener.redirect_uri();
-        let url = google::authorize_url(
-            &self.endpoints,
-            &client.client_id,
-            &redirect_uri,
-            &pkce.challenge,
-            &state,
-        );
-        open_browser(&url).map_err(AuthError::Browser)?;
+        let request = google::authorize(&self.endpoints, client, &redirect_uri)?;
+        open_browser(&request.url).map_err(AuthError::Browser)?;
 
         let code = listener
-            .wait_for_code(&state, SIGN_IN_TIMEOUT, cancel.clone())
+            .wait_for_code(request.state.expose(), SIGN_IN_TIMEOUT, cancel.clone())
             .await?;
         let tokens = tokio::select! {
-            r = google::exchange_code(&self.http, &self.endpoints, client, &code, &pkce.verifier, &redirect_uri) => r?,
+            r = google::exchange_code(&self.http, &self.endpoints, client, &code, request.verifier, &redirect_uri) => r?,
             _ = cancel.cancelled() => return Err(AuthError::Cancelled),
         };
         if !tokens.has_drive_readonly() {
-            google::revoke(&self.http, &self.endpoints, &tokens.access_token).await;
+            google::revoke(
+                &self.http,
+                &self.endpoints,
+                client,
+                google::Revocable::Access(&tokens.access_token),
+            )
+            .await;
             return Err(AuthError::ScopeNotGranted);
         }
         let Some(refresh) = tokens.refresh_token else {
@@ -338,11 +337,13 @@ impl Auth {
     pub async fn sign_out(&self) -> Result<(), AuthError> {
         self.cancel_sign_in();
         let mut t = self.tokens.lock().await;
-        if let Some(refresh) = t.refresh.take() {
+        if let (Some(refresh), Some(client)) = (t.refresh.take(), self.client.clone()) {
             let http = self.http.clone();
             let ep = self.endpoints.clone();
             // Don't make the user wait on Google to sign out.
-            tokio::spawn(async move { google::revoke(&http, &ep, &refresh).await });
+            tokio::spawn(async move {
+                google::revoke(&http, &ep, &client, google::Revocable::Refresh(&refresh)).await
+            });
         }
         t.access = None;
         if let Some(account) = t.account.take() {

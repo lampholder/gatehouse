@@ -1,0 +1,68 @@
+// The tray window (spec 9.5): status, live card, switcher, links.
+import { useEffect, useState } from "react";
+import LockSolidIcon from "@vector-im/compound-design-tokens/assets/web/icons/lock-solid";
+
+import { closeTray, getStatus, listProfiles, onProfilesChanged, onStatus, openMain, type Profile, type Status } from "./api";
+import { Switcher } from "./Switcher";
+
+export function TrayPopover() {
+  const [status, setStatus] = useState<Status | null>(null);
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const load = () =>
+      listProfiles().then(
+        (l) => {
+          setProfiles(l.profiles);
+          setError(l.error);
+        },
+        (e) => setError(String(e)),
+      );
+    const unlisten: Promise<() => void>[] = [onStatus(setStatus), onProfilesChanged(load)];
+    getStatus().then(setStatus, (e) => setError(String(e)));
+    void load();
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && void closeTray();
+    window.addEventListener("keydown", esc);
+    return () => {
+      window.removeEventListener("keydown", esc);
+      unlisten.forEach((u) => u.then((f) => f()));
+    };
+  }, []);
+
+  const connected = (status?.claude_connections ?? 0) > 0;
+
+  return (
+    <div className="gh-tray">
+      <header className="gh-tray-head">
+        <div className="gh-brand">
+          <span className="gh-mark" aria-hidden="true">
+            <LockSolidIcon width={18} height={18} />
+          </span>
+          <span className="gh-brand-name">Gatehouse</span>
+        </div>
+        <span className={connected ? "gh-claude gh-claude--on" : "gh-claude"}>
+          <span className="gh-claude-dot" aria-hidden="true" />
+          {connected ? "Claude connected" : "Claude not connected"}
+        </span>
+      </header>
+
+      {error && <p className="gh-note gh-note--critical gh-small">{error}</p>}
+      {status?.google.state !== "signed_in" && status && (
+        <p className="gh-note gh-note--info gh-small">
+          Sign in to Google in Gatehouse before Claude can read anything.
+        </p>
+      )}
+      {status && <Switcher status={status} profiles={profiles} onStarted={() => void closeTray()} />}
+
+      <footer className="gh-tray-links">
+        <button type="button" className="gh-link" onClick={() => void openMain("connection")}>
+          Open Gatehouse
+        </button>
+        <button type="button" className="gh-link" onClick={() => void openMain("activity")}>
+          Activity
+        </button>
+      </footer>
+    </div>
+  );
+}

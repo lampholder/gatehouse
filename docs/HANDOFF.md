@@ -91,7 +91,7 @@ Gatehouse.app  (Tauri v2)
 6. Store the refresh token in the Keychain (service `io.element.gatehouse`, account = Google account email). Keep the access token in memory only.
 7. Refresh access tokens on demand. On `invalid_grant`, clear the stored token, set state to `needs_sign_in`, show a banner in the UI, and have MCP calls return: `Gatehouse needs the user to sign in to Google again.`
 
-Scopes in v1: `https://www.googleapis.com/auth/drive.readonly` plus `openid email` (to show who is signed in). Request `drive` only when edits arrive (phase 6), as an incremental grant.
+Scope in v1: `https://www.googleapis.com/auth/drive.readonly` only. Who is signed in comes from Drive's `about` call, so `openid email` isn't requested. Request `drive` only when edits arrive (phase 6), as an incremental grant.
 
 The client secret ships in the binary. That's expected for desktop clients; PKCE protects the exchange. Load it from a build-time env var or a gitignored config file. **Never commit it.**
 
@@ -130,7 +130,7 @@ decide(chain, rules):
 Notes:
 - A shared drive's root folder id equals its `driveId`. A drive-level rule targets that id.
 - The My Drive root is resolved once via `files.get('root')` and cached for the session.
-- The "Everything I can open" profile is a flag (`unrestricted: true`), not a rule. It allows any item the user can open. Its sessions are capped at 60 minutes and the UI shows it in red.
+- There is no unrestricted profile. Every allow comes from an include rule, so a profile with no rules allows nothing. (An earlier draft had an "Everything I can open" profile; it was removed. Gatehouse drops one from an older `profiles.json` on load.)
 
 ### 5.3 Building the ancestor chain (I/O layer)
 
@@ -145,7 +145,9 @@ resolve(fileId):
   loop up to 50 levels:
       if node is a shared drive root or My Drive root: break
       parents = node.parents
-      if parents is empty: Deny(OrphanOrSharedWithMe)   // see open question Q2
+      if parents is empty, or the parent can't be seen (404):
+          return policy::decide(chain so far) // Q2: a rule on the item or a visible ancestor counts
+                 // and with no matching rule: Deny(Orphan)
       if parents.len != 1: Deny(AmbiguousAncestry)
       node = folder_cache.get_or_fetch(parents[0])   // TTL 10 min
       chain.push(node)
@@ -162,12 +164,12 @@ resolve(fileId):
 | mimeType | Action |
 |---|---|
 | Google Docs | `files.export` as `text/markdown`; if that fails, `text/plain` |
-| Google Sheets | `files.export` as `text/csv` (first sheet only; say so in the response) |
+| Google Sheets | Every tab (Q1), one CSV block per tab, through the Sheets API (`spreadsheets.get` for the tab names, then `values:batchGet`, formatted values). `files.export` to CSV only gives the first tab. The Sheets API accepts the `drive.readonly` scope but must be enabled in the Cloud project. |
 | Google Slides | `files.export` as `text/plain` |
 | `text/*`, `application/json` | `files.get alt=media`, 2 MB cap |
 | Anything else | Metadata only, with the message: `Gatehouse can't read this file type yet.` |
 
-Apply a `max_chars` (default 50,000) with `offset` paging so large documents come back in chunks.
+Apply a `max_chars` (default 50,000, at most 200,000) with `offset` paging so large documents come back in chunks. Each chunk says which characters it holds and the offset for the next one (Q3).
 
 ### 5.5 Search
 
@@ -191,9 +193,9 @@ The tool list is static and doesn't depend on the profile, so switching profiles
 | `gatehouse_status` | none | Active profile name, access level, session end time, signed-in account. Works with no session (says none is active). |
 | `list_roots` | none | The profile's include rules as entry points: id, name, kind, display path. |
 | `list_folder` | `folder_id`, `page_token?` | Children of an **allowed** folder. Children with their own exclude rule are left out and counted as `hidden`. Partly-included folders can't be listed; use `list_roots`. |
-| `search` | `query`, `mode?` (`fulltext` or `name`), `max_results?` (default 10, max 25), `page_token?` | Allowed results, plus `examined` and `returned` counts. |
+| `search` | `query`, `mode?` (`fulltext` or `name`), `max_results?` (default 10, max 50; Q3), `page_token?` | Allowed results, plus `examined` and `returned` counts. |
 | `get_metadata` | `file_id` | The standard projection, if allowed. |
-| `read_file` | `file_id`, `offset?`, `max_chars?` | Content per 5.4, wrapped as in 6.2. |
+| `read_file` | `file_id`, `offset?`, `max_chars?` (default 50,000, max 200,000; Q3) | Content per 5.4, wrapped as in 6.2. |
 
 Every tool checks for an active, unexpired session first. No session: `isError: true`, text `[Gatehouse] No active profile. Ask the user to start a session in Gatehouse.` Every denial returns `isError: true` with a short reason and **no** information about the denied item beyond the id Claude already supplied.
 
@@ -231,25 +233,28 @@ This doesn't stop prompt injection, but it gives the model a clear boundary and 
 - Start (from the UI or tray), extend (+30 min), end now. Expiry is checked on every call and also by a timer that updates the UI.
 - **Sessions don't survive a restart.** Launching the app always starts in `none`. Fail closed.
 - Saving changes to the active profile applies on the next call; log a `profile_saved` event.
-- Unrestricted profile: max 60 minutes, extensions capped at the same total.
 
 ### 7.2 Audit log
 
-- Location: `~/Library/Application Support/Gatehouse/audit/YYYY-MM-DD.jsonl`, with the chain continuing across files.
+- Location: `~/Library/Application Support/Gatehouse/audit/YYYY-MM-DD.jsonl` (UTC dates; directory 0700, files 0600), with the chain continuing across files.
 - One line per event:
 
 ```json
 {"seq":1284,"ts":"2026-12-01T14:27:40Z","event":"tool_call","tool":"read_file",
  "profile_id":"…","profile_name":"Product research","decision":"deny",
  "reason":"excluded_by_rule","rule_id":"…","file_ids":["1aF3…"],
- "counts":null,"query_len":null,"prev":"<hex>","hash":"<hex>"}
+ "counts":null,"query_len":null,"detail":null,"prev":"<hex>","hash":"<hex>"}
 ```
 
-- `event`: `tool_call`, `session_start`, `session_end`, `session_expired`, `profile_saved`, `auth_signed_in`, `auth_needs_sign_in`, `app_start`, `app_quit`.
+- Every key is written on every line, `null` when it doesn't apply. Lines are written in canonical form (below), one `write` each.
+- `event`: `tool_call`, `session_start`, `session_extended`, `session_end`, `session_expired`, `profile_saved` (also for new and duplicated profiles), `profile_deleted`, `auth_signed_in`, `auth_needs_sign_in`, `auth_signed_out`, `app_start`, `app_quit`, `audit_chain_broken`.
+- `detail`: a short code, never names or content: the session length for `session_start` (`30m`, `1h`, `4h`, `until_18`), `+30m` for `session_extended`, why a session ended (`switched`, `ended_by_user`, `profile_deleted`), or where the chain broke.
+- `counts`: `{"examined","returned"}` for `search`, `{"listed","hidden"}` for `list_folder`, `{"returned","hidden"}` for `list_roots`.
 - `decision`: `allow`, `deny`, `filtered`, `refused_no_session`, `error`.
-- `reason` codes: `rule_include`, `excluded_by_rule`, `no_matching_rule`, `ambiguous_ancestry`, `orphan`, `lookup_failed`, `ancestry_too_deep`, `shortcut_unresolvable`, `trashed`, `unsupported_type`, `no_session`, `needs_sign_in`, `unrestricted`.
+- `reason` codes: `rule_include`, `excluded_by_rule`, `no_matching_rule`, `ambiguous_ancestry`, `orphan`, `lookup_failed`, `ancestry_too_deep`, `shortcut_unresolvable`, `trashed`, `unsupported_type`, `no_session`, `needs_sign_in`, `audit_unavailable`.
 - **Never log** file content, search terms (log `query_len` only) or names of filtered-out results. File names of *allowed* items may go in the UI's in-memory view, but not in the JSONL.
 - `hash = sha256(prev_hash_bytes || canonical_json(entry_without_hash))`, where `prev_hash_bytes` is the 32 raw bytes decoded from the hex `prev` (not the hex string), and `canonical_json` is RFC 8785 (JCS): sorted keys, no whitespace, JCS number and string escaping, UTF-8. `hash` and `prev` are lowercase hex. The first entry's `prev` is 64 zeros.
+- **No log, no access.** A tool call's result reaches Claude only after its entry is on disk. If a write fails, that call and every later Drive call are refused with "Gatehouse can't write its audit log…" (`reason`: `audit_unavailable`), without calling Drive, until a write works again. A failed write leaves the chain untouched, so it still verifies afterwards. Other events (sessions, profiles, sign-in) still happen if they can't be logged; the UI shows a red banner.
 - Verify the chain on startup and on demand. Any mismatch shows a red banner in the UI and is logged as an event.
 - Caveat to document in the code: a local attacker can rewrite the whole chain. The Matrix sink (phase 6) closes that gap by posting the chain head regularly.
 - The JSONL itself is the SIEM output: an endpoint log shipper can collect it.
@@ -281,7 +286,7 @@ This doesn't stop prompt injection, but it gives the model a clear boundary and 
 | `design/screens/04-activity-log.png` | Activity, with a blocked call selected |
 | `design/screens/05-connection.png` | Connection |
 | `design/screens/06-tray-switcher.png` | Tray popover |
-| `design/screens/07-tray-switcher-unrestricted.png` | Tray popover with "Everything I can open" selected |
+| `design/screens/07-tray-switcher-unrestricted.png` | Tray popover with "Everything I can open" selected. That profile has since been removed (5.2), so ignore this screen. |
 
 Screenshots are at 2x. **Treat them as the visual target, and take exact values from the source.** `design/source/*.dc.html` holds the markup each screenshot was rendered from. It's a design-tool format: plain HTML and inline CSS, plus `{{holes}}`, `<sc-for>`, `<sc-if>` for loops and conditions, and `<x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Button">` for Compound components (map these to `@vector-im/compound-web`). Every colour, font and radius in it is a Compound token (`var(--cpd-…)`), so copy the token names, not hex values. The script at the bottom of `Main.dc.html` is a working reference for the tri-state tree logic (`effOf`, `descHas`, `normalise`); port it to the Rust policy module and its tests.
 
@@ -295,7 +300,7 @@ Use Compound throughout: Inter, a neutral palette, pill buttons, green for the a
 
 - App name and mark.
 - **Live session card** (subtle green gradient): profile name, end time, time left, a progress bar, and "Extend" and "End now" buttons. With no session, show "Nothing live" and a "Start session" button.
-- **Profiles list**: name and a one-line summary. The active one has a green dot. The unrestricted profile's summary is in critical red. A "+" button creates a profile.
+- **Profiles list**: name and a one-line summary. The active one has a green dot. A "+" button creates a profile. On first run there are no profiles.
 - Navigation: Profiles, Activity, Connection, Settings.
 
 ### 9.2 Profile editor
@@ -339,10 +344,9 @@ Four cards:
 - Status: "Claude connected" when the sidecar is connected.
 - Live card: profile, time left, progress, "Add 30 min" and "End now".
 - "Switch to": radio list of the other profiles.
-- "For": length chips. When the unrestricted profile is selected, only 30 min and 1 hour are allowed.
+- "For": length chips. "Until 18:00" is disabled after 18:00.
 - Info note: "Open chats may still hold file names and text from <current profile>. Start a new chat after switching."
-- Critical note when the unrestricted profile is selected.
-- Primary button "Switch for <length>". It turns destructive red when the unrestricted profile is selected.
+- Primary button "Switch for <length>" ("Start for <length>" when nothing is live).
 - Links: Open Gatehouse, Activity.
 
 ---
@@ -350,9 +354,10 @@ Four cards:
 ## 10. Storage
 
 `~/Library/Application Support/Gatehouse/` (directory mode 0700):
-- `profiles.json`: `{ "version": 1, "profiles": [ { "id", "name", "unrestricted": false, "allow_edits": false, "default_minutes": 60, "rules": [ { "id", "target_id", "target_kind": "drive|folder|file", "effect": "include|exclude", "display_path", "drive_id" } ], "created_at", "updated_at" } ] }`
+- `profiles.json`: `{ "version": 1, "profiles": [ { "id", "name", "allow_edits": false, "default_length": "30m|1h|4h|until_18", "rules": [ { "id", "target_id", "target_kind": "drive|folder|file", "effect": "include|exclude", "display_path", "drive_id", "ancestor_ids": [] } ], "created_at", "updated_at" } ] }`. `ancestor_ids` is where the target sat in the editor's tree when it was ticked (outermost first); the editor uses it for the tri-state display and tidying, and enforcement never does (5.2 always uses a fresh chain). A rule on a shortcut targets the shortcut's target. Mode 0600. If the file can't be read, Gatehouse refuses to write it rather than replace it.
 - `audit/*.jsonl`
 - `mcp.sock`
+- `account.json` (mode 0600): `{ "email", "name" }` of the signed-in Google account, so the Keychain item (keyed by email) can be found after a restart. Nothing secret.
 - Tokens are **only** in the Keychain.
 
 ---
@@ -370,7 +375,7 @@ Every item needs a test or a code-review note in the PR that closes it.
 - [ ] `q` strings are escaped, with tests covering injection attempts.
 - [ ] Size and character caps on all content.
 - [ ] No content, search terms or filtered-out names in logs, including `tracing` output.
-- [ ] Sessions reset to none on launch. Unrestricted sessions are capped at 60 minutes.
+- [ ] Sessions reset to none on launch. There is no unrestricted profile.
 - [ ] Tauri v2 capabilities restricted to the commands the UI needs. Strict CSP. No remote content loaded in the webview.
 - [ ] The client secret isn't committed. `.env*` is in `.gitignore`.
 
@@ -378,7 +383,7 @@ Every item needs a test or a code-review note in the PR that closes it.
 
 ## 12. Testing
 
-- `policy`: table-driven unit tests covering every checkbox transition in 9.2, nested include/exclude/include, a rule on a drive root, the unrestricted flag, empty rules, and redundant-rule cleanup. Add property tests: with no include rule in the chain, the result is always deny.
+- `policy`: table-driven unit tests covering every checkbox transition in 9.2, nested include/exclude/include, a rule on a drive root, empty rules, and redundant-rule cleanup. Add property tests: with no include rule in the chain, the result is always deny.
 - `drive`: a trait with a fake in-memory Drive (a tree with shared drives, My Drive, shortcuts, multiple parents, trashed items and orphans) for integration tests of `resolve`, `list_folder` and `search` filtering.
 - MCP: run against the official MCP Inspector (`npx @modelcontextprotocol/inspector`) through the sidecar. Check that the fallback server works with the app closed.
 - Audit: append, verify, tamper with one byte, and check that verification fails at the right `seq`.
@@ -404,8 +409,8 @@ Each milestone ends with a working app and a short demo note in `docs/progress.m
 
 ## 14. Open questions (ask the owner before the milestone that needs the answer)
 
-- **Q1 (M3):** Should Sheets export all tabs (several CSV blocks) rather than the first only?
-- **Q2 (M3):** Should "Shared with me" items with no parent visible to the user be allowed as explicit file rules? Default for now: deny (`orphan`), but explicit file rules on such items could be allowed.
-- **Q3 (M3):** Default `max_results` and `max_chars`. Proposed: 10 and 50,000.
+- **Q1 (M3), answered:** Sheets return all tabs, one CSV block each.
+- **Q2 (M3), answered:** Yes. An item with no visible parent is decided on the part of its chain Gatehouse can see, so an explicit rule on it (or on a visible folder above it) counts. With no matching rule it's still denied as `orphan`.
+- **Q3 (M3), answered:** `max_results` default 10, max 50. `max_chars` default 50,000, max 200,000, with `offset` paging so long documents can be read in full over several calls.
 - **Q4 (M6):** For edits, can Claude create new files in included folders, edit existing ones, or both?
 - **Q5 (M6):** Matrix sink: which homeserver and room, and is a dedicated bot account available?

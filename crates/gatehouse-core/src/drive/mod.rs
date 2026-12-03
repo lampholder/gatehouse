@@ -1,9 +1,18 @@
-//! A thin Drive v3 client over `reqwest` (spec 3.1, 5.1). M1 needs only the
-//! calls behind the browse tree: shared drives, a folder's children and
-//! "Shared with me". `files.get`, search and export arrive in M3, together
-//! with a trait and an in-memory fake for policy tests (spec 12).
+//! A thin Drive v3 (and Sheets v4) client over `reqwest` (spec 3.1, 5.1).
+//!
+//! [`DriveClient`] does the HTTP. [`DriveApi`] is the trait the policy layer
+//! uses, so `resolve` and the MCP tools are tested against an in-memory fake
+//! (spec 12).
 //!
 //! Logging: status codes only. Never names, ids or query text.
+
+mod api;
+#[cfg(test)]
+pub(crate) mod fake;
+
+pub use api::{
+    Capped, DriveApi, DriveFuture, FilePage, SearchMode, SearchQuery, SearchScope, SheetTab,
+};
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,7 +38,9 @@ pub fn escape_q(s: &str) -> String {
     s.replace('\\', "\\\\").replace('\'', "\\'")
 }
 
-#[derive(Debug, Clone, Deserialize)]
+/// The standard projection (spec 5.1). Serialised as Drive spells it, for
+/// `get_metadata`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DriveFile {
     pub id: String,
@@ -47,7 +58,7 @@ pub struct DriveFile {
     pub shortcut_details: Option<ShortcutDetails>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShortcutDetails {
     pub target_id: Option<String>,
@@ -59,6 +70,30 @@ pub struct SharedDrive {
     pub id: String,
     #[serde(default)]
     pub name: String,
+}
+
+impl DriveFile {
+    pub fn is_folder(&self) -> bool {
+        self.mime_type == FOLDER_MIME
+    }
+
+    pub fn is_shortcut(&self) -> bool {
+        self.mime_type == SHORTCUT_MIME
+    }
+
+    /// A shared drive's root folder: its id is the drive id (spec 5.2).
+    pub fn is_shared_drive_root(&self) -> bool {
+        self.drive_id.as_deref() == Some(self.id.as_str())
+    }
+}
+
+/// Drive ids are letters, digits, `-` and `_`. Anything else is refused
+/// before it goes near a URL path or a `q` expression.
+pub fn valid_id(id: &str) -> bool {
+    (1..=256).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 #[derive(Deserialize)]
@@ -110,6 +145,9 @@ pub struct BrowseItem {
     /// drive or folder, the target for a shortcut to a folder. `None` when it
     /// can't be expanded.
     pub children_of: Option<String>,
+    /// For a shortcut, what it points at. Profile rules go on the target,
+    /// because access is decided on the target (spec 5.3).
+    pub target_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -130,6 +168,7 @@ impl From<SharedDrive> for BrowseItem {
             mime_type: String::new(),
             modified_time: None,
             size: None,
+            target_id: None,
         }
     }
 }
@@ -148,7 +187,15 @@ impl From<DriveFile> for BrowseItem {
         } else {
             ("file", None)
         };
+        let target_id = if kind == "shortcut" {
+            f.shortcut_details
+                .as_ref()
+                .and_then(|s| s.target_id.clone())
+        } else {
+            None
+        };
         Self {
+            target_id,
             id: f.id,
             name: f.name,
             kind,
@@ -165,6 +212,11 @@ impl From<DriveFile> for BrowseItem {
 pub enum DriveError {
     #[error(transparent)]
     Auth(#[from] AuthError),
+    /// 404: it doesn't exist, or the user can't see it.
+    #[error("Not found in Google Drive.")]
+    NotFound,
+    #[error("That isn't a valid Drive id.")]
+    BadId,
     #[error("Google Drive returned HTTP {0}.")]
     Http(u16),
     #[error("Couldn't reach Google Drive: {0}")]
@@ -261,14 +313,63 @@ impl DriveClient {
         })
     }
 
-    /// GET with the access token. Retries 429 and 5xx with jittered backoff,
-    /// three attempts in all (spec 5.1). A 401 refreshes the token once.
+    /// GET `path` under the Drive endpoint, as JSON.
     async fn get_json<T: DeserializeOwned>(
         &self,
         path: &str,
         params: &[(&str, String)],
     ) -> Result<T, DriveError> {
         let url = format!("{}/{path}", self.auth.endpoints().drive);
+        self.get_url_json(&url, params).await
+    }
+
+    async fn get_url_json<T: DeserializeOwned>(
+        &self,
+        url: &str,
+        params: &[(&str, String)],
+    ) -> Result<T, DriveError> {
+        self.send(url, params)
+            .await?
+            .json()
+            .await
+            .map_err(|e| DriveError::Network(e.without_url().to_string()))
+    }
+
+    /// GET `path` under the Drive endpoint, reading at most `cap` bytes.
+    async fn get_capped(
+        &self,
+        path: &str,
+        params: &[(&str, String)],
+        cap: usize,
+    ) -> Result<Capped, DriveError> {
+        let url = format!("{}/{path}", self.auth.endpoints().drive);
+        let mut resp = self.send(&url, params).await?;
+        let mut bytes = Vec::new();
+        let net = |e: reqwest::Error| DriveError::Network(e.without_url().to_string());
+        while let Some(chunk) = resp.chunk().await.map_err(net)? {
+            let room = cap - bytes.len();
+            if chunk.len() > room {
+                bytes.extend_from_slice(&chunk[..room]);
+                return Ok(Capped {
+                    bytes,
+                    truncated: true,
+                });
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(Capped {
+            bytes,
+            truncated: false,
+        })
+    }
+
+    /// GET with the access token. Retries 429 and 5xx with jittered backoff,
+    /// three attempts in all (spec 5.1). A 401 refreshes the token once.
+    async fn send(
+        &self,
+        url: &str,
+        params: &[(&str, String)],
+    ) -> Result<reqwest::Response, DriveError> {
         let mut refreshed = false;
         let mut attempt = 0;
         loop {
@@ -277,7 +378,7 @@ impl DriveClient {
             let sent = self
                 .auth
                 .http()
-                .get(&url)
+                .get(url)
                 .query(params)
                 .bearer_auth(token.expose())
                 .send()
@@ -292,16 +393,12 @@ impl DriveClient {
             };
             let status = resp.status().as_u16();
             match status {
-                200..=299 => {
-                    return resp
-                        .json()
-                        .await
-                        .map_err(|e| DriveError::Network(e.without_url().to_string()));
-                }
+                200..=299 => return Ok(resp),
                 401 if !refreshed => {
                     refreshed = true;
                     self.auth.invalidate_access_token().await;
                 }
+                404 => return Err(DriveError::NotFound),
                 429 | 500..=599 if attempt < MAX_ATTEMPTS => {
                     tracing::info!(status, attempt, "Drive call failed; retrying");
                     self.backoff(attempt).await;
@@ -445,15 +542,20 @@ mod tests {
             (item.kind, item.children_of.as_deref()),
             ("shortcut", Some("t"))
         );
+        assert_eq!(item.target_id.as_deref(), Some("t"));
         let item: BrowseItem = f(SHORTCUT_MIME, Some("text/plain")).into();
         assert_eq!(item.children_of, None);
+        // A shortcut to a file can't expand, but rules still go on its target.
+        assert_eq!(item.target_id.as_deref(), Some("t"));
         let item: BrowseItem = f(FOLDER_MIME, None).into();
         assert_eq!(
             (item.kind, item.children_of.as_deref()),
             ("folder", Some("s"))
         );
+        assert_eq!(item.target_id, None);
         let item: BrowseItem = f("text/plain", None).into();
         assert_eq!((item.kind, item.size), ("file", Some(12)));
+        assert_eq!(item.target_id, None);
     }
 
     async fn signed_in(fake: &FakeGoogle) -> (Core, Arc<Auth>, DriveClient) {

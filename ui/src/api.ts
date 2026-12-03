@@ -17,9 +17,19 @@ export interface Status {
   socket_error: string | null;
   google: GoogleStatus;
   google_error: string | null;
+  /** The live session, if any. */
+  session: SessionView | null;
+  /** The audit log's hash chain (spec 7.2). */
+  audit: AuditView | null;
   sidecar_path: string;
   sidecar_found: boolean;
   config_snippet: string;
+}
+
+export interface SessionView {
+  profile_id: string;
+  started_at_ms: number;
+  ends_at_ms: number;
 }
 
 export const getStatus = (): Promise<Status> => invoke<Status>("get_status");
@@ -48,6 +58,8 @@ export interface BrowseItem {
   drive_id: string | null;
   /** The folder to list when expanded; null if it can't be expanded. */
   children_of: string | null;
+  /** For a shortcut, what it points at. */
+  target_id: string | null;
 }
 
 export interface BrowsePage {
@@ -60,3 +72,134 @@ export const browse = (listing: Listing, pageToken: string | null): Promise<Brow
 
 /** True when running inside the Tauri webview rather than a plain browser. */
 export const inTauri = (): boolean => "__TAURI_INTERNALS__" in window;
+
+// -- Profiles (M2) -----------------------------------------------------------
+
+export type Effect = "include" | "exclude";
+export type TargetKind = "drive" | "folder" | "file";
+
+export interface Rule {
+  id: string;
+  target_id: string;
+  target_kind: TargetKind;
+  effect: Effect;
+  display_path: string;
+  drive_id: string | null;
+  /** The ids above the target when it was ticked, outermost first. */
+  ancestor_ids: string[];
+}
+
+export type SessionLength = "30m" | "1h" | "4h" | "until_18";
+
+export interface Profile {
+  id: string;
+  name: string;
+  allow_edits: boolean;
+  default_length: SessionLength;
+  rules: Rule[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProfileList {
+  profiles: Profile[];
+  /** Set if profiles.json couldn't be read; nothing can be saved then. */
+  error: string | null;
+}
+
+/** What the editor knows about a tree row, for the policy commands. */
+export interface EditorNode {
+  id: string;
+  kind: TargetKind;
+  ancestor_ids: string[];
+  display_path: string;
+  drive_id: string | null;
+}
+
+export type Check = "included" | "inherited" | "excluded" | "excluded_with_parent" | "partly" | "off";
+export type RowStatus =
+  | "included"
+  | "included_with_exceptions"
+  | "inherited"
+  | "excluded"
+  | "excluded_with_exceptions"
+  | "excluded_with_parent"
+  | "partly"
+  | "off";
+
+export interface RowView {
+  check: Check;
+  status: RowStatus;
+}
+
+export const listProfiles = (): Promise<ProfileList> => invoke<ProfileList>("list_profiles");
+export const createProfile = (): Promise<Profile> => invoke<Profile>("create_profile");
+export const saveProfile = (p: Pick<Profile, "id" | "name" | "default_length" | "rules">): Promise<Profile> =>
+  invoke<Profile>("save_profile", {
+    profile: { id: p.id, name: p.name, default_length: p.default_length, rules: p.rules },
+  });
+export const duplicateProfile = (id: string): Promise<Profile> => invoke<Profile>("duplicate_profile", { id });
+export const deleteProfile = (id: string): Promise<void> => invoke("delete_profile", { id });
+
+export const editorRows = (rules: Rule[], nodes: EditorNode[]): Promise<RowView[]> =>
+  invoke<RowView[]>("editor_rows", { rules, nodes });
+export const editorToggle = (rules: Rule[], node: EditorNode): Promise<Rule[]> =>
+  invoke<Rule[]>("editor_toggle", { rules, node });
+export const editorRemoveRule = (rules: Rule[], ruleId: string): Promise<Rule[]> =>
+  invoke<Rule[]>("editor_remove_rule", { rules, ruleId });
+
+// -- Sessions (M3) -----------------------------------------------------------
+
+export const startSession = (profileId: string, length: SessionLength): Promise<void> =>
+  invoke("start_session", { profileId, length });
+export const extendSession = (): Promise<void> => invoke("extend_session");
+export const endSession = (): Promise<void> => invoke("end_session");
+
+/** From the tray: open the main window on `page` ("profile:<id>", "activity", "connection"). */
+export const openMain = (page: string): Promise<void> => invoke("open_main", { page });
+export const closeTray = (): Promise<void> => invoke("close_tray");
+
+export const onProfilesChanged = (cb: () => void): Promise<UnlistenFn> => listen("profiles-changed", () => cb());
+export const onNavigate = (cb: (page: string) => void): Promise<UnlistenFn> =>
+  listen<string>("navigate", (e) => cb(e.payload));
+
+// -- Audit log and Activity (M4) ------------------------------------------------
+
+export interface AuditView {
+  intact: boolean;
+  entries: number;
+  /** Where the chain first breaks, in words. */
+  problem: string | null;
+  write_error: string | null;
+  path: string | null;
+}
+
+/** One audit entry, plus what only memory holds (target name, search text,
+ * the reply). Those three are null for entries read back from disk. */
+export interface Activity {
+  seq: number;
+  ts: string;
+  event: string;
+  tool: string | null;
+  profile_id: string | null;
+  profile_name: string | null;
+  decision: "allow" | "deny" | "filtered" | "refused_no_session" | "error" | null;
+  reason: string | null;
+  rule_id: string | null;
+  file_ids: string[];
+  counts: Record<string, number> | null;
+  query_len: number | null;
+  detail: string | null;
+  prev: string;
+  hash: string;
+  target_name: string | null;
+  query: string | null;
+  received: string | null;
+  received_truncated: boolean;
+}
+
+/** Newest first. */
+export const getActivity = (): Promise<Activity[]> => invoke("get_activity");
+export const verifyAudit = (): Promise<AuditView> => invoke("verify_audit");
+/** Writes the whole log to Downloads; returns the file's path. */
+export const exportAudit = (): Promise<string> => invoke("export_audit");

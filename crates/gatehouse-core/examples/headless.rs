@@ -3,14 +3,26 @@
 //!
 //!     cargo run -p gatehouse-core --example headless
 //!
-//! Listens on the same socket path as the app. Ctrl-C to stop.
+//! Listens on the same socket path as the app and reads the same
+//! profiles.json. It has no Google client, so Drive tools say to sign in,
+//! and there's no way to start a session: use it for the protocol, not for
+//! Drive. Ctrl-C to stop.
 
-use gatehouse_core::{Core, socket::SocketServer};
+use gatehouse_core::secrets::MemoryStore;
+use gatehouse_core::services::Services;
+use gatehouse_core::socket::SocketServer;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let dir = gatehouse_shared::paths::app_support_dir().expect("home directory");
-    let server = SocketServer::start(Core::new(), &dir)
+    let services = Services::new(
+        None,
+        std::sync::Arc::new(MemoryStore::default()),
+        Some(dir.clone()),
+    )
+    .await;
+    services.start().await;
+    let server = SocketServer::start(services.gate.clone(), &dir)
         .await
         .expect("socket server");
     eprintln!("listening on {}", server.path().display());

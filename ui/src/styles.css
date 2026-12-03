@@ -32,6 +32,19 @@ body {
   background: var(--cpd-color-gray-100);
 }
 
+/* Side by side (260px + 520px bases), the sidebar stays put while the page
+   scrolls, so the nav is always at the bottom left of the window. Narrower,
+   it wraps above the page and scrolls with it. */
+@media (min-width: 780px) {
+  .gh-sidebar {
+    position: sticky;
+    top: 0;
+    align-self: flex-start;
+    height: 100vh;
+    overflow-y: auto;
+  }
+}
+
 .gh-brand {
   display: flex;
   align-items: center;
@@ -255,6 +268,7 @@ body {
 }
 
 .gh-note {
+  margin: 0;
   display: flex;
   align-items: flex-start;
   gap: 10px;
@@ -393,4 +407,729 @@ body {
   background: var(--cpd-color-gray-100);
   font: var(--cpd-font-body-sm-regular);
   color: var(--cpd-color-text-secondary);
+}
+
+/* Sidebar profiles list (spec 9.1) */
+.gh-profiles {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cpd-space-1x);
+}
+
+.gh-profiles-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--cpd-space-2x) var(--cpd-space-1x);
+}
+
+.gh-profiles-title {
+  margin: 0;
+  font: var(--cpd-font-body-sm-semibold);
+  color: var(--cpd-color-text-secondary);
+}
+
+.gh-profile-link {
+  padding: 10px var(--cpd-space-2x);
+}
+
+.gh-profile-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 1.5px solid var(--cpd-color-border-interactive-primary);
+}
+
+.gh-profile-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.gh-profile-name {
+  overflow-wrap: anywhere;
+}
+
+.gh-profile-sub {
+  font: var(--cpd-font-body-sm-regular);
+  color: var(--cpd-color-text-secondary);
+}
+
+.gh-icon-button {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--cpd-color-icon-tertiary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.gh-icon-button--round {
+  width: 32px;
+  height: 32px;
+  color: var(--cpd-color-icon-secondary);
+}
+
+.gh-icon-button:hover:not(:disabled) {
+  background: var(--cpd-color-bg-action-secondary-hovered);
+}
+
+.gh-icon-button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+/* Profile editor (spec 9.2) */
+.gh-main--wide {
+  max-width: 1280px;
+}
+
+.gh-editor-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--cpd-space-4x);
+}
+
+.gh-editor-title {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cpd-space-1-5x);
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.gh-name-input {
+  margin: 0 0 0 -6px;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--cpd-color-text-primary);
+  font: var(--cpd-font-heading-lg-semibold);
+  letter-spacing: var(--cpd-font-letter-spacing-heading-lg);
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.gh-name-input:hover:not(:disabled) {
+  border-color: var(--cpd-color-border-interactive-secondary);
+}
+
+.gh-name-input:focus {
+  outline: none;
+  border-color: var(--cpd-color-border-interactive-primary);
+}
+
+.gh-editor {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cpd-space-6x);
+  align-items: flex-start;
+}
+
+.gh-editor-tree {
+  flex: 999 1 520px;
+  min-width: 0;
+}
+
+.gh-editor-side {
+  flex: 1 1 300px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--cpd-space-4x);
+}
+
+.gh-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: var(--cpd-space-3x);
+}
+
+.gh-rules {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gh-rules li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.gh-rule-sign {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: var(--cpd-font-body-sm-semibold);
+}
+
+.gh-rule-sign--include {
+  background: var(--cpd-color-bg-badge-accent);
+  color: var(--cpd-color-text-badge-accent);
+}
+
+.gh-rule-sign--exclude {
+  background: var(--cpd-color-bg-critical-subtle);
+  color: var(--cpd-color-text-critical-primary);
+}
+
+.gh-rule-path {
+  flex: 1;
+  min-width: 0;
+  padding-top: 1px;
+  font: var(--cpd-font-body-sm-regular);
+  overflow-wrap: anywhere;
+}
+
+.gh-rules .gh-icon-button {
+  margin-top: -3px;
+}
+
+.gh-inline-note {
+  margin: 0;
+  display: flex;
+  gap: var(--cpd-space-2x);
+  font: var(--cpd-font-body-sm-regular);
+  color: var(--cpd-color-text-secondary);
+}
+
+.gh-inline-note svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.gh-pill:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+/* Tree: checkboxes and the "Claude can see" column */
+.gh-tree-colhead {
+  display: flex;
+  align-items: center;
+  gap: var(--cpd-space-2x);
+}
+
+.gh-tree-colhead-name {
+  flex: 1;
+}
+
+.gh-tree-see {
+  width: 150px;
+  text-align: right;
+  font: var(--cpd-font-body-sm-semibold);
+  color: var(--cpd-color-text-secondary);
+}
+
+.gh-tree-colhead .gh-tree-see {
+  font: inherit;
+}
+
+.gh-tree-see--included,
+.gh-tree-see--included_with_exceptions {
+  color: var(--cpd-color-text-success-primary);
+}
+
+.gh-tree-see--excluded,
+.gh-tree-see--excluded_with_exceptions,
+.gh-tree-see--excluded_with_parent {
+  color: var(--cpd-color-text-critical-primary);
+}
+
+.gh-tree-see--partly {
+  color: var(--cpd-color-text-info-primary);
+}
+
+.gh-tree-row--included {
+  background: var(--cpd-color-bg-success-subtle);
+}
+
+.gh-tree-row--excluded {
+  background: var(--cpd-color-bg-critical-subtle);
+}
+
+.gh-check-hit {
+  width: 44px;
+  height: 44px;
+  margin: 0 -10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.gh-check-hit:disabled {
+  cursor: default;
+}
+
+.gh-check {
+  width: 20px;
+  height: 20px;
+  box-sizing: border-box;
+  border-radius: 5px;
+  border: 2px solid var(--cpd-color-border-interactive-primary);
+  background: var(--cpd-color-bg-canvas-default);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.gh-check--included {
+  border-color: var(--cpd-color-bg-accent-rest);
+  background: var(--cpd-color-bg-accent-rest);
+  color: var(--cpd-color-icon-on-solid-primary);
+}
+
+.gh-check--inherited {
+  border-color: var(--cpd-color-border-accent-subtle);
+  background: var(--cpd-color-green-300);
+  color: var(--cpd-color-icon-accent-primary);
+}
+
+.gh-check--excluded,
+.gh-check--excluded_with_parent {
+  border-color: var(--cpd-color-border-critical-primary);
+  background: var(--cpd-color-bg-critical-subtle);
+  color: var(--cpd-color-icon-critical-primary);
+}
+
+.gh-check--excluded_with_parent {
+  border-color: var(--cpd-color-border-critical-subtle);
+}
+
+.gh-check--partly {
+  border-color: var(--cpd-color-bg-accent-rest);
+  color: var(--cpd-color-icon-accent-primary);
+}
+
+.gh-check-dash {
+  width: 10px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+}
+
+/* Sessions (M3, spec 9.1 and 9.5) */
+.gh-live--on {
+  border-color: var(--cpd-color-border-success-subtle);
+  background: linear-gradient(var(--cpd-color-bg-success-subtle), var(--cpd-color-bg-canvas-default));
+}
+
+.gh-live-top {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--cpd-space-2x);
+  font: var(--cpd-font-body-sm-regular);
+}
+
+.gh-live-kicker {
+  font: var(--cpd-font-body-sm-semibold);
+  color: var(--cpd-color-text-success-primary);
+}
+
+.gh-live-left {
+  color: var(--cpd-color-text-secondary);
+}
+
+.gh-progress {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--cpd-color-alpha-gray-400);
+  overflow: hidden;
+}
+
+.gh-progress > span {
+  display: block;
+  height: 100%;
+  background: var(--cpd-color-icon-success-primary);
+  transition: width 0.5s;
+}
+
+.gh-live-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--cpd-space-4x);
+}
+
+.gh-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: var(--cpd-font-body-md-medium);
+  color: var(--cpd-color-text-link-external);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.gh-link--critical {
+  color: var(--cpd-color-text-critical-primary);
+}
+
+.gh-text-critical {
+  color: var(--cpd-color-text-critical-primary);
+}
+
+.gh-note--critical {
+  background: var(--cpd-color-bg-critical-subtle);
+}
+
+.gh-note--critical .gh-note-icon {
+  color: var(--cpd-color-icon-critical-primary);
+}
+
+.gh-profile-dot--live {
+  border-color: var(--cpd-color-icon-success-primary);
+  background: var(--cpd-color-icon-success-primary);
+}
+
+.gh-live-line {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--cpd-space-2x);
+  font: var(--cpd-font-body-sm-medium);
+  color: var(--cpd-color-text-success-primary);
+}
+
+.gh-switcher {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cpd-space-4x);
+}
+
+.gh-switch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.gh-switch-label {
+  margin: 0 0 var(--cpd-space-2x);
+  font: var(--cpd-font-body-sm-semibold);
+  color: var(--cpd-color-text-secondary);
+}
+
+.gh-switch-option {
+  display: flex;
+  align-items: center;
+  gap: var(--cpd-space-3x);
+  padding: var(--cpd-space-2x) var(--cpd-space-3x);
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.gh-switch-option:hover,
+.gh-switch-option[aria-checked="true"] {
+  background: var(--cpd-color-bg-subtle-secondary);
+}
+
+.gh-radio {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 2px solid var(--cpd-color-border-interactive-primary);
+}
+
+.gh-switch-option[aria-checked="true"] .gh-radio {
+  border: 6px solid var(--cpd-color-bg-accent-rest);
+}
+
+/* The primary "Switch for …" button spans the popover. */
+.gh-switcher > button {
+  width: 100%;
+}
+
+/* The tray window: no page chrome, just the popover. */
+.gh-tray-root,
+.gh-tray-root body {
+  background: transparent;
+}
+
+.gh-tray {
+  box-sizing: border-box;
+  min-height: 100%;
+  padding: var(--cpd-space-5x);
+  display: flex;
+  flex-direction: column;
+  gap: var(--cpd-space-4x);
+  background: var(--cpd-color-bg-canvas-default);
+  border-radius: 16px;
+}
+
+.gh-tray-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cpd-space-2x);
+}
+
+.gh-claude {
+  display: flex;
+  align-items: center;
+  gap: var(--cpd-space-1-5x);
+  font: var(--cpd-font-body-sm-medium);
+  color: var(--cpd-color-text-secondary);
+}
+
+.gh-claude--on {
+  color: var(--cpd-color-text-success-primary);
+}
+
+.gh-claude-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.gh-tray-links {
+  margin-top: auto;
+  display: flex;
+  justify-content: space-between;
+}
+
+.gh-dialog {
+  width: min(420px, calc(100vw - 48px));
+  padding: var(--cpd-space-5x);
+  border: 0;
+  border-radius: 16px;
+  background: var(--cpd-color-bg-canvas-default);
+  color: inherit;
+  box-shadow: 0 8px 32px var(--cpd-color-alpha-gray-600);
+}
+
+.gh-dialog::backdrop {
+  background: var(--cpd-color-alpha-gray-800);
+}
+
+.gh-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--cpd-space-4x);
+}
+
+/* Activity (M4, spec 9.3) */
+.gh-activity-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--cpd-space-4x);
+}
+
+.gh-activity-tools {
+  align-items: center;
+}
+
+.gh-chain {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cpd-space-2x);
+  padding: var(--cpd-space-2x) var(--cpd-space-4x);
+  border: 0;
+  border-radius: 999px;
+  background: var(--cpd-color-bg-success-subtle);
+  color: var(--cpd-color-text-success-primary);
+  font: var(--cpd-font-body-md-medium);
+  cursor: pointer;
+}
+
+.gh-chain--broken {
+  background: var(--cpd-color-bg-critical-subtle);
+  color: var(--cpd-color-text-critical-primary);
+}
+
+.gh-activity-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cpd-space-3x);
+}
+
+.gh-activity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--cpd-space-5x);
+}
+
+.gh-log {
+  flex: 3 1 520px;
+  min-width: 0;
+  border: 1px solid var(--cpd-color-separator-primary);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.gh-log-empty {
+  padding: var(--cpd-space-6x);
+}
+
+.gh-log-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.gh-log-table th,
+.gh-log-table td {
+  padding: var(--cpd-space-3x) var(--cpd-space-4x);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.gh-log-table thead th {
+  font: var(--cpd-font-body-xs-semibold);
+  text-transform: uppercase;
+  color: var(--cpd-color-text-secondary);
+  border-bottom: 1px solid var(--cpd-color-separator-primary);
+}
+
+.gh-log-table thead th:nth-child(1) {
+  width: 84px;
+}
+
+.gh-log-table thead th:nth-child(2) {
+  width: 112px;
+}
+
+.gh-log-table thead th:nth-child(4) {
+  width: 180px;
+}
+
+.gh-log-day th {
+  padding-top: var(--cpd-space-2x);
+  padding-bottom: var(--cpd-space-2x);
+  font: var(--cpd-font-body-sm-semibold);
+  color: var(--cpd-color-text-secondary);
+  background: var(--cpd-color-bg-subtle-secondary);
+}
+
+.gh-log-row {
+  border-top: 1px solid var(--cpd-color-separator-secondary);
+  box-shadow: inset 3px 0 0 transparent;
+  cursor: pointer;
+}
+
+.gh-log-row--block {
+  box-shadow: inset 3px 0 0 var(--cpd-color-icon-critical-primary);
+}
+
+.gh-log-row--filter {
+  box-shadow: inset 3px 0 0 var(--cpd-color-icon-info-primary);
+}
+
+.gh-log-row:hover,
+.gh-log-row[aria-selected="true"] {
+  background-color: var(--cpd-color-bg-subtle-secondary);
+}
+
+.gh-log-row:focus-visible {
+  outline: 2px solid var(--cpd-color-border-focused);
+  outline-offset: -2px;
+}
+
+.gh-log-time {
+  color: var(--cpd-color-text-secondary);
+}
+
+.gh-log-target {
+  min-width: 0;
+}
+
+.gh-log-title,
+.gh-log-sub {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gh-decision {
+  display: inline-block;
+  padding: 2px var(--cpd-space-3x);
+  border-radius: 999px;
+  font: var(--cpd-font-body-sm-medium);
+  white-space: nowrap;
+  background: var(--cpd-color-bg-subtle-secondary);
+  color: var(--cpd-color-text-secondary);
+}
+
+.gh-decision--allow {
+  background: var(--cpd-color-bg-success-subtle);
+  color: var(--cpd-color-text-success-primary);
+}
+
+.gh-decision--block {
+  background: var(--cpd-color-bg-critical-subtle);
+  color: var(--cpd-color-text-critical-primary);
+}
+
+.gh-decision--filter {
+  background: var(--cpd-color-bg-info-subtle);
+  color: var(--cpd-color-text-info-primary);
+}
+
+.gh-log-detail {
+  flex: 2 1 320px;
+  min-width: 0;
+  align-items: flex-start;
+}
+
+.gh-log-detail > * {
+  max-width: 100%;
+}
+
+.gh-detail-title {
+  margin: 0;
+  font: var(--cpd-font-heading-sm-semibold);
+  overflow-wrap: anywhere;
+}
+
+.gh-received {
+  box-sizing: border-box;
+  width: 100%;
+  max-height: 360px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.gh-detail-foot {
+  align-self: stretch;
+  padding-top: var(--cpd-space-3x);
+  border-top: 1px solid var(--cpd-color-separator-secondary);
 }

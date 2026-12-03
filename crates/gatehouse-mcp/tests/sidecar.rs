@@ -3,7 +3,12 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use gatehouse_core::{Core, socket::SocketServer};
+use std::sync::Arc;
+
+use gatehouse_core::gate::Gate;
+use gatehouse_core::secrets::MemoryStore;
+use gatehouse_core::services::Services;
+use gatehouse_core::socket::SocketServer;
 use gatehouse_shared::messages;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream, Lines};
@@ -73,6 +78,13 @@ impl Client {
     }
 }
 
+/// The app's gate, with no Google client and nothing on disk.
+async fn gate() -> Arc<Gate> {
+    Services::new(None, Arc::new(MemoryStore::default()), None)
+        .await
+        .gate
+}
+
 fn dir(tmp: &Path) -> PathBuf {
     tmp.join("Gatehouse")
 }
@@ -80,7 +92,8 @@ fn dir(tmp: &Path) -> PathBuf {
 #[tokio::test]
 async fn app_running_calls_reach_the_app() {
     let tmp = tempfile::tempdir().unwrap();
-    let server = SocketServer::start(Core::new(), &dir(tmp.path()))
+    let gate = gate().await;
+    let server = SocketServer::start(gate.clone(), &dir(tmp.path()))
         .await
         .unwrap();
     let mut c = Client::start(server.path().to_owned());
@@ -91,6 +104,21 @@ async fn app_running_calls_reach_the_app() {
     let (is_err, text) = c.status_text().await;
     assert!(!is_err);
     assert!(text.contains("No active profile"), "{text}");
+    // Drive tools reach the app too, which refuses them with no session.
+    let r = c
+        .request(
+            "tools/call",
+            json!({"name": "read_file", "arguments": {"file_id": "abc"}}),
+        )
+        .await;
+    assert_eq!(r["result"]["isError"], true);
+    assert_eq!(r["result"]["content"][0]["text"], messages::NO_SESSION);
+    // ...and the refusal is in the audit log.
+    let last = &gate.audit().recent()[0].entry;
+    assert_eq!(last.event, "tool_call");
+    assert_eq!(last.tool.as_deref(), Some("read_file"));
+    assert_eq!(last.decision.as_deref(), Some("refused_no_session"));
+    assert_eq!(last.file_ids, Vec::<String>::new());
     server.shutdown().await;
 }
 
@@ -118,7 +146,7 @@ async fn opening_the_app_later_reconnects_without_restarting_claude() {
     c.initialize().await;
     assert!(c.status_text().await.0);
 
-    let server = SocketServer::start(Core::new(), &d).await.unwrap();
+    let server = SocketServer::start(gate().await, &d).await.unwrap();
     let (is_err, text) = c.status_text().await;
     assert!(!is_err, "{text}");
     assert!(text.contains("No active profile"));
@@ -128,7 +156,7 @@ async fn opening_the_app_later_reconnects_without_restarting_claude() {
 #[tokio::test]
 async fn quitting_the_app_mid_session_switches_to_fallback() {
     let tmp = tempfile::tempdir().unwrap();
-    let server = SocketServer::start(Core::new(), &dir(tmp.path()))
+    let server = SocketServer::start(gate().await, &dir(tmp.path()))
         .await
         .unwrap();
     let mut c = Client::start(server.path().to_owned());

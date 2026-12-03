@@ -24,7 +24,7 @@ One entry per milestone (see `HANDOFF.md` section 13).
 - UI: sidebar shell ("Nothing live"), Connection page with Claude connected status,
   last call time, the config snippet and "Copy config".
 
-**Beyond the spec (please confirm)**
+**Beyond the spec** (confirmed by the owner, 2026-12-03)
 - Spec 3.2 only asks for fallback when the app is closed. The sidecar also
   **reconnects**: before answering a request in fallback it retries the socket, and
   if the app is back it replays the client's `initialize`, then forwards. So opening
@@ -62,8 +62,6 @@ One entry per milestone (see `HANDOFF.md` section 13).
 
 M0's "done when" is met.
 
-**Still open**
-- Confirm the two beyond-spec sidecar behaviours above are wanted.
 
 ## M1: Google sign-in and browse (2026-12-03)
 
@@ -97,20 +95,24 @@ M0's "done when" is met.
 - Capabilities: `get_status`, `sign_in`, `cancel_sign_in`, `sign_out`,
   `browse`. No command returns a token.
 
-**Choices to confirm**
+**Choices** (decided by the owner, 2026-12-03)
 - `account.json` (email and display name, mode 0600) sits in the app support
-  directory so the Keychain item can be found after a restart. Spec 10 doesn't
-  list it. Nothing secret is in it.
-- Keychain through `security-framework` directly rather than `keyring`:
-  `keyring` v4 tells apps to link the store crates themselves, and this is the
-  crate its macOS store wraps.
-- OAuth by hand over `reqwest` rather than the `oauth2` crate: three POSTs,
-  PKCE tested against the RFC 7636 vector.
-- The loopback answers requests for anything but `/` (a browser fetching
-  `/favicon.ico`) with a 404 and keeps waiting. The first request to `/`
-  decides, and a wrong `state` ends the sign-in.
-- The display name and email come from Drive's `about` call. `openid email`
-  is still requested as the spec says.
+  directory so the Keychain item can be found after a restart. Agreed; added
+  to spec 10.
+- Keychain through `security-framework` directly rather than `keyring`. Fine
+  while Gatehouse is macOS-only; other platforms would add a `SecretStore`.
+- OAuth through the `oauth2` crate (v5), not by hand. Its HTTP goes through
+  Gatehouse's `reqwest` 0.13 client via a small adapter (the crate's own
+  `reqwest` feature is for 0.12), and that client doesn't follow redirects,
+  as the crate advises. The crate also refuses a non-https revoke URL; the
+  test fake is plain HTTP, so test builds alone rewrite `https://127.0.0.1:`
+  to `http://`.
+- The loopback 404s anything but `/` and keeps waiting; the first request to
+  `/` decides. Agreed.
+- Name and email come from Drive's `about` call, and the only scope requested
+  is `drive.readonly` (spec 4.1 updated). If Google omits `scope` in a token
+  reply, that means the requested scope (RFC 6749 5.1), so it counts as
+  granted.
 - `drives.list` doesn't take `supportsAllDrives`. Children of a folder in a
   shared drive are listed with `corpora=allDrives`, so folders shared out of
   a drive you're not a member of still list.
@@ -118,7 +120,13 @@ M0's "done when" is met.
   Audit events `auth_signed_in` / `auth_needs_sign_in` arrive with the log in
   M4.
 
-**Tests** (`cargo test --workspace`, 59 passing)
+**UI fix after testing**
+- The sidebar stays in place while the page scrolls, so the nav is always at
+  the bottom left. Below 780px wide the sidebar still wraps above the page.
+
+**Tests** (`cargo test --workspace`, 57 passing)
+- Authorize URL has every spec parameter, a fresh `state` and verifier per
+  sign-in, and a challenge matching the verifier.
 - Against a fake Google on 127.0.0.1: full sign-in with the PKCE verifier
   checked, restart keeps the sign-in with no network call, refresh and
   near-expiry refresh, `invalid_grant` → `needs_sign_in` (and no more refresh
@@ -131,7 +139,254 @@ M0's "done when" is met.
   listing, retry counts, 401 refresh, `needs_sign_in` stops calls.
 - Secrets never appear in `Debug` output.
 
-**Still to do for M1's "done when"** (on a Mac)
-- Sign in, browse all three tabs, quit and reopen: still signed in.
-- Dev builds aren't signed the same way twice, so macOS may ask for Keychain
-  access after a rebuild. "Always Allow" is fine for dev.
+**Status:** done. Sign-in was checked on the Mac with v0.2.0 (Claude and
+Google both connect); the owner waived the remaining manual checks.
+
+Dev builds aren't signed the same way twice, so macOS may ask for Keychain
+access after a rebuild. "Always Allow" is fine for dev.
+
+## M2: Profiles and the policy engine (2026-12-03)
+
+**Built**
+- `policy` (core, pure): `decide` (spec 5.2: nearest rule up the chain wins,
+  no rule means deny, the unrestricted flag allows) and the stable deny codes
+  for the audit log. The editor's tree logic is ported from the design's
+  reference script: `effective` (effOf), `has_below` (descHas), `row`,
+  `toggle` and `normalise`.
+- `profiles` (core): `profiles.json` (version 1, 0600, atomic writes). Create,
+  save, duplicate, delete. Every save is validated (name 1–80 characters, no
+  control characters, unique ignoring case; at most 500 rules; no rule inside
+  itself) and its rules tidied, whatever the UI sent. The first run creates
+  "Everything I can open".
+- Commands: `list_profiles`, `create_profile`, `save_profile`,
+  `duplicate_profile`, `delete_profile`, and three pure editor commands,
+  `editor_rows`, `editor_toggle` and `editor_remove_rule`. All the tree
+  logic runs in Rust, so it's tested once; the UI only draws.
+- UI: profiles list in the sidebar with "+"; the editor (spec 9.2) with an
+  editable name, summary line, Delete, Duplicate and Save changes; the tree
+  with the six checkbox looks, `role="checkbox"` and `aria-checked`, 44px
+  targets and the "Claude can see" column; and the side panel (Access with
+  the disabled edit switch, Rules with remove buttons, Default session
+  length). Leaving a profile with unsaved changes asks first.
+- "Everything I can open": no tree, a critical note, lengths 30 min or
+  1 hour only, and it can't be deleted or duplicated.
+
+**Choices to confirm**
+- Rules record `ancestor_ids`, where the target sat in the tree when it was
+  ticked. The editor can't show "Partly" or tidy rules without knowing what
+  sits under what, and it has no Drive calls of its own. Enforcement never
+  uses it: `decide` takes a fresh chain from Drive (M3). If an item moves,
+  only the editor's display can be stale. Added to spec 10.
+- `default_minutes` became `default_length` (`30m`, `1h`, `4h`,
+  `until_18`), because "Until 18:00" isn't a number of minutes. Spec 10
+  updated.
+- A rule on a shortcut targets the shortcut's target, and the tree under a
+  shortcut starts a fresh chain at the target. That matches how M3 decides
+  (on the target, with the target's own ancestry). The catch: a rule above
+  the target's real location doesn't show as inherited when you browse to
+  it through a shortcut.
+- The tree's search box is left for M3, which brings Drive search and the
+  folder walk that search results need for their path and their rules.
+- Beyond the design: a Delete button (with a confirmation) and an editable
+  name. The design has neither, and profiles need both.
+- "Everything I can open" can't be deleted, so there's always a way back to
+  it. It can be renamed.
+- No profile is live until M3, so the "Live now" header line, the green dot
+  in the sidebar and "Start session" aren't wired yet.
+
+**Tests** (`cargo test --workspace`, 92 passing)
+- Policy, table-driven on the design's example tree: each spec 9.2
+  transition (off → include, included → removed, inherited → exclude,
+  excluded → removed, excluded with parent → include, partly → include),
+  every status label, nested include/exclude/include, a rule on a drive
+  root, a file rule, the unrestricted flag, empty rules, tidying (including
+  a cascade), duplicate targets, and that `decide` ignores recorded
+  ancestry.
+- Property tests: with no include in the chain, always deny; excludes alone
+  never allow; tidying never changes a decision; after any clicks the rules
+  are tidy, one per target, and every checkbox agrees with `decide`; every
+  click changes the clicked row.
+- Profiles: first run, restart, tidy on save, every refused save leaves the
+  profile unchanged, the unrestricted profile's limits, duplicate (new rule
+  ids, unique names), delete, and an unreadable or future-version file is
+  never overwritten.
+- Not checked: how the editor looks. The UI builds and type-checks, but it
+  has only run in the Tauri webview on a Mac, not here.
+
+
+## M3: Sessions and the read-only tools (2026-12-03)
+
+**Built**
+- `resolve` (core, spec 5.3): the item is always fetched fresh; folders
+  above it are cached for 10 minutes; shortcuts are decided on their target.
+  Multiple parents, more than 50 levels, lookup errors and orphans are
+  refused with their own deny codes. An expired Google sign-in is passed up,
+  not turned into a denial.
+- `session` (core, spec 7.1): nothing is live at launch. Lengths are 30 min,
+  1 hour, 4 hours and until 18:00 (local). "Add 30 min" extends a session;
+  the unrestricted profile stops at 60 minutes in total. Expiry is checked on
+  every call and by a timer, which refreshes the UI. Deleting the live
+  profile ends the session. Saving it takes effect on the next call.
+- `gate` (core): the five read-only tools (`list_roots`, `list_folder`,
+  `search`, `get_metadata`, `read_file`) plus `status`, behind the session
+  and sign-in checks. Each result starts with the stamp line
+  "[Gatehouse] profile: … · read-only · ends HH:MM". After a switch, each
+  Claude connection sees a one-off line saying the profile changed. File
+  content sits between BEGIN/END markers; an END marker inside the content
+  is neutralised. Docs come as Markdown, Slides as text, Sheets as CSV per
+  tab, and text files up to 2 MB. `max_chars` paging uses `offset`. Search
+  over-fetches up to five Drive pages, filters each hit through the policy,
+  and keeps its own cursor.
+- Calls are recorded in memory (tool, decision, reason, counts, query
+  length — no query text, names or content), ready for M4's audit log.
+- UI:
+  - The tray icon opens a popover window (spec 9.5): Claude status, the live
+    card (time left, progress, Add 30 min, End now), "Switch to", "For"
+    chips, the open-chats note, the critical note for "Everything I can
+    open", and links to the main window.
+  - Main window: the sidebar shows the live card, or "Start session", which
+    opens the same switcher in a dialog. The live profile has a green dot
+    and "Live · read-only". The editor says "Live now. Saved changes reach
+    Claude on its next call."
+- Spec updated: 5.3 (orphans), 5.4 (Sheets via the Sheets API, paging),
+  6.1 (limits) and 14 (Q1–Q3 answered).
+
+**Choices to confirm**
+- Every refusal reads the same: "<id> isn't in the active profile, or
+  Gatehouse couldn't confirm that it is, so it's refused." Claude can't tell
+  "excluded" from "doesn't exist" from "lookup failed", so a refusal
+  reveals nothing. The real reason goes in the audit log.
+- Search is narrowed to one shared drive only when the profile is exactly
+  one drive rule. Otherwise it searches all drives and filters each hit.
+  Narrowing to several folders in the `q` string would mean very long
+  queries and awkward paging.
+- Q2's partial-chain rule applies to folders as well as files. A parent
+  Drive won't show you (404) is treated like no parent: Gatehouse decides on
+  the part of the chain it can see, and refuses as `orphan` if no rule
+  covers it.
+- Sheets need the Google Sheets API enabled in the Cloud project
+  (`docs/release.md` updated). Without it, reading a Sheet fails as a lookup
+  error; nothing else is affected.
+- The tray is a small frameless window (400 × 640) placed under the tray
+  icon. It hides when it loses focus or on Escape. Right-click still opens
+  the old menu, including Quit.
+- "Start session" in the main window opens the switcher as a dialog. The
+  design doesn't show this.
+- The call records live in memory only until M4 writes them to disk.
+- In an unrestricted session, `list_roots` returns My Drive and the first
+  page of shared drives. "Shared with me" isn't a root: items there are
+  reachable by search and id.
+- After a session expires, the next call says "The session ended at HH:MM.
+  Ask the user to start a new session in Gatehouse." With no session ever
+  started, it just says no profile is live.
+- The tree's search box (left over from M2) is still not built.
+
+**Tests** (`cargo test --workspace`, 146 passing)
+- An in-memory Drive fake with shared drives, shortcuts, multiple parents,
+  trash, hidden parents and failures.
+- Resolve: fresh fetch of the item on every call, the folder cache, moves
+  between calls, shortcuts, orphans, hidden parents, ambiguity, depth,
+  lookup errors.
+- Sessions: lengths, until 18:00 refused after 18:00, extend, the 60-minute
+  cap, expiry, the profile being deleted or saved.
+- Gate: every tool allowed and refused, the stamp line, the once-per-connection
+  change line, the same refusal for every denial, wrapping and marker
+  neutralising, paging, search filtering and cursors, sheets with several
+  tabs, unsupported types, no session, an expired sign-in, and that records
+  hold no query text.
+- Sidecar end to end: `read_file` with no session.
+- Not checked: the tray popover, the dialog and the live card. The UI builds
+  and type-checks but hasn't run here; it needs a look on a Mac.
+
+## Decision: no unrestricted profile (2026-12-03)
+
+The M3 choices were confirmed, except unrestricted sessions, which aren't
+wanted. "Everything I can open" is gone:
+- `policy::decide` has no unrestricted flag; every allow is an include
+  rule. The `unrestricted` audit reason is gone.
+- Profiles have no `unrestricted` field. First run starts with no profiles.
+  Loading a `profiles.json` that has an unrestricted profile drops it and
+  rewrites the file.
+- Sessions have no 60-minute cap, so "Add 30 min" always works and the
+  session view lost `unrestricted` and `can_extend`.
+- UI: no red profile, critical note or destructive Switch button. The
+  sidebar and switcher say what to do when there are no profiles.
+- Spec 5.2, 7.1, 7.2, 9.1, 9.5, 10 and 11 updated. Design screen 07 is
+  marked as out of date.
+
+## M4: Audit log and Activity (2026-12-03)
+
+**Built**
+- `audit` (core, spec 7.2): `audit/YYYY-MM-DD.jsonl`, one canonical (RFC
+  8785) line per event, hash-chained across files and restarts. The chain
+  is checked at startup and when you click the chain pill. A break shows a
+  red banner on every page and is logged once as `audit_chain_broken`.
+  New entries carry on from the last readable one, so later entries still
+  verify against each other.
+- Events: every tool call (decision, reason, rule, ids, counts, query
+  length), every session change, profile saves and deletes, Google sign-in
+  changes, app start and quit.
+- The Activity screen (spec 9.3): filters, the chain pill, Export, the table
+  with red and blue edges, day separators, and the detail panel (Why, item
+  ids, What Claude received, entry hash). The Connection page has the
+  "Audit outputs" card, with the Matrix toggle disabled.
+- Commands: `get_activity`, `verify_audit`, `export_audit`.
+- Spec 7.2 updated with the extra events, `detail` and the `counts` shapes.
+
+**Choices to confirm**
+- New events beyond spec 7.2's list: `session_extended`, `profile_deleted`,
+  `auth_signed_out` and `audit_chain_broken`. Switching profile logs
+  `session_end` (detail `switched`) then `session_start`, like the design.
+- A `detail` key for short codes (session length, why it ended, where the
+  chain broke). Never names or content.
+- Kept in memory only, for the Activity screen, and lost on quit: an
+  allowed item's name, the search text (the design shows it) and the exact
+  reply, cut to 20,000 characters. Rows read back from disk after a restart
+  say the reply wasn't kept. Refused items never get a name, even in memory.
+- The Activity screen shows the latest 500 events (across days, with a
+  date line), not just today's.
+- If a write fails, Claude's calls are refused until the log works again
+  (decided after review; see below).
+- Export writes the whole log to `~/Downloads/gatehouse-audit-<time>.jsonl`
+  and shows it in Finder. The path is chosen in Rust, not by the page, and
+  an existing file is never overwritten. (A save dialog would need another
+  plugin.)
+- File dates are UTC, matching `ts`. Nothing is ever deleted; there's no
+  retention limit yet.
+- The design's "Google audit log" section is left out: it isn't in spec
+  9.3, and a refusal after the metadata check did reach Google.
+
+**Tests** (`cargo test --workspace`, 156 passing)
+- The hash matches a separate Python implementation of the spec's formula;
+  JCS key order (UTF-16) and escaping.
+- Chaining, file modes, a new file each day, carrying on after a restart.
+- Tampering: a changed field, a deleted line, swapped lines, a re-hashed
+  but unlinked line, an added key and a garbled line are each caught with
+  the right line number, and logged once. A check on demand sees damage
+  done after startup.
+- Memory-only details never reach the file; the Activity list is capped.
+- Every session change logs the right event; every M3 gate test now checks
+  the audit entry; refused items have no name; the sidecar end-to-end test
+  checks its refusal is logged.
+- Not checked: the Activity screen and the Connection card. They build and
+  type-check but haven't run here.
+
+## Decision: no log, no access (2026-12-03)
+
+The M4 choices were confirmed except one: if the audit log can't be
+written, Claude's calls are now refused until it can.
+- A tool call's result reaches Claude only after its entry is on disk. If
+  that write fails, Claude gets "Gatehouse can't write its audit log…"
+  instead.
+- While the log is failing, every Drive call is refused without calling
+  Drive. Each refusal tries to log itself; once one is written, the next
+  call goes through.
+- A failed write changes nothing in the chain, so it still verifies once
+  the log works again.
+- `gatehouse_status` says the log can't be written. The UI's red banner
+  says every call is refused.
+- Session, profile and sign-in events still happen if they can't be
+  logged.
+- Tests: an audit write that fails and then recovers with the chain intact;
+  calls refused while the folder is broken, Drive not asked, then working
+  again (158 passing).

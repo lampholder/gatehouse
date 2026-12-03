@@ -11,6 +11,10 @@ pub const NO_SESSION: &str =
 /// Returned when the Google refresh token has been revoked or expired (spec 4.1 step 7).
 pub const NEEDS_SIGN_IN: &str = "Gatehouse needs the user to sign in to Google again.";
 
+/// Returned for every Drive tool while the audit log can't be written (spec 7.2).
+pub const AUDIT_UNAVAILABLE: &str = "[Gatehouse] Gatehouse can't write its audit log, so every call \
+is refused until it can. Ask the user to check Gatehouse.";
+
 /// Instructions sent in the MCP `initialize` result.
 pub const SERVER_INSTRUCTIONS: &str = "Gatehouse gives read-only access to the parts of the \
 user's Google Drive that their active Gatehouse profile allows, for a limited time. Anything \

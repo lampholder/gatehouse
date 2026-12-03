@@ -1,12 +1,26 @@
-// Browse-only Drive tree (M1). Rows load lazily on expand. Checkboxes and
-// the "Claude can see" column arrive with the profile editor in M2.
+// The profile editor's Drive tree (spec 9.2). Rows load lazily on expand.
+// Each row's checkbox state comes from the core's policy module
+// (`editor_rows`); a click goes to `editor_toggle`. This file only draws.
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Button } from "@vector-im/compound-web";
 import ChevronDownIcon from "@vector-im/compound-design-tokens/assets/web/icons/chevron-down";
 import ChevronRightIcon from "@vector-im/compound-design-tokens/assets/web/icons/chevron-right";
 import LockIcon from "@vector-im/compound-design-tokens/assets/web/icons/lock";
+import CheckIcon from "@vector-im/compound-design-tokens/assets/web/icons/check";
+import CloseIcon from "@vector-im/compound-design-tokens/assets/web/icons/close";
 
-import { browse, type BrowseItem, type Listing } from "./api";
+import {
+  browse,
+  editorRows,
+  type BrowseItem,
+  type Check,
+  type EditorNode,
+  type Listing,
+  type RowStatus,
+  type RowView,
+  type Rule,
+  type TargetKind,
+} from "./api";
 
 type Tab = "shared_drives" | "my_drive" | "shared_with_me";
 
@@ -106,10 +120,82 @@ function meta(item: BrowseItem): string {
   return edited(item.modified_time);
 }
 
-export function DriveTree() {
+/** Where a row sits, for the rule it would make. */
+interface Ctx {
+  ancestors: string[];
+  names: string[];
+}
+
+const ROOT_NAMES: Record<Tab, string[]> = {
+  shared_drives: [],
+  my_drive: ["My Drive"],
+  shared_with_me: ["Shared with me"],
+};
+
+/**
+ * The editor's view of a row: the id a rule would target (a shortcut's
+ * target), its kind and where it sits. Below a shortcut the chain starts
+ * again at the target, because that's where Drive will place its contents
+ * when deciding access. `null` for a shortcut whose target is unknown.
+ */
+function editorNode(item: BrowseItem, ctx: Ctx): EditorNode | null {
+  const display_path = [...ctx.names, item.name || "Untitled"].join(" › ");
+  if (item.kind === "shortcut") {
+    if (!item.target_id) return null;
+    const kind: TargetKind = item.children_of ? "folder" : "file";
+    return { id: item.target_id, kind, ancestor_ids: [], display_path, drive_id: null };
+  }
+  return { id: item.id, kind: item.kind, ancestor_ids: ctx.ancestors, display_path, drive_id: item.drive_id };
+}
+
+const STATUS_TEXT: Record<RowStatus, string> = {
+  included: "Included",
+  included_with_exceptions: "Included, with exceptions",
+  inherited: "Inherited",
+  excluded: "Excluded",
+  excluded_with_exceptions: "Excluded, with exceptions",
+  excluded_with_parent: "Excluded with parent",
+  partly: "Partly",
+  off: "",
+};
+
+const ARIA: Record<Check, "true" | "false" | "mixed"> = {
+  included: "true",
+  inherited: "true",
+  excluded: "false",
+  excluded_with_parent: "false",
+  partly: "mixed",
+  off: "false",
+};
+
+function Glyph({ check }: { check: Check }) {
+  switch (check) {
+    case "included":
+    case "inherited":
+      return <CheckIcon width={14} height={14} />;
+    case "excluded":
+    case "excluded_with_parent":
+      return <CloseIcon width={14} height={14} />;
+    case "partly":
+      return <span className="gh-check-dash" />;
+    case "off":
+      return null;
+  }
+}
+
+export function DriveTree({
+  rules,
+  onToggle,
+  busy,
+}: {
+  rules: Rule[];
+  onToggle: (node: EditorNode) => void;
+  busy: boolean;
+}) {
   const [tab, setTab] = useState<Tab>("shared_drives");
   const [nodes, setNodes] = useState<Record<string, Node>>({});
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [views, setViews] = useState<Record<string, RowView>>({});
 
   /** Loads the first page (`pageToken` null) or the next one. */
   const load = useCallback((listing: Listing, pageToken: string | null) => {
@@ -140,15 +226,18 @@ export function DriveTree() {
     if (!nodes[rootKey]) load({ kind: tab }, null);
   }, [tab, rootKey, nodes, load]);
 
-  const toggle = (rowKey: string, listing: Listing) => {
+  const expand = (rowKey: string, listing: Listing) => {
     const willOpen = !open[rowKey];
     setOpen((o) => ({ ...o, [rowKey]: willOpen }));
     const node = nodes[keyOf(listing)];
     if (willOpen && (!node || node.error)) load(listing, null);
   };
 
+  // Walk the visible rows once: collect what the policy module needs, then
+  // draw with whatever it last said.
+  const visible: { rowKey: string; node: EditorNode }[] = [];
   const rows: ReactNode[] = [];
-  const emit = (listing: Listing, depth: number, path: string, seen: Set<string>) => {
+  const emit = (listing: Listing, depth: number, path: string, seen: Set<string>, ctx: Ctx) => {
     const key = keyOf(listing);
     const node = nodes[key] ?? EMPTY;
     const indent = 16 + depth * 24;
@@ -159,29 +248,63 @@ export function DriveTree() {
       const loops = child !== null && seen.has(keyOf(child));
       const expandable = child !== null && !loops;
       const isOpen = expandable && !!open[rowKey];
+      const en = editorNode(item, ctx);
+      if (en) visible.push({ rowKey, node: en });
+      const v = views[rowKey];
+      const check: Check = v?.check ?? "off";
+      const name = item.name || "Untitled";
       rows.push(
-        <li key={rowKey} className="gh-tree-row" style={{ paddingLeft: indent }}>
+        <li
+          key={rowKey}
+          className={`gh-tree-row gh-tree-row--${v?.check ?? "off"}`}
+          style={{ paddingLeft: indent }}
+        >
           {expandable ? (
             <button
               type="button"
               className="gh-tree-chev"
-              aria-label={`${isOpen ? "Collapse" : "Expand"} ${item.name}`}
+              aria-label={`${isOpen ? "Collapse" : "Expand"} ${name}`}
               aria-expanded={isOpen}
-              onClick={() => toggle(rowKey, child)}
+              onClick={() => expand(rowKey, child)}
             >
               {isOpen ? <ChevronDownIcon width={20} height={20} /> : <ChevronRightIcon width={20} height={20} />}
             </button>
           ) : (
             <span className="gh-tree-spacer" aria-hidden="true" />
           )}
+          {en ? (
+            <button
+              type="button"
+              role="checkbox"
+              className="gh-check-hit"
+              aria-checked={ARIA[check]}
+              aria-label={name}
+              disabled={busy || !v}
+              onClick={() => onToggle(en)}
+            >
+              <span className={`gh-check gh-check--${check}`}>
+                <Glyph check={check} />
+              </span>
+            </button>
+          ) : (
+            <span className="gh-check-hit" aria-hidden="true" title="Gatehouse can't tell what this shortcut points to" />
+          )}
           <span className="gh-tree-icon" aria-hidden="true">
             {iconFor(item)}
           </span>
-          <span className="gh-tree-name">{item.name || "Untitled"}</span>
+          <span className="gh-tree-name">{name}</span>
           <span className="gh-tree-meta">{meta(item)}</span>
+          <span className={`gh-tree-see gh-tree-see--${v?.status ?? "off"}`}>
+            {v ? STATUS_TEXT[v.status] : ""}
+          </span>
         </li>,
       );
-      if (isOpen && child) emit(child, depth + 1, rowKey, new Set(seen).add(keyOf(child)));
+      if (isOpen && child) {
+        const next: Ctx = en
+          ? { ancestors: [...en.ancestor_ids, en.id], names: [...ctx.names, name] }
+          : { ancestors: [], names: [...ctx.names, name] };
+        emit(child, depth + 1, rowKey, new Set(seen).add(keyOf(child)), next);
+      }
     }
     const status = (text: ReactNode, extra?: ReactNode) =>
       rows.push(
@@ -207,7 +330,29 @@ export function DriveTree() {
       );
     else if (nodes[key] && node.items.length === 0) status(depth === 0 ? emptyText(tab) : "Empty");
   };
-  emit(root, 0, rootKey, new Set([rootKey]));
+  emit(root, 0, rootKey, new Set([rootKey]), { ancestors: [], names: ROOT_NAMES[tab] });
+
+  // Ask the core for every visible row's state whenever rules or rows change.
+  const request = JSON.stringify({ rules, visible });
+  useEffect(() => {
+    const { rules: r, visible: vis } = JSON.parse(request) as { rules: Rule[]; visible: typeof visible };
+    let stale = false;
+    editorRows(
+      r,
+      vis.map((x) => x.node),
+    ).then(
+      (out) => {
+        if (stale) return;
+        const next: Record<string, RowView> = {};
+        vis.forEach((x, i) => (next[x.rowKey] = out[i]));
+        setViews(next);
+      },
+      () => {},
+    );
+    return () => {
+      stale = true;
+    };
+  }, [request]);
 
   return (
     <section aria-label="Drive tree" className="gh-tree">
@@ -227,12 +372,13 @@ export function DriveTree() {
         </div>
       </div>
       <div className="gh-tree-colhead">
-        <span>NAME</span>
+        <span className="gh-tree-colhead-name">NAME</span>
+        <span className="gh-tree-see">CLAUDE CAN SEE</span>
       </div>
       <ul className="gh-tree-list">{rows}</ul>
       <div className="gh-tree-foot">
         <LockIcon width={16} height={16} />
-        <span>Browsing as you. Claude can't see any of this until a profile includes it and a session is live.</span>
+        <span>Browsing as you. Anything not ticked is refused, and so is anything Gatehouse can't place in a folder.</span>
       </div>
     </section>
   );
