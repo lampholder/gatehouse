@@ -64,6 +64,7 @@ impl FakeGoogle {
                 // `oauth2` only revokes over https; see `google::Http`.
                 revoke: format!("{base}/revoke").replace("http://", "https://"),
                 drive: format!("{base}/drive"),
+                sheets: format!("{base}/sheets"),
             },
             behaviour: Default::default(),
             requests: Default::default(),

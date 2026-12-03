@@ -4,72 +4,60 @@
 //! sidecar's fallback serves, so the two can't drift apart.
 
 use gatehouse_shared::{SERVER_NAME, SERVER_VERSION, messages, tools};
+use std::sync::{Arc, Mutex};
+
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
-    ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
+    JsonObject, ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler};
 
-use crate::state::{Core, GoogleStatus};
+use crate::gate::{Conn, Gate};
 
 /// One instance per sidecar connection.
 #[derive(Clone)]
 pub struct GatehouseMcp {
-    core: Core,
-    tools: std::sync::Arc<Vec<Tool>>,
+    gate: Arc<Gate>,
+    conn: Arc<Mutex<Conn>>,
+    tools: Arc<Vec<Tool>>,
 }
 
 impl GatehouseMcp {
-    pub fn new(core: Core) -> Self {
+    pub fn new(gate: Arc<Gate>) -> Self {
         let tools = tools::tool_list()
             .into_iter()
             .map(|v| serde_json::from_value(v).expect("shared tool list must be valid MCP tools"))
             .collect();
         Self {
-            core,
-            tools: std::sync::Arc::new(tools),
+            gate,
+            conn: Arc::new(Mutex::new(Conn::default())),
+            tools: Arc::new(tools),
         }
     }
 
-    /// Runs a tool. Every tool result is user-visible text; unknown tools are
-    /// a protocol error, as rmcp recommends.
-    pub fn run_tool(&self, name: &str) -> Result<CallToolResult, ErrorData> {
-        self.core.record_call();
-        match name {
-            tools::names::GATEHOUSE_STATUS => {
-                Ok(CallToolResult::success(vec![ContentBlock::text(
-                    self.status_text(),
-                )]))
+    /// Runs a tool. Results, refusals included, are tool results Claude can
+    /// read; only an unknown tool is a protocol error, as rmcp recommends.
+    pub async fn run_tool(
+        &self,
+        name: &str,
+        args: Option<JsonObject>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let args = args.map(serde_json::Value::Object).unwrap_or_default();
+        match self.gate.call(&self.conn, name, args).await {
+            Some(r) => {
+                let content = vec![ContentBlock::text(r.text)];
+                Ok(if r.is_error {
+                    CallToolResult::error(content)
+                } else {
+                    CallToolResult::success(content)
+                })
             }
-            other => Err(ErrorData::invalid_params(
-                format!("Unknown tool: {other}"),
+            None => Err(ErrorData::invalid_params(
+                format!("Unknown tool: {name}"),
                 None,
             )),
         }
-    }
-
-    /// Text for `gatehouse_status`. Sessions arrive in M3, so for now there
-    /// is never an active profile.
-    fn status_text(&self) -> String {
-        let account = match self.core.snapshot().google {
-            GoogleStatus::SignedIn { email, .. } => format!("signed in as {email}"),
-            GoogleStatus::NeedsSignIn { email } => {
-                format!(
-                    "{email} needs to sign in again. {}",
-                    messages::NEEDS_SIGN_IN
-                )
-            }
-            GoogleStatus::SigningIn => "signing in".to_owned(),
-            GoogleStatus::SignedOut | GoogleStatus::NotConfigured => "not signed in".to_owned(),
-        };
-        [
-            "[Gatehouse] No active profile.".to_owned(),
-            "Session: none. Ask the user to start a session in Gatehouse.".to_owned(),
-            "Access: none".to_owned(),
-            format!("Google account: {account}"),
-        ]
-        .join("\n")
     }
 }
 
@@ -97,64 +85,76 @@ impl ServerHandler for GatehouseMcp {
         request: CallToolRequestParams,
         _context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
-        self.run_tool(&request.name).map(Into::into)
+        self.run_tool(&request.name, request.arguments)
+            .await
+            .map(Into::into)
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    use crate::drive::fake::FakeDrive;
+    use crate::profiles::ProfileStore;
+    use crate::session::Sessions;
+    use crate::state::Core;
 
-    #[test]
-    fn shared_tool_list_parses_as_rmcp_tools() {
-        let server = GatehouseMcp::new(Core::new());
+    /// A gate over an empty fake Drive, for tests elsewhere too.
+    pub(crate) async fn gate(core: Core) -> Arc<Gate> {
+        let sessions = Arc::new(Sessions::new(core.clone()));
+        let profiles = Arc::new(ProfileStore::load(None).await);
+        Arc::new(Gate::new(
+            core,
+            sessions,
+            profiles,
+            Arc::new(FakeDrive::new()),
+        ))
+    }
+
+    fn text(r: &CallToolResult) -> String {
+        serde_json::to_value(&r.content).unwrap()[0]["text"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+
+    #[tokio::test]
+    async fn shared_tool_list_parses_as_rmcp_tools() {
+        let server = GatehouseMcp::new(gate(Core::new()).await);
         assert_eq!(server.tools.len(), tools::tool_list().len());
     }
 
-    #[test]
-    fn status_works_with_no_session() {
+    #[tokio::test]
+    async fn status_works_with_no_session() {
         let core = Core::new();
-        let server = GatehouseMcp::new(core.clone());
-        let result = server.run_tool(tools::names::GATEHOUSE_STATUS).unwrap();
+        let server = GatehouseMcp::new(gate(core.clone()).await);
+        let result = server
+            .run_tool(tools::names::GATEHOUSE_STATUS, None)
+            .await
+            .unwrap();
         assert_eq!(result.is_error, Some(false));
-        let text = serde_json::to_value(&result.content).unwrap()[0]["text"]
-            .as_str()
-            .unwrap()
-            .to_owned();
-        assert!(text.starts_with("[Gatehouse] No active profile."), "{text}");
+        let t = text(&result);
+        assert!(t.starts_with("[Gatehouse] No active profile."), "{t}");
         assert!(core.snapshot().last_call_ms.is_some());
-        assert!(text.ends_with("Google account: not signed in"), "{text}");
+        assert!(t.ends_with("Google account: not signed in"), "{t}");
     }
 
-    #[test]
-    fn status_shows_the_google_account() {
-        let core = Core::new();
-        let server = GatehouseMcp::new(core.clone());
-        let text = |server: &GatehouseMcp| {
-            let r = server.run_tool(tools::names::GATEHOUSE_STATUS).unwrap();
-            serde_json::to_value(&r.content).unwrap()[0]["text"]
-                .as_str()
-                .unwrap()
-                .to_owned()
-        };
-        core.update(|s| {
-            s.google = GoogleStatus::SignedIn {
-                email: "ada@example.com".into(),
-                name: "Ada".into(),
-            }
-        });
-        assert!(text(&server).ends_with("Google account: signed in as ada@example.com"));
-        core.update(|s| {
-            s.google = GoogleStatus::NeedsSignIn {
-                email: "ada@example.com".into(),
-            }
-        });
-        assert!(text(&server).contains(messages::NEEDS_SIGN_IN));
+    #[tokio::test]
+    async fn refusals_are_tool_errors() {
+        let server = GatehouseMcp::new(gate(Core::new()).await);
+        let mut args = JsonObject::new();
+        args.insert("file_id".into(), "abc".into());
+        let result = server
+            .run_tool(tools::names::READ_FILE, Some(args))
+            .await
+            .unwrap();
+        assert_eq!(result.is_error, Some(true));
+        assert_eq!(text(&result), messages::NO_SESSION);
     }
 
-    #[test]
-    fn unknown_tool_is_a_protocol_error() {
-        let server = GatehouseMcp::new(Core::new());
-        assert!(server.run_tool("delete_file").is_err());
+    #[tokio::test]
+    async fn unknown_tool_is_a_protocol_error() {
+        let server = GatehouseMcp::new(gate(Core::new()).await);
+        assert!(server.run_tool("delete_file", None).await.is_err());
     }
 }

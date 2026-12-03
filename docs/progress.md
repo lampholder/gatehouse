@@ -213,3 +213,87 @@ access after a rebuild. "Always Allow" is fine for dev.
 - Not checked: how the editor looks. The UI builds and type-checks, but it
   has only run in the Tauri webview on a Mac, not here.
 
+
+## M3: Sessions and the read-only tools (2026-12-03)
+
+**Built**
+- `resolve` (core, spec 5.3): the item is always fetched fresh; folders
+  above it are cached for 10 minutes; shortcuts are decided on their target.
+  Multiple parents, more than 50 levels, lookup errors and orphans are
+  refused with their own deny codes. An expired Google sign-in is passed up,
+  not turned into a denial.
+- `session` (core, spec 7.1): nothing is live at launch. Lengths are 30 min,
+  1 hour, 4 hours and until 18:00 (local). "Add 30 min" extends a session;
+  the unrestricted profile stops at 60 minutes in total. Expiry is checked on
+  every call and by a timer, which refreshes the UI. Deleting the live
+  profile ends the session. Saving it takes effect on the next call.
+- `gate` (core): the five read-only tools (`list_roots`, `list_folder`,
+  `search`, `get_metadata`, `read_file`) plus `status`, behind the session
+  and sign-in checks. Each result starts with the stamp line
+  "[Gatehouse] profile: … · read-only · ends HH:MM". After a switch, each
+  Claude connection sees a one-off line saying the profile changed. File
+  content sits between BEGIN/END markers; an END marker inside the content
+  is neutralised. Docs come as Markdown, Slides as text, Sheets as CSV per
+  tab, and text files up to 2 MB. `max_chars` paging uses `offset`. Search
+  over-fetches up to five Drive pages, filters each hit through the policy,
+  and keeps its own cursor.
+- Calls are recorded in memory (tool, decision, reason, counts, query
+  length — no query text, names or content), ready for M4's audit log.
+- UI:
+  - The tray icon opens a popover window (spec 9.5): Claude status, the live
+    card (time left, progress, Add 30 min, End now), "Switch to", "For"
+    chips, the open-chats note, the critical note for "Everything I can
+    open", and links to the main window.
+  - Main window: the sidebar shows the live card, or "Start session", which
+    opens the same switcher in a dialog. The live profile has a green dot
+    and "Live · read-only". The editor says "Live now. Saved changes reach
+    Claude on its next call."
+- Spec updated: 5.3 (orphans), 5.4 (Sheets via the Sheets API, paging),
+  6.1 (limits) and 14 (Q1–Q3 answered).
+
+**Choices to confirm**
+- Every refusal reads the same: "<id> isn't in the active profile, or
+  Gatehouse couldn't confirm that it is, so it's refused." Claude can't tell
+  "excluded" from "doesn't exist" from "lookup failed", so a refusal
+  reveals nothing. The real reason goes in the audit log.
+- Search is narrowed to one shared drive only when the profile is exactly
+  one drive rule. Otherwise it searches all drives and filters each hit.
+  Narrowing to several folders in the `q` string would mean very long
+  queries and awkward paging.
+- Q2's partial-chain rule applies to folders as well as files. A parent
+  Drive won't show you (404) is treated like no parent: Gatehouse decides on
+  the part of the chain it can see, and refuses as `orphan` if no rule
+  covers it.
+- Sheets need the Google Sheets API enabled in the Cloud project
+  (`docs/release.md` updated). Without it, reading a Sheet fails as a lookup
+  error; nothing else is affected.
+- The tray is a small frameless window (400 × 640) placed under the tray
+  icon. It hides when it loses focus or on Escape. Right-click still opens
+  the old menu, including Quit.
+- "Start session" in the main window opens the switcher as a dialog. The
+  design doesn't show this.
+- The call records live in memory only until M4 writes them to disk.
+- In an unrestricted session, `list_roots` returns My Drive and the first
+  page of shared drives. "Shared with me" isn't a root: items there are
+  reachable by search and id.
+- After a session expires, the next call says "The session ended at HH:MM.
+  Ask the user to start a new session in Gatehouse." With no session ever
+  started, it just says no profile is live.
+- The tree's search box (left over from M2) is still not built.
+
+**Tests** (`cargo test --workspace`, 146 passing)
+- An in-memory Drive fake with shared drives, shortcuts, multiple parents,
+  trash, hidden parents and failures.
+- Resolve: fresh fetch of the item on every call, the folder cache, moves
+  between calls, shortcuts, orphans, hidden parents, ambiguity, depth,
+  lookup errors.
+- Sessions: lengths, until 18:00 refused after 18:00, extend, the 60-minute
+  cap, expiry, the profile being deleted or saved.
+- Gate: every tool allowed and refused, the stamp line, the once-per-connection
+  change line, the same refusal for every denial, wrapping and marker
+  neutralising, paging, search filtering and cursors, sheets with several
+  tabs, unsupported types, no session, an expired sign-in, and that records
+  hold no query text.
+- Sidecar end to end: `read_file` with no session.
+- Not checked: the tray popover, the dialog and the live card. The UI builds
+  and type-checks but hasn't run here; it needs a look on a Mac.

@@ -36,6 +36,7 @@ pub struct Endpoints {
     pub token: String,
     pub revoke: String,
     pub drive: String,
+    pub sheets: String,
 }
 
 impl Default for Endpoints {
@@ -45,6 +46,7 @@ impl Default for Endpoints {
             token: "https://oauth2.googleapis.com/token".into(),
             revoke: "https://oauth2.googleapis.com/revoke".into(),
             drive: "https://www.googleapis.com/drive/v3".into(),
+            sheets: "https://sheets.googleapis.com/v4".into(),
         }
     }
 }

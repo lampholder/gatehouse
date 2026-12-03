@@ -24,6 +24,8 @@ pub struct Snapshot {
     /// Why the last sign-in attempt failed, in words for the user. Cleared
     /// when a new attempt starts.
     pub google_error: Option<String>,
+    /// The live session, if any (spec 7.1).
+    pub session: Option<crate::session::SessionView>,
 }
 
 /// Google sign-in state, as the UI and `gatehouse_status` show it.

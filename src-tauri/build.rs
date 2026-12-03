@@ -43,6 +43,11 @@ fn main() {
             "editor_rows",
             "editor_toggle",
             "editor_remove_rule",
+            "start_session",
+            "extend_session",
+            "end_session",
+            "open_main",
+            "close_tray",
         ]),
     ))
     .expect("failed to run tauri-build");

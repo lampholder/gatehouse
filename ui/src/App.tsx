@@ -1,12 +1,29 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Button } from "@vector-im/compound-web";
 
-import { createProfile, getStatus, inTauri, listProfiles, onStatus, type Profile, type Status } from "./api";
+import {
+  createProfile,
+  getStatus,
+  inTauri,
+  listProfiles,
+  onNavigate,
+  onProfilesChanged,
+  onStatus,
+  type Profile,
+  type Status,
+} from "./api";
 import { Sidebar, type Page } from "./Sidebar";
 import { ConnectionPage } from "./ConnectionPage";
 import { NotYetPage } from "./NotYetPage";
 import { ProfileEditor } from "./ProfileEditor";
 import { ReauthBanner } from "./GoogleAccount";
+
+/** The tray names pages as "profile:<id>", "activity" or "connection". */
+function pageOf(name: string): Page {
+  if (name.startsWith("profile:")) return { kind: "profile", id: name.slice(8) };
+  if (name === "activity" || name === "settings") return { kind: name };
+  return { kind: "connection" };
+}
 
 export function App() {
   const [page, setPage] = useState<Page>({ kind: "connection" });
@@ -24,17 +41,23 @@ export function App() {
       setError("Open this page inside the Gatehouse app.");
       return;
     }
-    let unlisten: (() => void) | undefined;
+    const load = () =>
+      listProfiles().then(
+        (l) => {
+          setProfiles(l.profiles);
+          setProfilesError(l.error);
+        },
+        (e) => setProfilesError(String(e)),
+      );
     getStatus().then(setStatus, (e) => setError(String(e)));
-    onStatus(setStatus).then((u) => (unlisten = u));
-    listProfiles().then(
-      (l) => {
-        setProfiles(l.profiles);
-        setProfilesError(l.error);
-      },
-      (e) => setProfilesError(String(e)),
-    );
-    return () => unlisten?.();
+    void load();
+    const unlisten = [
+      onStatus(setStatus),
+      // Another window (the tray) changed something: reload.
+      onProfilesChanged(load),
+      onNavigate((p) => goRef.current(pageOf(p))),
+    ];
+    return () => unlisten.forEach((u) => u.then((f) => f()));
   }, []);
 
   const go = (next: Page) => {
@@ -42,6 +65,8 @@ export function App() {
     if (dirty) setPending(next);
     else setPage(next);
   };
+  const goRef = useRef(go);
+  goRef.current = go;
 
   const create = () =>
     createProfile().then(
@@ -68,6 +93,7 @@ export function App() {
       <Sidebar
         page={page}
         profiles={profiles}
+        status={status}
         canCreate={profilesError === null}
         onNavigate={go}
         onCreate={() => (dirty ? setPending("new") : void create())}
@@ -100,6 +126,7 @@ export function App() {
             key={current.id}
             profile={current}
             status={status}
+            live={status?.session?.profile_id === current.id}
             locked={profilesError !== null}
             onDirty={onDirty}
             onSaved={(p) => setProfiles((ps) => ps.map((x) => (x.id === p.id ? p : x)))}

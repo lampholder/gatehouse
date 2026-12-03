@@ -62,16 +62,19 @@ pub enum AllowedBy {
 }
 
 /// Why something was refused. [`DenyReason::code`] is the stable code the
-/// audit log records (spec 7). Only the first two come from [`decide`]; the
-/// rest come from resolving the ancestor chain (spec 5.3, M3).
+/// audit log records (spec 7.2). Only the first two come from [`decide`];
+/// the rest come from resolving the ancestor chain (spec 5.3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "reason", rename_all = "snake_case")]
 pub enum DenyReason {
     NoMatchingRule,
-    ExcludedBy { rule_id: String },
+    ExcludedBy {
+        rule_id: String,
+    },
     Trashed,
     ShortcutUnresolvable,
-    OrphanOrSharedWithMe,
+    /// No visible parent and no rule on what can be seen (Q2).
+    Orphan,
     AmbiguousAncestry,
     AncestryTooDeep,
     LookupFailed,
@@ -84,7 +87,7 @@ impl DenyReason {
             Self::ExcludedBy { .. } => "excluded_by_rule",
             Self::Trashed => "trashed",
             Self::ShortcutUnresolvable => "shortcut_unresolvable",
-            Self::OrphanOrSharedWithMe => "orphan_or_shared_with_me",
+            Self::Orphan => "orphan",
             Self::AmbiguousAncestry => "ambiguous_ancestry",
             Self::AncestryTooDeep => "ancestry_too_deep",
             Self::LookupFailed => "lookup_failed",
@@ -659,7 +662,7 @@ mod tests {
             },
             DenyReason::Trashed,
             DenyReason::ShortcutUnresolvable,
-            DenyReason::OrphanOrSharedWithMe,
+            DenyReason::Orphan,
             DenyReason::AmbiguousAncestry,
             DenyReason::AncestryTooDeep,
             DenyReason::LookupFailed,
@@ -674,7 +677,7 @@ mod tests {
                 "excluded_by_rule",
                 "trashed",
                 "shortcut_unresolvable",
-                "orphan_or_shared_with_me",
+                "orphan",
                 "ambiguous_ancestry",
                 "ancestry_too_deep",
                 "lookup_failed"

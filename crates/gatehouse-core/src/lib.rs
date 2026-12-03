@@ -5,15 +5,20 @@
 //! M0: app state, the Unix socket server and the MCP server.
 //! M1: Google sign-in, the Keychain and a browse-only Drive client.
 //! M2: the policy engine and profiles.
+//! M3: resolving items, sessions and the read-only MCP tools.
 
 pub mod auth;
 pub mod claude_config;
 pub mod drive;
 mod fsutil;
+pub mod gate;
 pub mod mcp_server;
 pub mod policy;
 pub mod profiles;
+pub mod resolve;
 pub mod secrets;
+pub mod services;
+pub mod session;
 pub mod socket;
 pub mod state;
 #[cfg(test)]

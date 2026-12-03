@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-extend-session"
+description = "Enables the extend_session command without any pre-configured scope."
+commands.allow = ["extend_session"]
+
+[[permission]]
+identifier = "deny-extend-session"
+description = "Denies the extend_session command without any pre-configured scope."
+commands.deny = ["extend_session"]

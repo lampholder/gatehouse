@@ -17,9 +17,20 @@ export interface Status {
   socket_error: string | null;
   google: GoogleStatus;
   google_error: string | null;
+  /** The live session, if any. */
+  session: SessionView | null;
   sidecar_path: string;
   sidecar_found: boolean;
   config_snippet: string;
+}
+
+export interface SessionView {
+  profile_id: string;
+  started_at_ms: number;
+  ends_at_ms: number;
+  unrestricted: boolean;
+  /** Whether "Add 30 min" would do anything. */
+  can_extend: boolean;
 }
 
 export const getStatus = (): Promise<Status> => invoke<Status>("get_status");
@@ -138,3 +149,18 @@ export const editorToggle = (rules: Rule[], node: EditorNode): Promise<Rule[]> =
   invoke<Rule[]>("editor_toggle", { rules, node });
 export const editorRemoveRule = (rules: Rule[], ruleId: string): Promise<Rule[]> =>
   invoke<Rule[]>("editor_remove_rule", { rules, ruleId });
+
+// -- Sessions (M3) -----------------------------------------------------------
+
+export const startSession = (profileId: string, length: SessionLength): Promise<void> =>
+  invoke("start_session", { profileId, length });
+export const extendSession = (): Promise<void> => invoke("extend_session");
+export const endSession = (): Promise<void> => invoke("end_session");
+
+/** From the tray: open the main window on `page` ("profile:<id>", "activity", "connection"). */
+export const openMain = (page: string): Promise<void> => invoke("open_main", { page });
+export const closeTray = (): Promise<void> => invoke("close_tray");
+
+export const onProfilesChanged = (cb: () => void): Promise<UnlistenFn> => listen("profiles-changed", () => cb());
+export const onNavigate = (cb: (page: string) => void): Promise<UnlistenFn> =>
+  listen<string>("navigate", (e) => cb(e.payload));

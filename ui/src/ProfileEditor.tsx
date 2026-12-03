@@ -40,6 +40,7 @@ function sameDraft(a: Draft, b: Draft): boolean {
 export function ProfileEditor({
   profile,
   status,
+  live,
   locked,
   onDirty,
   onSaved,
@@ -48,6 +49,8 @@ export function ProfileEditor({
 }: {
   profile: Profile;
   status: Status | null;
+  /** This profile is the live session's. */
+  live: boolean;
   /** profiles.json couldn't be read: nothing can be saved. */
   locked: boolean;
   onDirty: (dirty: boolean) => void;
@@ -122,6 +125,12 @@ export function ProfileEditor({
             onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
           />
           <p className="gh-secondary">{summaryLine({ unrestricted: profile.unrestricted, rules: draft.rules })}</p>
+          {live && (
+            <p className="gh-live-line">
+              <span className="gh-profile-dot gh-profile-dot--live" aria-hidden="true" />
+              Live now. Saved changes reach Claude on its next call.
+            </p>
+          )}
         </div>
         <div className="gh-actions">
           {!profile.unrestricted && (

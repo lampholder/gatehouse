@@ -107,7 +107,10 @@ trigger the workflow.
 Spec 4.2, done once:
 
 1. In [Google Cloud Console](https://console.cloud.google.com), create a
-   project (e.g. "Gatehouse PoC") and enable the **Google Drive API**.
+   project (e.g. "Gatehouse PoC") and enable the **Google Drive API** and
+   the **Google Sheets API**. `read_file` reads every tab of a Sheet through
+   the Sheets API (Drive's CSV export only gives the first tab). No extra
+   scope is needed: `drive.readonly` covers it.
 2. **Google Auth Platform → Branding / Audience**: user type **External**,
    publishing status **Testing**. Add every person who will sign in as a
    **test user**.

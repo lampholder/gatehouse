@@ -1,36 +1,39 @@
-//! Gatehouse app shell: window, tray and the bridge between the web UI and
+//! Gatehouse app shell: windows, tray and the bridge between the web UI and
 //! `gatehouse-core`. Keep logic out of here; it belongs in the core crate.
 //!
 //! The UI talks to the core only through the commands registered below, and
-//! the capability file (`capabilities/main.json`) allows only those. No
-//! command ever returns a token.
+//! the capability files allow each window only the ones it needs
+//! (`capabilities/main.json`, `capabilities/tray.json`). No command ever
+//! returns a token.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
-use gatehouse_core::auth::{Auth, OAuthClient, Secret};
-use gatehouse_core::drive::{BrowsePage, DriveClient, Listing};
+use gatehouse_core::auth::{OAuthClient, Secret};
+use gatehouse_core::drive::{BrowsePage, Listing};
 use gatehouse_core::policy::{self, EditorNode, RowView, Rule};
-use gatehouse_core::profiles::{Profile, ProfileEdit, ProfileList, ProfileStore};
+use gatehouse_core::profiles::{Profile, ProfileEdit, ProfileList, SessionLength};
+use gatehouse_core::services::Services;
 use gatehouse_core::socket::SocketServer;
-use gatehouse_core::{Core, GoogleStatus, Snapshot, claude_config, secrets};
+use gatehouse_core::{GoogleStatus, Snapshot, claude_config, secrets};
 use serde::Serialize;
 use tauri::image::Image;
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
-use tauri::tray::TrayIconBuilder;
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 use tauri_plugin_opener::OpenerExt;
+use tauri_plugin_positioner::{Position, WindowExt};
 
 const MAIN_WINDOW: &str = "main";
+const TRAY_WINDOW: &str = "tray";
 const TRAY_ID: &str = "gatehouse";
 const STATUS_EVENT: &str = "status-changed";
+const PROFILES_EVENT: &str = "profiles-changed";
+const NAVIGATE_EVENT: &str = "navigate";
 
 struct AppState {
-    core: Core,
+    services: Services,
     server: Mutex<Option<SocketServer>>,
-    auth: Arc<Auth>,
-    drive: DriveClient,
-    profiles: ProfileStore,
 }
 
 /// The OAuth client compiled in by `build.rs`, if this build has one.
@@ -47,7 +50,7 @@ fn oauth_client() -> Option<OAuthClient> {
     }
 }
 
-/// Everything the UI shows in M0. Contains no secrets.
+/// Everything the UI shows about the app. Contains no secrets.
 #[derive(Clone, Serialize)]
 struct Status {
     #[serde(flatten)]
@@ -67,10 +70,10 @@ fn sidecar_path() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("gatehouse-mcp"))
 }
 
-fn status(core: &Core) -> Status {
+fn status(state: &AppState) -> Status {
     let sidecar = sidecar_path();
     Status {
-        snapshot: core.snapshot(),
+        snapshot: state.services.core.snapshot(),
         sidecar_found: sidecar.is_file(),
         config_snippet: claude_config::snippet(&sidecar),
         sidecar_path: sidecar.to_string_lossy().into_owned(),
@@ -79,14 +82,14 @@ fn status(core: &Core) -> Status {
 
 #[tauri::command]
 fn get_status(state: tauri::State<'_, AppState>) -> Status {
-    status(&state.core)
+    status(&state)
 }
 
 /// Starts Google sign-in in the system browser and returns straight away.
 /// Progress and errors arrive through `status-changed`.
 #[tauri::command]
 fn sign_in(app: AppHandle, state: tauri::State<'_, AppState>) {
-    let auth = state.auth.clone();
+    let auth = state.services.auth.clone();
     tauri::async_runtime::spawn(async move {
         let opener = app.clone();
         let result = auth
@@ -107,12 +110,17 @@ fn sign_in(app: AppHandle, state: tauri::State<'_, AppState>) {
 
 #[tauri::command]
 fn cancel_sign_in(state: tauri::State<'_, AppState>) {
-    state.auth.cancel_sign_in();
+    state.services.auth.cancel_sign_in();
 }
 
 #[tauri::command]
 async fn sign_out(state: tauri::State<'_, AppState>) -> Result<(), String> {
-    state.auth.sign_out().await.map_err(|e| e.to_string())
+    state
+        .services
+        .auth
+        .sign_out()
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// One page of the Drive browse tree. Names go to the UI only; they're
@@ -124,49 +132,87 @@ async fn browse(
     page_token: Option<String>,
 ) -> Result<BrowsePage, String> {
     state
+        .services
         .drive
         .browse(&listing, page_token.as_deref())
         .await
         .map_err(|e| e.to_string())
 }
 
+// -- Profiles --------------------------------------------------------------
+
+/// Tells every window the profiles changed (the tray lists them too).
+fn profiles_changed(app: &AppHandle) {
+    let _ = app.emit(PROFILES_EVENT, ());
+}
+
 #[tauri::command]
 async fn list_profiles(state: tauri::State<'_, AppState>) -> Result<ProfileList, String> {
-    Ok(state.profiles.list().await)
+    Ok(state.services.profiles.list().await)
 }
 
 #[tauri::command]
-async fn create_profile(state: tauri::State<'_, AppState>) -> Result<Profile, String> {
-    state.profiles.create().await.map_err(|e| e.to_string())
+async fn create_profile(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<Profile, String> {
+    let p = state
+        .services
+        .profiles
+        .create()
+        .await
+        .map_err(|e| e.to_string())?;
+    profiles_changed(&app);
+    Ok(p)
 }
 
+/// Saving the live profile applies on Claude's next call (spec 7.1).
 #[tauri::command]
 async fn save_profile(
+    app: AppHandle,
     state: tauri::State<'_, AppState>,
     profile: ProfileEdit,
 ) -> Result<Profile, String> {
-    state
-        .profiles
-        .save(profile)
-        .await
-        .map_err(|e| e.to_string())
+    let s = &state.services;
+    let saved = s.profiles.save(profile).await.map_err(|e| e.to_string())?;
+    if s.sessions
+        .current()
+        .is_some_and(|live| live.profile_id == saved.id)
+    {
+        s.sessions.profile_saved(&saved);
+        s.gate.clear_cache();
+    }
+    profiles_changed(&app);
+    Ok(saved)
 }
 
 #[tauri::command]
 async fn duplicate_profile(
+    app: AppHandle,
     state: tauri::State<'_, AppState>,
     id: String,
 ) -> Result<Profile, String> {
-    state
+    let p = state
+        .services
         .profiles
         .duplicate(&id)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    profiles_changed(&app);
+    Ok(p)
 }
 
 #[tauri::command]
-async fn delete_profile(state: tauri::State<'_, AppState>, id: String) -> Result<(), String> {
-    state.profiles.delete(&id).await.map_err(|e| e.to_string())
+async fn delete_profile(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+    id: String,
+) -> Result<(), String> {
+    let s = &state.services;
+    s.profiles.delete(&id).await.map_err(|e| e.to_string())?;
+    s.sessions.profile_deleted(&id);
+    profiles_changed(&app);
+    Ok(())
 }
 
 /// The profile editor's tree logic lives in `policy` so it's tested once,
@@ -186,6 +232,60 @@ fn editor_remove_rule(rules: Vec<Rule>, rule_id: String) -> Vec<Rule> {
     policy::remove_rule(&rules, &rule_id)
 }
 
+// -- Sessions (spec 7.1) -----------------------------------------------------
+
+/// Starts `profile_id` for `length`, replacing any live session.
+#[tauri::command]
+async fn start_session(
+    state: tauri::State<'_, AppState>,
+    profile_id: String,
+    length: SessionLength,
+) -> Result<(), String> {
+    let s = &state.services;
+    let profile = s
+        .profiles
+        .get(&profile_id)
+        .await
+        .ok_or("That profile doesn't exist any more.")?;
+    s.sessions
+        .start(&profile, length)
+        .map_err(|e| e.to_string())?;
+    s.gate.clear_cache();
+    Ok(())
+}
+
+#[tauri::command]
+fn extend_session(state: tauri::State<'_, AppState>) -> Result<(), String> {
+    state
+        .services
+        .sessions
+        .extend()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn end_session(state: tauri::State<'_, AppState>) {
+    state.services.sessions.end();
+    state.services.gate.clear_cache();
+}
+
+/// From the tray: open the main window on `page` (`profile:<id>`,
+/// `activity` or `connection`).
+#[tauri::command]
+fn open_main(app: AppHandle, page: String) {
+    hide_tray_window(&app);
+    show_main_window(&app);
+    let _ = app.emit_to(MAIN_WINDOW, NAVIGATE_EVENT, page);
+}
+
+#[tauri::command]
+fn close_tray(app: AppHandle) {
+    hide_tray_window(&app);
+}
+
+// -- Windows and tray ----------------------------------------------------------
+
 fn show_main_window(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(MAIN_WINDOW) {
         let _ = w.unminimize();
@@ -194,9 +294,31 @@ fn show_main_window(app: &AppHandle) {
     }
 }
 
+fn hide_tray_window(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window(TRAY_WINDOW) {
+        let _ = w.hide();
+    }
+}
+
+fn toggle_tray_window(app: &AppHandle) {
+    let Some(w) = app.get_webview_window(TRAY_WINDOW) else {
+        return;
+    };
+    if w.is_visible().unwrap_or(false) {
+        let _ = w.hide();
+    } else {
+        let _ = w.move_window(Position::TrayBottomCenter);
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
 fn tray_tooltip(s: &Snapshot) -> String {
     if matches!(s.google, GoogleStatus::NeedsSignIn { .. }) {
         return "Gatehouse: sign in to Google again".into();
+    }
+    if s.session.is_some() {
+        return "Gatehouse: a profile is live".into();
     }
     match (s.claude_connections, &s.socket_error) {
         (_, Some(_)) => "Gatehouse: not listening for Claude".into(),
@@ -217,53 +339,62 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .icon_templated(Image::from_bytes(include_bytes!("../icons/tray.png"))?)
         .tooltip("Gatehouse")
         .menu(&menu)
+        // Left click opens the switcher (spec 9.5); right click the menu.
+        .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => show_main_window(app),
             // Exit runs RunEvent::Exit below, which stops the socket server.
             "quit" => app.exit(0),
             _ => {}
         })
+        .on_tray_icon_event(|tray, event| {
+            tauri_plugin_positioner::on_tray_event(tray.app_handle(), &event);
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                toggle_tray_window(tray.app_handle());
+            }
+        })
         .build(app)?;
     Ok(())
 }
 
 /// Starts the socket server, restores the Google sign-in, and pushes every
-/// state change to the UI and tray.
-fn start_core(app: &AppHandle, core: Core) {
-    let auth = app.state::<AppState>().auth.clone();
-    tauri::async_runtime::spawn(async move { auth.load().await });
-
+/// state change to the windows and tray.
+fn start_core(app: &AppHandle) {
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
+        let state = handle.state::<AppState>();
+        state.services.start().await;
         let started = match gatehouse_shared::paths::app_support_dir() {
-            Some(dir) => SocketServer::start(core.clone(), &dir)
+            Some(dir) => SocketServer::start(state.services.gate.clone(), &dir)
                 .await
                 .map_err(|e| e.to_string()),
             None => Err("no home directory".to_owned()),
         };
         match started {
             Ok(server) => {
-                if let Some(state) = handle.try_state::<AppState>() {
-                    *state.server.lock().unwrap_or_else(|e| e.into_inner()) = Some(server);
-                }
+                *state.server.lock().unwrap_or_else(|e| e.into_inner()) = Some(server);
             }
             Err(e) => {
                 tracing::error!(error = %e, "socket server failed to start");
-                core.set_socket_error(e);
+                state.services.core.set_socket_error(e);
             }
         }
     });
 
     let handle = app.clone();
-    let mut rx = app.state::<AppState>().core.subscribe();
+    let mut rx = app.state::<AppState>().services.core.subscribe();
     tauri::async_runtime::spawn(async move {
         while rx.changed().await.is_ok() {
             let snap = rx.borrow_and_update().clone();
             if let Some(tray) = handle.tray_by_id(TRAY_ID) {
                 let _ = tray.set_tooltip(Some(tray_tooltip(&snap)));
             }
-            let core = handle.state::<AppState>().core.clone();
-            let _ = handle.emit(STATUS_EVENT, status(&core));
+            let _ = handle.emit(STATUS_EVENT, status(&handle.state::<AppState>()));
         }
     });
 }
@@ -277,20 +408,13 @@ pub fn run() {
         )
         .init();
 
-    let core = Core::new();
     let client = oauth_client();
     if client.is_none() {
         tracing::warn!("no Google client compiled in; sign-in is disabled (see docs/release.md)");
     }
-    let auth = Arc::new(Auth::new(
-        core.clone(),
+    let services = tauri::async_runtime::block_on(Services::new(
         client,
         secrets::platform_store(),
-        gatehouse_shared::paths::app_support_dir(),
-        Auth::http_client(),
-        Default::default(),
-    ));
-    let profiles = tauri::async_runtime::block_on(ProfileStore::load(
         gatehouse_shared::paths::app_support_dir(),
     ));
     let app = tauri::Builder::default()
@@ -301,12 +425,11 @@ pub fn run() {
         // Used from Rust only, to open the sign-in page. The UI has no
         // permission to call it.
         .plugin(tauri_plugin_opener::init())
+        // Places the tray popover under the icon. Rust only.
+        .plugin(tauri_plugin_positioner::init())
         .manage(AppState {
-            core: core.clone(),
+            services,
             server: Mutex::new(None),
-            drive: DriveClient::new(auth.clone()),
-            auth,
-            profiles,
         })
         .invoke_handler(tauri::generate_handler![
             get_status,
@@ -321,21 +444,29 @@ pub fn run() {
             delete_profile,
             editor_rows,
             editor_toggle,
-            editor_remove_rule
+            editor_remove_rule,
+            start_session,
+            extend_session,
+            end_session,
+            open_main,
+            close_tray
         ])
-        .setup(move |app| {
+        .setup(|app| {
             build_tray(app.handle())?;
-            start_core(app.handle(), core);
+            start_core(app.handle());
             Ok(())
         })
-        .on_window_event(|window, event| {
+        .on_window_event(|window, event| match event {
             // Closing the window hides it; the app keeps running in the tray.
-            if let WindowEvent::CloseRequested { api, .. } = event
-                && window.label() == MAIN_WINDOW
-            {
+            WindowEvent::CloseRequested { api, .. } if window.label() == MAIN_WINDOW => {
                 api.prevent_close();
                 let _ = window.hide();
             }
+            // The popover goes away when you click elsewhere.
+            WindowEvent::Focused(false) if window.label() == TRAY_WINDOW => {
+                let _ = window.hide();
+            }
+            _ => {}
         })
         .build(tauri::generate_context!())
         .expect("error while building Gatehouse");

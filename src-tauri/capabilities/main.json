@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The main window may read status, start and cancel Google sign-in, sign out, browse Drive, and read and change profiles. Nothing else; it never sees a token.",
+  "description": "The main window may read status, start and cancel Google sign-in, sign out, browse Drive, read and change profiles, and start, extend and end sessions. Nothing else; it never sees a token.",
   "windows": [
     "main"
   ],
@@ -20,6 +20,9 @@
     "allow-delete-profile",
     "allow-editor-rows",
     "allow-editor-toggle",
-    "allow-editor-remove-rule"
+    "allow-editor-remove-rule",
+    "allow-start-session",
+    "allow-extend-session",
+    "allow-end-session"
   ]
 }

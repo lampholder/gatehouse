@@ -145,7 +145,9 @@ resolve(fileId):
   loop up to 50 levels:
       if node is a shared drive root or My Drive root: break
       parents = node.parents
-      if parents is empty: Deny(OrphanOrSharedWithMe)   // see open question Q2
+      if parents is empty, or the parent can't be seen (404):
+          return policy::decide(chain so far) // Q2: a rule on the item or a visible ancestor counts
+                 // and with no matching rule: Deny(Orphan)
       if parents.len != 1: Deny(AmbiguousAncestry)
       node = folder_cache.get_or_fetch(parents[0])   // TTL 10 min
       chain.push(node)
@@ -162,12 +164,12 @@ resolve(fileId):
 | mimeType | Action |
 |---|---|
 | Google Docs | `files.export` as `text/markdown`; if that fails, `text/plain` |
-| Google Sheets | `files.export` as `text/csv` (first sheet only; say so in the response) |
+| Google Sheets | Every tab (Q1), one CSV block per tab, through the Sheets API (`spreadsheets.get` for the tab names, then `values:batchGet`, formatted values). `files.export` to CSV only gives the first tab. The Sheets API accepts the `drive.readonly` scope but must be enabled in the Cloud project. |
 | Google Slides | `files.export` as `text/plain` |
 | `text/*`, `application/json` | `files.get alt=media`, 2 MB cap |
 | Anything else | Metadata only, with the message: `Gatehouse can't read this file type yet.` |
 
-Apply a `max_chars` (default 50,000) with `offset` paging so large documents come back in chunks.
+Apply a `max_chars` (default 50,000, at most 200,000) with `offset` paging so large documents come back in chunks. Each chunk says which characters it holds and the offset for the next one (Q3).
 
 ### 5.5 Search
 
@@ -191,9 +193,9 @@ The tool list is static and doesn't depend on the profile, so switching profiles
 | `gatehouse_status` | none | Active profile name, access level, session end time, signed-in account. Works with no session (says none is active). |
 | `list_roots` | none | The profile's include rules as entry points: id, name, kind, display path. |
 | `list_folder` | `folder_id`, `page_token?` | Children of an **allowed** folder. Children with their own exclude rule are left out and counted as `hidden`. Partly-included folders can't be listed; use `list_roots`. |
-| `search` | `query`, `mode?` (`fulltext` or `name`), `max_results?` (default 10, max 25), `page_token?` | Allowed results, plus `examined` and `returned` counts. |
+| `search` | `query`, `mode?` (`fulltext` or `name`), `max_results?` (default 10, max 50; Q3), `page_token?` | Allowed results, plus `examined` and `returned` counts. |
 | `get_metadata` | `file_id` | The standard projection, if allowed. |
-| `read_file` | `file_id`, `offset?`, `max_chars?` | Content per 5.4, wrapped as in 6.2. |
+| `read_file` | `file_id`, `offset?`, `max_chars?` (default 50,000, max 200,000; Q3) | Content per 5.4, wrapped as in 6.2. |
 
 Every tool checks for an active, unexpired session first. No session: `isError: true`, text `[Gatehouse] No active profile. Ask the user to start a session in Gatehouse.` Every denial returns `isError: true` with a short reason and **no** information about the denied item beyond the id Claude already supplied.
 
@@ -405,8 +407,8 @@ Each milestone ends with a working app and a short demo note in `docs/progress.m
 
 ## 14. Open questions (ask the owner before the milestone that needs the answer)
 
-- **Q1 (M3):** Should Sheets export all tabs (several CSV blocks) rather than the first only?
-- **Q2 (M3):** Should "Shared with me" items with no parent visible to the user be allowed as explicit file rules? Default for now: deny (`orphan`), but explicit file rules on such items could be allowed.
-- **Q3 (M3):** Default `max_results` and `max_chars`. Proposed: 10 and 50,000.
+- **Q1 (M3), answered:** Sheets return all tabs, one CSV block each.
+- **Q2 (M3), answered:** Yes. An item with no visible parent is decided on the part of its chain Gatehouse can see, so an explicit rule on it (or on a visible folder above it) counts. With no matching rule it's still denied as `orphan`.
+- **Q3 (M3), answered:** `max_results` default 10, max 50. `max_chars` default 50,000, max 200,000, with `offset` paging so long documents can be read in full over several calls.
 - **Q4 (M6):** For edits, can Claude create new files in included folders, edit existing ones, or both?
 - **Q5 (M6):** Matrix sink: which homeserver and room, and is a dedicated bot account available?

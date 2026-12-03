@@ -4,10 +4,12 @@ import OverflowIcon from "@vector-im/compound-design-tokens/assets/web/icons/ove
 import LinkIcon from "@vector-im/compound-design-tokens/assets/web/icons/link";
 import SettingsIcon from "@vector-im/compound-design-tokens/assets/web/icons/settings";
 import PlusIcon from "@vector-im/compound-design-tokens/assets/web/icons/plus";
-import type { ComponentType, SVGAttributes } from "react";
+import CloseIcon from "@vector-im/compound-design-tokens/assets/web/icons/close";
+import { useEffect, useRef, useState, type ComponentType, type SVGAttributes } from "react";
 
-import type { Profile } from "./api";
+import type { Profile, Status } from "./api";
 import { sidebarLine } from "./profileText";
+import { LiveCard, Switcher } from "./Switcher";
 
 export type Page = { kind: "profile"; id: string } | { kind: "activity" } | { kind: "connection" } | { kind: "settings" };
 
@@ -20,16 +22,21 @@ const NAV: { kind: "activity" | "connection" | "settings"; label: string; Icon: 
 export function Sidebar({
   page,
   profiles,
+  status,
   canCreate,
   onNavigate,
   onCreate,
 }: {
   page: Page;
   profiles: Profile[];
+  status: Status | null;
   canCreate: boolean;
   onNavigate: (p: Page) => void;
   onCreate: () => void;
 }) {
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const liveId = status?.session?.profile_id;
   return (
     <nav className="gh-sidebar" aria-label="Gatehouse">
       <div className="gh-brand">
@@ -39,15 +46,27 @@ export function Sidebar({
         <span className="gh-brand-name">Gatehouse</span>
       </div>
 
-      <section className="gh-live gh-live--none" aria-label="Live session">
-        <div className="gh-live-title">Nothing live</div>
-        <p className="gh-live-sub">Claude can't see anything in your Drive.</p>
-        <div>
-          <Button kind="primary" size="md" disabled>
-            Start session
-          </Button>
-        </div>
-      </section>
+      {status?.session ? (
+        <LiveCard status={status} profiles={profiles} onError={setError} />
+      ) : (
+        <section className="gh-live gh-live--none" aria-label="Live session">
+          <div className="gh-live-title">Nothing live</div>
+          <p className="gh-live-sub">Claude can't see anything in your Drive.</p>
+          <div>
+            <Button kind="primary" size="md" disabled={!status || profiles.length === 0} onClick={() => setStarting(true)}>
+              Start session
+            </Button>
+          </div>
+        </section>
+      )}
+      {error && (
+        <p className="gh-live-sub gh-text-critical" role="alert">
+          {error}
+        </p>
+      )}
+      {starting && status && (
+        <StartDialog status={status} profiles={profiles} onClose={() => setStarting(false)} />
+      )}
 
       <div className="gh-profiles">
         <div className="gh-profiles-head">
@@ -70,12 +89,14 @@ export function Sidebar({
             aria-current={page.kind === "profile" && page.id === p.id ? "page" : undefined}
             onClick={() => onNavigate({ kind: "profile", id: p.id })}
           >
-            {/* Filled green when live (M3). */}
-            <span className="gh-profile-dot" aria-hidden="true" />
+            <span
+              className={p.id === liveId ? "gh-profile-dot gh-profile-dot--live" : "gh-profile-dot"}
+              aria-hidden="true"
+            />
             <span className="gh-profile-text">
               <span className="gh-profile-name">{p.name}</span>
               <span className={p.unrestricted ? "gh-profile-sub gh-profile-sub--critical" : "gh-profile-sub"}>
-                {sidebarLine(p)}
+                {p.id === liveId ? "Live · read-only" : sidebarLine(p)}
               </span>
             </span>
           </button>
@@ -97,5 +118,28 @@ export function Sidebar({
         ))}
       </div>
     </nav>
+  );
+}
+
+/** "Start session" from the sidebar: the switcher in a dialog. */
+function StartDialog({ status, profiles, onClose }: { status: Status; profiles: Profile[]; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = ref.current;
+    d?.showModal();
+    return () => d?.close();
+  }, []);
+  return (
+    <dialog ref={ref} className="gh-dialog" aria-labelledby="start-h" onClose={onClose}>
+      <div className="gh-dialog-head">
+        <h2 id="start-h" className="gh-h2">
+          Start a session
+        </h2>
+        <button type="button" className="gh-icon-button" aria-label="Close" onClick={onClose}>
+          <CloseIcon width={20} height={20} />
+        </button>
+      </div>
+      <Switcher status={status} profiles={profiles} onStarted={onClose} />
+    </dialog>
   );
 }
