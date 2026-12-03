@@ -49,7 +49,9 @@ export function pill(a: Activity): string {
       case "refused_no_session":
         return "Refused · no session";
       default:
-        return a.reason === "needs_sign_in" ? "Refused · sign-in" : "Error";
+        if (a.reason === "needs_sign_in") return "Refused · sign-in";
+        if (a.reason === "audit_unavailable") return "Refused · no log";
+        return "Error";
     }
   }
   if (a.event.startsWith("session_")) return "Session";
@@ -153,6 +155,7 @@ const REASONS: Record<string, string> = {
   unsupported_type: "It's in the profile, but Gatehouse can't read this file type yet.",
   no_session: "No session was live, so nothing was looked up.",
   needs_sign_in: "Google needs you to sign in again, so nothing was looked up.",
+  audit_unavailable: "Gatehouse couldn't write its audit log, so the call was refused. Nothing is passed to Claude unless it's logged first.",
 };
 
 /** The detail panel's "Why", in plain words. */

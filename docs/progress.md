@@ -345,9 +345,8 @@ wanted. "Everything I can open" is gone:
   say the reply wasn't kept. Refused items never get a name, even in memory.
 - The Activity screen shows the latest 500 events (across days, with a
   date line), not just today's.
-- If a write fails, Gatehouse shows a red banner and carries on; Claude's
-  calls aren't refused. The gap then shows up as a chain break. Refusing
-  every call instead would be the stricter choice.
+- If a write fails, Claude's calls are refused until the log works again
+  (decided after review; see below).
 - Export writes the whole log to `~/Downloads/gatehouse-audit-<time>.jsonl`
   and shows it in Finder. The path is chosen in Rust, not by the page, and
   an existing file is never overwritten. (A save dialog would need another
@@ -371,3 +370,23 @@ wanted. "Everything I can open" is gone:
   checks its refusal is logged.
 - Not checked: the Activity screen and the Connection card. They build and
   type-check but haven't run here.
+
+## Decision: no log, no access (2026-12-03)
+
+The M4 choices were confirmed except one: if the audit log can't be
+written, Claude's calls are now refused until it can.
+- A tool call's result reaches Claude only after its entry is on disk. If
+  that write fails, Claude gets "Gatehouse can't write its audit log…"
+  instead.
+- While the log is failing, every Drive call is refused without calling
+  Drive. Each refusal tries to log itself; once one is written, the next
+  call goes through.
+- A failed write changes nothing in the chain, so it still verifies once
+  the log works again.
+- `gatehouse_status` says the log can't be written. The UI's red banner
+  says every call is refused.
+- Session, profile and sign-in events still happen if they can't be
+  logged.
+- Tests: an audit write that fails and then recovers with the chain intact;
+  calls refused while the folder is broken, Drive not asked, then working
+  again (158 passing).

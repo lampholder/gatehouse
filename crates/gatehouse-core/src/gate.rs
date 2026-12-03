@@ -157,6 +157,14 @@ impl Done {
     }
 }
 
+fn audit_down() -> Done {
+    Done::error(
+        messages::AUDIT_UNAVAILABLE,
+        "error",
+        Some("audit_unavailable"),
+    )
+}
+
 /// Sign-in problems stop a call: Claude is told to ask the user.
 fn auth_done(e: AuthError) -> Done {
     match e {
@@ -231,6 +239,18 @@ impl Gate {
             return None;
         }
 
+        // No audit log, no access (spec 7.2). Don't even ask Drive. Logging
+        // this refusal is also the retry: once it's written, the next call
+        // goes through.
+        if !self.audit.healthy() {
+            let done = audit_down();
+            let _ = self.record(tool, None, &done, &done.body);
+            return Some(Reply {
+                text: done.body,
+                is_error: true,
+            });
+        }
+
         let (done, ctx) = match self.context(conn).await {
             Err(done) => (done, None),
             Ok(ctx) => {
@@ -245,7 +265,13 @@ impl Gate {
             Some(c) => format!("{}\n{}", c.stamp, done.body),
             None => done.body.clone(),
         };
-        self.record(tool, ctx.as_ref(), &done, &text);
+        // Nothing reaches Claude unless its audit entry is on disk.
+        if self.record(tool, ctx.as_ref(), &done, &text).is_err() {
+            return Some(Reply {
+                text: messages::AUDIT_UNAVAILABLE.to_owned(),
+                is_error: true,
+            });
+        }
         Some(Reply {
             text,
             is_error: done.is_error,
@@ -713,7 +739,8 @@ impl Gate {
         }))
     }
 
-    fn record(&self, tool: &str, ctx: Option<&Ctx>, d: &Done, text: &str) {
+    /// Writes the call to the audit log. `Err` if it couldn't be written.
+    fn record(&self, tool: &str, ctx: Option<&Ctx>, d: &Done, text: &str) -> Result<(), String> {
         tracing::info!(
             tool,
             decision = d.decision,
@@ -741,19 +768,21 @@ impl Gate {
         if let Some(c) = ctx {
             entry = entry.profile(&c.profile.id, &c.profile.name);
         }
-        self.audit.append_with(
-            entry,
-            Extras {
-                // Only an allowed item's name; never a refused one's.
-                target_name: if d.decision == "allow" {
-                    d.name.clone()
-                } else {
-                    None
+        self.audit
+            .append_with(
+                entry,
+                Extras {
+                    // Only an allowed item's name; never a refused one's.
+                    target_name: if d.decision == "allow" {
+                        d.name.clone()
+                    } else {
+                        None
+                    },
+                    query: d.query.clone(),
+                    received: Some(text.to_owned()),
                 },
-                query: d.query.clone(),
-                received: Some(text.to_owned()),
-            },
-        );
+            )
+            .map(|_| ())
     }
 
     /// Text for `gatehouse_status` (spec 6.1). Works with no session.
@@ -786,6 +815,12 @@ impl Gate {
             ],
         };
         lines.push(format!("Google account: {account}"));
+        if !self.audit.healthy() {
+            lines.push(
+                "Audit log: can't be written, so every Drive call is refused. Ask the user to check Gatehouse."
+                    .to_owned(),
+            );
+        }
         lines.join("\n")
     }
 }

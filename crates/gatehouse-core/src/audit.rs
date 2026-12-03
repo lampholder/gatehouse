@@ -199,12 +199,27 @@ impl AuditLog {
         Self::open(core, None, clock)
     }
 
-    /// Adds an event to the chain and returns it as written.
-    pub fn append(&self, entry: Entry) -> Entry {
+    /// Adds an event to the chain and returns it as written. If it can't be
+    /// written, nothing changes: the chain on disk stays intact, the error
+    /// shows in the UI, and the next append tries again.
+    pub fn append(&self, entry: Entry) -> Result<Entry, String> {
         self.append_with(entry, Extras::default())
     }
 
-    pub fn append_with(&self, mut entry: Entry, extras: Extras) -> Entry {
+    /// For events that go ahead whether or not they're logged (sessions,
+    /// profiles, sign-in, start and quit). A failure still shows in the
+    /// UI, and Claude's calls are refused until the log works again.
+    pub fn note(&self, entry: Entry) {
+        let _ = self.append(entry);
+    }
+
+    /// Whether the last write worked. Tool calls are refused while it
+    /// didn't (see [`crate::gate`]).
+    pub fn healthy(&self) -> bool {
+        self.lock().view.write_error.is_none()
+    }
+
+    pub fn append_with(&self, mut entry: Entry, extras: Extras) -> Result<Entry, String> {
         let now = (self.clock)();
         let mut i = self.lock();
         entry.seq = i.seq + 1;
@@ -212,19 +227,19 @@ impl AuditLog {
         entry.prev = i.prev.clone();
         entry.hash = String::new();
         entry.hash = hash_entry(&entry);
-        // Move on even if the write fails: the gap then shows up as a
-        // break, rather than the next entry quietly covering it.
+        if let Some(Err(e)) = self.dir.as_ref().map(|d| write_line(d, &now, &entry)) {
+            let msg = format!("Couldn't write the audit log: {e}");
+            tracing::error!(error = %e, "audit write failed");
+            i.view.write_error = Some(msg.clone());
+            let view = i.view.clone();
+            drop(i);
+            self.core.update(|s| s.audit = Some(view));
+            return Err(msg);
+        }
         i.seq = entry.seq;
         i.prev = entry.hash.clone();
         i.view.entries += 1;
-        i.view.write_error = self
-            .dir
-            .as_ref()
-            .and_then(|d| write_line(d, &now, &entry).err())
-            .map(|e| format!("Couldn't write the audit log: {e}"));
-        if let Some(e) = &i.view.write_error {
-            tracing::error!(error = %e, "audit write failed");
-        }
+        i.view.write_error = None;
 
         let (received, received_truncated) = match extras.received {
             Some(t) if t.chars().count() > RECEIVED_MAX_CHARS => {
@@ -245,7 +260,7 @@ impl AuditLog {
         let view = i.view.clone();
         drop(i);
         self.core.update(|s| s.audit = Some(view));
-        entry
+        Ok(entry)
     }
 
     /// The latest entries, newest first.
@@ -314,7 +329,7 @@ impl AuditLog {
             i.reported = Some(p.clone());
         }
         tracing::error!(problem = %p, "audit chain broken");
-        self.append(Entry::event("audit_chain_broken").detail(p));
+        self.note(Entry::event("audit_chain_broken").detail(p));
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {

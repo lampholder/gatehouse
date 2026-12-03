@@ -249,15 +249,15 @@ impl Sessions {
             (Some(a), Some(b)) if same(a, b) => {
                 // A rename isn't a session event; profile_saved covers it.
                 if a.ends_at != b.ends_at {
-                    audit.append(entry("session_extended", b).detail(EXTEND_CODE));
+                    audit.note(entry("session_extended", b).detail(EXTEND_CODE));
                 }
             }
             (Some(a), Some(b)) => {
-                audit.append(entry("session_end", a).detail("switched"));
-                audit.append(entry("session_start", b).detail(length_code(b.length)));
+                audit.note(entry("session_end", a).detail("switched"));
+                audit.note(entry("session_start", b).detail(length_code(b.length)));
             }
             (None, Some(b)) => {
-                audit.append(entry("session_start", b).detail(length_code(b.length)));
+                audit.note(entry("session_start", b).detail(length_code(b.length)));
             }
             (Some(a), None) => {
                 let e = match ended.map(|e| e.reason) {
@@ -267,7 +267,7 @@ impl Sessions {
                     }
                     _ => entry("session_end", a).detail("ended_by_user"),
                 };
-                audit.append(e);
+                audit.note(e);
             }
             (None, None) => {}
         }

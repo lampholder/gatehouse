@@ -118,7 +118,8 @@ export function App() {
         )}
         {status?.audit?.write_error && (
           <Alert type="critical" title="Gatehouse can't write its audit log">
-            {status.audit.write_error}
+            {status.audit.write_error}. Every call from Claude is refused until it can. Check there's space on the disk
+            and that {status.audit.path ?? "the audit folder"} can be written to.
           </Alert>
         )}
         {pending && (

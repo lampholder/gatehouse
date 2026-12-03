@@ -86,8 +86,8 @@ fn canonical_json_follows_jcs() {
 fn entries_chain_and_files_are_private() {
     let dir = tempfile::tempdir().unwrap();
     let (core, _, log) = open(dir.path(), at(1, 10));
-    let a = log.append(Entry::event("app_start"));
-    let b = log.append(call("deny", "no_matching_rule"));
+    let a = log.append(Entry::event("app_start")).unwrap();
+    let b = log.append(call("deny", "no_matching_rule")).unwrap();
     assert_eq!((a.seq, b.seq), (1, 2));
     assert_eq!(a.prev, GENESIS);
     assert_eq!(b.prev, a.hash);
@@ -120,9 +120,9 @@ fn entries_chain_and_files_are_private() {
 fn the_chain_continues_across_days_and_restarts() {
     let dir = tempfile::tempdir().unwrap();
     let (_, t, log) = open(dir.path(), at(1, 23));
-    log.append(Entry::event("app_start"));
+    log.append(Entry::event("app_start")).unwrap();
     *t.lock().unwrap() = at(2, 1);
-    let b = log.append(Entry::event("app_quit"));
+    let b = log.append(Entry::event("app_quit")).unwrap();
     drop(log);
     let names: Vec<_> = lines(dir.path())
         .iter()
@@ -131,7 +131,7 @@ fn the_chain_continues_across_days_and_restarts() {
     assert_eq!(names, ["2026-12-01.jsonl", "2026-12-02.jsonl"]);
 
     let (core, _, log) = open(dir.path(), at(2, 9));
-    let c = log.append(Entry::event("app_start"));
+    let c = log.append(Entry::event("app_start")).unwrap();
     assert_eq!(c.seq, 3);
     assert_eq!(c.prev, b.hash);
     assert!(core.snapshot().audit.unwrap().intact);
@@ -148,9 +148,9 @@ fn the_chain_continues_across_days_and_restarts() {
 fn tampered(tamper: impl FnOnce(&mut Vec<String>)) -> (AuditView, Vec<Activity>) {
     let dir = tempfile::tempdir().unwrap();
     let (_, _, log) = open(dir.path(), at(1, 10));
-    log.append(call("allow", "rule_include"));
-    log.append(call("deny", "excluded_by_rule"));
-    log.append(call("allow", "rule_include"));
+    log.append(call("allow", "rule_include")).unwrap();
+    log.append(call("deny", "excluded_by_rule")).unwrap();
+    log.append(call("allow", "rule_include")).unwrap();
     drop(log);
     let path = dir.path().join(DIR_NAME).join("2026-12-01.jsonl");
     let mut l: Vec<String> = std::fs::read_to_string(&path)
@@ -232,7 +232,7 @@ fn tampering_is_caught() {
 fn verify_on_demand_sees_later_damage() {
     let dir = tempfile::tempdir().unwrap();
     let (core, _, log) = open(dir.path(), at(1, 10));
-    log.append(call("allow", "rule_include"));
+    log.append(call("allow", "rule_include")).unwrap();
     assert!(log.verify().intact);
     let path = dir.path().join(DIR_NAME).join("2026-12-01.jsonl");
     let text = std::fs::read_to_string(&path).unwrap();
@@ -264,7 +264,8 @@ fn memory_only_details_stay_in_memory() {
             query: Some("pricing 2027".into()),
             received: Some(long),
         },
-    );
+    )
+    .unwrap();
     let a = &log.recent()[0];
     assert_eq!(a.target_name.as_deref(), Some("Secret plan"));
     assert_eq!(a.query.as_deref(), Some("pricing 2027"));
@@ -285,7 +286,7 @@ fn recent_is_capped_and_newest_first() {
     let log = AuditLog::in_memory(core, c);
     for _ in 0..KEEP_RECENT + 3 {
         *t.lock().unwrap() += Duration::seconds(1);
-        log.append(Entry::event("app_start"));
+        log.append(Entry::event("app_start")).unwrap();
     }
     let r = log.recent();
     assert_eq!(r.len(), KEEP_RECENT);
@@ -296,9 +297,9 @@ fn recent_is_capped_and_newest_first() {
 fn export_joins_the_files() {
     let dir = tempfile::tempdir().unwrap();
     let (_, t, log) = open(dir.path(), at(1, 10));
-    log.append(Entry::event("app_start"));
+    log.append(Entry::event("app_start")).unwrap();
     *t.lock().unwrap() = at(3, 10);
-    log.append(Entry::event("app_quit"));
+    log.append(Entry::event("app_quit")).unwrap();
     let to = dir.path().join("out.jsonl");
     assert_eq!(log.export(&to).unwrap(), 2);
     let text = std::fs::read_to_string(&to).unwrap();
@@ -317,4 +318,43 @@ fn only_dated_files_count() {
     assert!(!is_log_name("2026-12-01.jsonl.bak"));
     assert!(!is_log_name("notes.jsonl"));
     assert!(!is_log_name("2026_12_01.jsonl"));
+}
+
+/// Makes writes fail by putting a file where the audit folder goes.
+fn break_dir(dir: &Path) {
+    let audit = dir.join(DIR_NAME);
+    std::fs::remove_dir_all(&audit).unwrap();
+    std::fs::write(&audit, b"not a folder").unwrap();
+}
+
+#[test]
+fn a_failed_write_changes_nothing_and_recovers() {
+    let dir = tempfile::tempdir().unwrap();
+    let (core, _, log) = open(dir.path(), at(1, 10));
+    let a = log.append(Entry::event("app_start")).unwrap();
+    assert!(log.healthy());
+    let saved = std::fs::read(dir.path().join(DIR_NAME).join("2026-12-01.jsonl")).unwrap();
+
+    break_dir(dir.path());
+    assert!(log.append(call("allow", "rule_include")).is_err());
+    assert!(!log.healthy());
+    let view = core.snapshot().audit.unwrap();
+    assert!(
+        view.write_error
+            .unwrap()
+            .contains("Couldn't write the audit log")
+    );
+    assert_eq!(view.entries, 1);
+    assert_eq!(log.recent().len(), 1, "a failed entry isn't shown either");
+
+    // Put the folder back: the next entry follows on from the last one
+    // written, and the chain still verifies.
+    std::fs::remove_file(dir.path().join(DIR_NAME)).unwrap();
+    std::fs::create_dir(dir.path().join(DIR_NAME)).unwrap();
+    std::fs::write(dir.path().join(DIR_NAME).join("2026-12-01.jsonl"), saved).unwrap();
+    let b = log.append(Entry::event("app_quit")).unwrap();
+    assert_eq!((b.seq, b.prev.as_str()), (2, a.hash.as_str()));
+    assert!(log.healthy());
+    assert_eq!(core.snapshot().audit.unwrap().write_error, None);
+    assert!(log.verify().intact);
 }

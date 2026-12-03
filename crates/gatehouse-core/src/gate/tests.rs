@@ -105,6 +105,15 @@ impl T {
     }
 
     async fn with_drive(d: FakeDrive) -> Self {
+        Self::build(d, None).await
+    }
+
+    /// With the audit log on disk in `dir`.
+    async fn on_disk(dir: &std::path::Path) -> Self {
+        Self::build(drive(), Some(dir)).await
+    }
+
+    async fn build(d: FakeDrive, audit_dir: Option<&std::path::Path>) -> Self {
         let core = Core::new();
         core.update(|s| {
             s.google = GoogleStatus::SignedIn {
@@ -120,7 +129,7 @@ impl T {
         let clock = Arc::new(Mutex::new(start));
         let c = clock.clone();
         let clock_fn: Clock = Arc::new(move || *c.lock().unwrap());
-        let audit = Arc::new(AuditLog::in_memory(core.clone(), clock_fn.clone()));
+        let audit = Arc::new(AuditLog::open(core.clone(), audit_dir, clock_fn.clone()));
         let sessions =
             Arc::new(Sessions::with_clock(core.clone(), clock_fn).with_audit(audit.clone()));
         let profiles = Arc::new(ProfileStore::load(None).await);
@@ -832,4 +841,53 @@ fn small_helpers() {
     );
     assert_eq!(Cursor::parse("nope"), None);
     let _ = FOLDER_MIME;
+}
+
+#[tokio::test]
+async fn nothing_goes_through_while_the_audit_log_cant_be_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let t = T::on_disk(dir.path()).await;
+    t.start("Research", research()).await;
+    let ok = t.call(names::READ_FILE, json!({"file_id": "x-q1"})).await;
+    assert!(ok.text.contains("themes"));
+
+    // Break the log: a file where the audit folder should be.
+    let audit_dir = dir.path().join(crate::audit::DIR_NAME);
+    let saved = std::fs::read_dir(&audit_dir)
+        .unwrap()
+        .map(|e| {
+            let p = e.unwrap().path();
+            (
+                p.file_name().unwrap().to_owned(),
+                std::fs::read(&p).unwrap(),
+            )
+        })
+        .collect::<Vec<_>>();
+    std::fs::remove_dir_all(&audit_dir).unwrap();
+    std::fs::write(&audit_dir, b"x").unwrap();
+
+    // The call whose entry can't be written gets no content...
+    let r = t.call(names::READ_FILE, json!({"file_id": "x-q1"})).await;
+    assert!(r.is_error);
+    assert_eq!(r.text, messages::AUDIT_UNAVAILABLE);
+    // ...and later calls are refused without asking Drive.
+    let gets = t.drive.gets("x-q1");
+    let r = t.call(names::READ_FILE, json!({"file_id": "x-q1"})).await;
+    assert_eq!(r.text, messages::AUDIT_UNAVAILABLE);
+    assert_eq!(t.drive.gets("x-q1"), gets);
+    let status = t.call(names::GATEHOUSE_STATUS, json!({})).await;
+    assert!(status.text.contains("Audit log: can't be written"));
+
+    // Fix it: the next call is refused but logged, and then calls work.
+    std::fs::remove_file(&audit_dir).unwrap();
+    std::fs::create_dir(&audit_dir).unwrap();
+    for (name, bytes) in saved {
+        std::fs::write(audit_dir.join(name), bytes).unwrap();
+    }
+    let r = t.call(names::READ_FILE, json!({"file_id": "x-q1"})).await;
+    assert_eq!(r.text, messages::AUDIT_UNAVAILABLE);
+    assert_eq!(t.last().reason.as_deref(), Some("audit_unavailable"));
+    let r = t.call(names::READ_FILE, json!({"file_id": "x-q1"})).await;
+    assert!(r.text.contains("themes"));
+    assert!(t.gate.audit().verify().intact);
 }

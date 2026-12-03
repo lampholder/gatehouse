@@ -69,7 +69,7 @@ impl Services {
     /// Restores the sign-in and starts the session timer. Call once, inside
     /// the runtime.
     pub async fn start(&self) {
-        self.audit.append(Entry::event("app_start"));
+        self.audit.note(Entry::event("app_start"));
         tokio::spawn(self.sessions.clone().run_timer());
         self.auth.load().await;
         tokio::spawn(audit_sign_ins(self.core.clone(), self.audit.clone()));
@@ -78,16 +78,16 @@ impl Services {
     /// Logs `profile_saved` (spec 7.1), also for new and copied profiles.
     pub fn profile_saved(&self, p: &crate::profiles::Profile) {
         self.audit
-            .append(Entry::event("profile_saved").profile(&p.id, &p.name));
+            .note(Entry::event("profile_saved").profile(&p.id, &p.name));
     }
 
     pub fn profile_deleted(&self, p: &crate::profiles::Profile) {
         self.audit
-            .append(Entry::event("profile_deleted").profile(&p.id, &p.name));
+            .note(Entry::event("profile_deleted").profile(&p.id, &p.name));
     }
 
     pub fn quitting(&self) {
-        self.audit.append(Entry::event("app_quit"));
+        self.audit.note(Entry::event("app_quit"));
     }
 }
 
@@ -117,7 +117,7 @@ async fn audit_sign_ins(core: Core, audit: Arc<AuditLog>) {
             _ => None,
         };
         if let Some(e) = event {
-            audit.append(Entry::event(e));
+            audit.note(Entry::event(e));
         }
         last = now;
     }
