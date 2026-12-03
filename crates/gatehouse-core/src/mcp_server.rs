@@ -101,13 +101,18 @@ pub(crate) mod tests {
 
     /// A gate over an empty fake Drive, for tests elsewhere too.
     pub(crate) async fn gate(core: Core) -> Arc<Gate> {
-        let sessions = Arc::new(Sessions::new(core.clone()));
+        let audit = Arc::new(crate::audit::AuditLog::in_memory(
+            core.clone(),
+            Arc::new(chrono::Utc::now),
+        ));
+        let sessions = Arc::new(Sessions::new(core.clone()).with_audit(audit.clone()));
         let profiles = Arc::new(ProfileStore::load(None).await);
         Arc::new(Gate::new(
             core,
             sessions,
             profiles,
             Arc::new(FakeDrive::new()),
+            audit,
         ))
     }
 

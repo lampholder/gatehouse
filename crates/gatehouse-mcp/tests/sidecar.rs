@@ -92,7 +92,8 @@ fn dir(tmp: &Path) -> PathBuf {
 #[tokio::test]
 async fn app_running_calls_reach_the_app() {
     let tmp = tempfile::tempdir().unwrap();
-    let server = SocketServer::start(gate().await, &dir(tmp.path()))
+    let gate = gate().await;
+    let server = SocketServer::start(gate.clone(), &dir(tmp.path()))
         .await
         .unwrap();
     let mut c = Client::start(server.path().to_owned());
@@ -112,6 +113,12 @@ async fn app_running_calls_reach_the_app() {
         .await;
     assert_eq!(r["result"]["isError"], true);
     assert_eq!(r["result"]["content"][0]["text"], messages::NO_SESSION);
+    // ...and the refusal is in the audit log.
+    let last = &gate.audit().recent()[0].entry;
+    assert_eq!(last.event, "tool_call");
+    assert_eq!(last.tool.as_deref(), Some("read_file"));
+    assert_eq!(last.decision.as_deref(), Some("refused_no_session"));
+    assert_eq!(last.file_ids, Vec::<String>::new());
     server.shutdown().await;
 }
 

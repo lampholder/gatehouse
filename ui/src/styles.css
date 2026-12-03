@@ -939,3 +939,197 @@ body {
   justify-content: space-between;
   margin-bottom: var(--cpd-space-4x);
 }
+
+/* Activity (M4, spec 9.3) */
+.gh-activity-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--cpd-space-4x);
+}
+
+.gh-activity-tools {
+  align-items: center;
+}
+
+.gh-chain {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cpd-space-2x);
+  padding: var(--cpd-space-2x) var(--cpd-space-4x);
+  border: 0;
+  border-radius: 999px;
+  background: var(--cpd-color-bg-success-subtle);
+  color: var(--cpd-color-text-success-primary);
+  font: var(--cpd-font-body-md-medium);
+  cursor: pointer;
+}
+
+.gh-chain--broken {
+  background: var(--cpd-color-bg-critical-subtle);
+  color: var(--cpd-color-text-critical-primary);
+}
+
+.gh-activity-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cpd-space-3x);
+}
+
+.gh-activity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--cpd-space-5x);
+}
+
+.gh-log {
+  flex: 3 1 520px;
+  min-width: 0;
+  border: 1px solid var(--cpd-color-separator-primary);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.gh-log-empty {
+  padding: var(--cpd-space-6x);
+}
+
+.gh-log-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.gh-log-table th,
+.gh-log-table td {
+  padding: var(--cpd-space-3x) var(--cpd-space-4x);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.gh-log-table thead th {
+  font: var(--cpd-font-body-xs-semibold);
+  text-transform: uppercase;
+  color: var(--cpd-color-text-secondary);
+  border-bottom: 1px solid var(--cpd-color-separator-primary);
+}
+
+.gh-log-table thead th:nth-child(1) {
+  width: 84px;
+}
+
+.gh-log-table thead th:nth-child(2) {
+  width: 112px;
+}
+
+.gh-log-table thead th:nth-child(4) {
+  width: 180px;
+}
+
+.gh-log-day th {
+  padding-top: var(--cpd-space-2x);
+  padding-bottom: var(--cpd-space-2x);
+  font: var(--cpd-font-body-sm-semibold);
+  color: var(--cpd-color-text-secondary);
+  background: var(--cpd-color-bg-subtle-secondary);
+}
+
+.gh-log-row {
+  border-top: 1px solid var(--cpd-color-separator-secondary);
+  box-shadow: inset 3px 0 0 transparent;
+  cursor: pointer;
+}
+
+.gh-log-row--block {
+  box-shadow: inset 3px 0 0 var(--cpd-color-icon-critical-primary);
+}
+
+.gh-log-row--filter {
+  box-shadow: inset 3px 0 0 var(--cpd-color-icon-info-primary);
+}
+
+.gh-log-row:hover,
+.gh-log-row[aria-selected="true"] {
+  background-color: var(--cpd-color-bg-subtle-secondary);
+}
+
+.gh-log-row:focus-visible {
+  outline: 2px solid var(--cpd-color-border-focused);
+  outline-offset: -2px;
+}
+
+.gh-log-time {
+  color: var(--cpd-color-text-secondary);
+}
+
+.gh-log-target {
+  min-width: 0;
+}
+
+.gh-log-title,
+.gh-log-sub {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gh-decision {
+  display: inline-block;
+  padding: 2px var(--cpd-space-3x);
+  border-radius: 999px;
+  font: var(--cpd-font-body-sm-medium);
+  white-space: nowrap;
+  background: var(--cpd-color-bg-subtle-secondary);
+  color: var(--cpd-color-text-secondary);
+}
+
+.gh-decision--allow {
+  background: var(--cpd-color-bg-success-subtle);
+  color: var(--cpd-color-text-success-primary);
+}
+
+.gh-decision--block {
+  background: var(--cpd-color-bg-critical-subtle);
+  color: var(--cpd-color-text-critical-primary);
+}
+
+.gh-decision--filter {
+  background: var(--cpd-color-bg-info-subtle);
+  color: var(--cpd-color-text-info-primary);
+}
+
+.gh-log-detail {
+  flex: 2 1 320px;
+  min-width: 0;
+  align-items: flex-start;
+}
+
+.gh-log-detail > * {
+  max-width: 100%;
+}
+
+.gh-detail-title {
+  margin: 0;
+  font: var(--cpd-font-heading-sm-semibold);
+  overflow-wrap: anywhere;
+}
+
+.gh-received {
+  box-sizing: border-box;
+  width: 100%;
+  max-height: 360px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.gh-detail-foot {
+  align-self: stretch;
+  padding-top: var(--cpd-space-3x);
+  border-top: 1px solid var(--cpd-color-separator-secondary);
+}

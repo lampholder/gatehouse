@@ -26,6 +26,8 @@ pub struct Snapshot {
     pub google_error: Option<String>,
     /// The live session, if any (spec 7.1).
     pub session: Option<crate::session::SessionView>,
+    /// The audit log's chain status (spec 7.2). `None` before it's open.
+    pub audit: Option<crate::audit::AuditView>,
 }
 
 /// Google sign-in state, as the UI and `gatehouse_status` show it.

@@ -48,6 +48,9 @@ fn main() {
             "end_session",
             "open_main",
             "close_tray",
+            "get_activity",
+            "verify_audit",
+            "export_audit",
         ]),
     ))
     .expect("failed to run tauri-build");

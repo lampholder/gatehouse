@@ -1,0 +1,189 @@
+// Words for the Activity screen (spec 9.3). Pure, so the page only draws.
+import type { Activity, Profile, SessionLength } from "./api";
+import { LENGTH_PHRASE } from "./session";
+
+export type Filter = "all" | "allowed" | "blocked" | "sessions";
+
+export const FILTERS: { value: Filter; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "allowed", label: "Allowed" },
+  { value: "blocked", label: "Blocked and filtered" },
+  { value: "sessions", label: "Sessions" },
+];
+
+export function matches(a: Activity, f: Filter): boolean {
+  switch (f) {
+    case "all":
+      return true;
+    case "allowed":
+      return a.event === "tool_call" && a.decision === "allow";
+    case "blocked":
+      return a.event === "tool_call" && a.decision !== "allow";
+    case "sessions":
+      return a.event.startsWith("session_");
+  }
+}
+
+export type Tone = "allow" | "block" | "filter" | "neutral";
+
+/** How a row is marked: its pill and left edge. */
+export function tone(a: Activity): Tone {
+  if (a.event === "audit_chain_broken") return "block";
+  if (a.event !== "tool_call") return "neutral";
+  if (a.decision === "allow") return "allow";
+  if (a.decision === "filtered") return "filter";
+  return "block";
+}
+
+const n = (a: Activity, k: string) => a.counts?.[k] ?? 0;
+
+export function pill(a: Activity): string {
+  if (a.event === "tool_call") {
+    switch (a.decision) {
+      case "allow":
+        return a.tool === "list_folder" && n(a, "hidden") > 0 ? `Allowed · ${n(a, "hidden")} hidden` : "Allowed";
+      case "filtered":
+        return `Filtered · ${n(a, "returned")} of ${n(a, "examined")}`;
+      case "deny":
+        return "Blocked";
+      case "refused_no_session":
+        return "Refused · no session";
+      default:
+        return a.reason === "needs_sign_in" ? "Refused · sign-in" : "Error";
+    }
+  }
+  if (a.event.startsWith("session_")) return "Session";
+  if (a.event.startsWith("profile_")) return "Profile";
+  if (a.event.startsWith("auth_")) return "Google";
+  if (a.event === "audit_chain_broken") return "Broken";
+  return "App";
+}
+
+/** The "Call" column. */
+export function callName(a: Activity): string {
+  if (a.tool) return a.tool;
+  return a.event.split("_")[0] === "auth" ? "google" : a.event.split("_")[0];
+}
+
+export const shortId = (id: string | undefined): string =>
+  !id ? "" : id.length > 10 ? `${id.slice(0, 4)}…${id.slice(-4)}` : id;
+
+const ENDED: Record<string, string> = {
+  switched: "switched to another profile",
+  ended_by_user: "ended in Gatehouse",
+  profile_deleted: "its profile was deleted",
+};
+
+function lengthPhrase(code: string | null): string {
+  return code && code in LENGTH_PHRASE ? LENGTH_PHRASE[code as SessionLength] : "a while";
+}
+
+/** The "Target" column: a title and a sub-line. */
+export function target(a: Activity): { title: string; sub: string } {
+  const profile = a.profile_name ?? "a profile";
+  switch (a.event) {
+    case "tool_call":
+      return toolTarget(a);
+    case "session_start":
+      return { title: "Session started", sub: `${profile} for ${lengthPhrase(a.detail)}` };
+    case "session_extended":
+      return { title: "Session extended", sub: `${profile}, 30 more minutes` };
+    case "session_end":
+      return { title: "Session ended", sub: `${profile}: ${ENDED[a.detail ?? ""] ?? "ended"}` };
+    case "session_expired":
+      return { title: "Session expired", sub: profile };
+    case "profile_saved":
+      return { title: "Profile saved", sub: profile };
+    case "profile_deleted":
+      return { title: "Profile deleted", sub: profile };
+    case "auth_signed_in":
+      return { title: "Signed in to Google", sub: "" };
+    case "auth_needs_sign_in":
+      return { title: "Google sign-in expired", sub: "Every call is refused until you sign in again" };
+    case "auth_signed_out":
+      return { title: "Signed out of Google", sub: "" };
+    case "app_start":
+      return { title: "Gatehouse started", sub: "No session is live at launch" };
+    case "app_quit":
+      return { title: "Gatehouse quit", sub: "" };
+    case "audit_chain_broken":
+      return { title: "Hash chain broken", sub: a.detail ?? "" };
+    default:
+      return { title: a.event, sub: "" };
+  }
+}
+
+function toolTarget(a: Activity): { title: string; sub: string } {
+  const id = a.file_ids[0];
+  const refused =
+    a.decision === "refused_no_session"
+      ? "No session was live"
+      : a.reason === "needs_sign_in"
+        ? "Google sign-in needed"
+        : null;
+  switch (a.tool) {
+    case "list_roots":
+      return { title: "Top-level folders", sub: refused ?? `${n(a, "returned")} returned` };
+    case "search": {
+      const title = a.query !== null ? `"${a.query}"` : `A search of ${a.query_len ?? "?"} characters`;
+      const sub = refused ?? (a.counts ? `${n(a, "examined")} matches in your Drive` : "");
+      return { title, sub };
+    }
+    case "list_folder":
+      if (a.decision === "allow")
+        return {
+          title: a.target_name ?? `Folder ${shortId(id)}`,
+          sub: `${n(a, "listed")} items returned${n(a, "hidden") ? `, ${n(a, "hidden")} hidden` : ""}`,
+        };
+      return { title: id ? `Folder ${shortId(id)}` : "A folder", sub: refused ?? "Requested by folder ID" };
+    default:
+      if (a.decision === "allow") return { title: a.target_name ?? `File ${shortId(id)}`, sub: a.profile_name ?? "" };
+      return { title: id ? `File ${shortId(id)}` : "A file", sub: refused ?? "Requested by file ID" };
+  }
+}
+
+const REASONS: Record<string, string> = {
+  no_matching_rule: "No rule in the profile covers this item or any folder above it, so it's refused.",
+  trashed: "The item is in the trash.",
+  shortcut_unresolvable: "It's a shortcut, and Gatehouse couldn't open what it points to.",
+  orphan: "Gatehouse couldn't see any folder above it, and no rule covers the part it could see.",
+  ambiguous_ancestry: "It sits in more than one folder, so Gatehouse can't tell which rules apply.",
+  ancestry_too_deep: "It's more than 50 folders deep, so Gatehouse stopped looking.",
+  lookup_failed: "Google Drive returned an error, so Gatehouse couldn't confirm it's in the profile.",
+  unsupported_type: "It's in the profile, but Gatehouse can't read this file type yet.",
+  no_session: "No session was live, so nothing was looked up.",
+  needs_sign_in: "Google needs you to sign in again, so nothing was looked up.",
+};
+
+/** The detail panel's "Why", in plain words. */
+export function why(a: Activity, profiles: Profile[]): string {
+  if (a.event !== "tool_call") return target(a).sub;
+  const rule = profiles.find((p) => p.id === a.profile_id)?.rules.find((r) => r.id === a.rule_id);
+  if (a.reason === "rule_include" && a.rule_id) {
+    return rule
+      ? `Matched rule: include ${rule.display_path}.`
+      : "Matched an include rule that has since been changed or removed.";
+  }
+  if (a.reason === "excluded_by_rule") {
+    const base = rule
+      ? `Matched rule: exclude ${rule.display_path}.`
+      : "Matched an exclude rule that has since been changed or removed.";
+    return `${base} Gatehouse walked up the folders above it to find the nearest rule.`;
+  }
+  if (a.decision === "filtered") {
+    const left = n(a, "examined") - n(a, "returned");
+    return `Drive found ${n(a, "examined")}. ${left} ${left === 1 ? "wasn't" : "weren't"} in the profile and ${left === 1 ? "was" : "were"} left out; Claude wasn't told their names.`;
+  }
+  if (a.decision === "allow") {
+    if (a.tool === "search") return "Every result was in the profile.";
+    if (a.tool === "list_roots") return "The include rules in the live profile.";
+    return "In the live profile.";
+  }
+  return (a.reason && REASONS[a.reason]) ?? "Something went wrong answering this call.";
+}
+
+export const clock = (ts: string): string =>
+  new Date(ts).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+export const day = (ts: string): string =>
+  new Date(ts).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });

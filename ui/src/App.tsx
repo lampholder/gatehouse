@@ -14,6 +14,7 @@ import {
 } from "./api";
 import { Sidebar, type Page } from "./Sidebar";
 import { ConnectionPage } from "./ConnectionPage";
+import { ActivityPage } from "./ActivityPage";
 import { NotYetPage } from "./NotYetPage";
 import { ProfileEditor } from "./ProfileEditor";
 import { ReauthBanner } from "./GoogleAccount";
@@ -98,8 +99,28 @@ export function App() {
         onNavigate={go}
         onCreate={() => (dirty ? setPending("new") : void create())}
       />
-      <main className={page.kind === "profile" ? "gh-main gh-main--wide" : "gh-main"}>
+      <main className={page.kind === "profile" || page.kind === "activity" ? "gh-main gh-main--wide" : "gh-main"}>
         <ReauthBanner status={status} />
+        {status?.audit && !status.audit.intact && (
+          <Alert type="critical" title="The audit log's hash chain is broken">
+            <div className="gh-banner-body">
+              <span>
+                {status.audit.problem}. Entries from there on can't be trusted. Gatehouse keeps logging, and the break
+                is recorded in the log itself.
+              </span>
+              {page.kind !== "activity" && (
+                <Button kind="secondary" size="md" onClick={() => go({ kind: "activity" })}>
+                  Open Activity
+                </Button>
+              )}
+            </div>
+          </Alert>
+        )}
+        {status?.audit?.write_error && (
+          <Alert type="critical" title="Gatehouse can't write its audit log">
+            {status.audit.write_error}
+          </Alert>
+        )}
         {pending && (
           <Alert type="info" title="You have unsaved changes">
             <div className="gh-banner-body">
@@ -141,9 +162,7 @@ export function App() {
             }}
           />
         )}
-        {page.kind === "activity" && (
-          <NotYetPage title="Activity" body="The audit log and Activity screen come in milestone M4." />
-        )}
+        {page.kind === "activity" && <ActivityPage status={status} profiles={profiles} />}
         {page.kind === "settings" && <NotYetPage title="Settings" body="There are no settings yet." />}
       </main>
     </div>

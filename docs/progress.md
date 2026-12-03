@@ -313,3 +313,61 @@ wanted. "Everything I can open" is gone:
   sidebar and switcher say what to do when there are no profiles.
 - Spec 5.2, 7.1, 7.2, 9.1, 9.5, 10 and 11 updated. Design screen 07 is
   marked as out of date.
+
+## M4: Audit log and Activity (2026-12-03)
+
+**Built**
+- `audit` (core, spec 7.2): `audit/YYYY-MM-DD.jsonl`, one canonical (RFC
+  8785) line per event, hash-chained across files and restarts. The chain
+  is checked at startup and when you click the chain pill. A break shows a
+  red banner on every page and is logged once as `audit_chain_broken`.
+  New entries carry on from the last readable one, so later entries still
+  verify against each other.
+- Events: every tool call (decision, reason, rule, ids, counts, query
+  length), every session change, profile saves and deletes, Google sign-in
+  changes, app start and quit.
+- The Activity screen (spec 9.3): filters, the chain pill, Export, the table
+  with red and blue edges, day separators, and the detail panel (Why, item
+  ids, What Claude received, entry hash). The Connection page has the
+  "Audit outputs" card, with the Matrix toggle disabled.
+- Commands: `get_activity`, `verify_audit`, `export_audit`.
+- Spec 7.2 updated with the extra events, `detail` and the `counts` shapes.
+
+**Choices to confirm**
+- New events beyond spec 7.2's list: `session_extended`, `profile_deleted`,
+  `auth_signed_out` and `audit_chain_broken`. Switching profile logs
+  `session_end` (detail `switched`) then `session_start`, like the design.
+- A `detail` key for short codes (session length, why it ended, where the
+  chain broke). Never names or content.
+- Kept in memory only, for the Activity screen, and lost on quit: an
+  allowed item's name, the search text (the design shows it) and the exact
+  reply, cut to 20,000 characters. Rows read back from disk after a restart
+  say the reply wasn't kept. Refused items never get a name, even in memory.
+- The Activity screen shows the latest 500 events (across days, with a
+  date line), not just today's.
+- If a write fails, Gatehouse shows a red banner and carries on; Claude's
+  calls aren't refused. The gap then shows up as a chain break. Refusing
+  every call instead would be the stricter choice.
+- Export writes the whole log to `~/Downloads/gatehouse-audit-<time>.jsonl`
+  and shows it in Finder. The path is chosen in Rust, not by the page, and
+  an existing file is never overwritten. (A save dialog would need another
+  plugin.)
+- File dates are UTC, matching `ts`. Nothing is ever deleted; there's no
+  retention limit yet.
+- The design's "Google audit log" section is left out: it isn't in spec
+  9.3, and a refusal after the metadata check did reach Google.
+
+**Tests** (`cargo test --workspace`, 156 passing)
+- The hash matches a separate Python implementation of the spec's formula;
+  JCS key order (UTF-16) and escaping.
+- Chaining, file modes, a new file each day, carrying on after a restart.
+- Tampering: a changed field, a deleted line, swapped lines, a re-hashed
+  but unlinked line, an added key and a garbled line are each caught with
+  the right line number, and logged once. A check on demand sees damage
+  done after startup.
+- Memory-only details never reach the file; the Activity list is capped.
+- Every session change logs the right event; every M3 gate test now checks
+  the audit entry; refused items have no name; the sidecar end-to-end test
+  checks its refusal is logged.
+- Not checked: the Activity screen and the Connection card. They build and
+  type-check but haven't run here.

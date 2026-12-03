@@ -19,6 +19,8 @@ export interface Status {
   google_error: string | null;
   /** The live session, if any. */
   session: SessionView | null;
+  /** The audit log's hash chain (spec 7.2). */
+  audit: AuditView | null;
   sidecar_path: string;
   sidecar_found: boolean;
   config_snippet: string;
@@ -160,3 +162,44 @@ export const closeTray = (): Promise<void> => invoke("close_tray");
 export const onProfilesChanged = (cb: () => void): Promise<UnlistenFn> => listen("profiles-changed", () => cb());
 export const onNavigate = (cb: (page: string) => void): Promise<UnlistenFn> =>
   listen<string>("navigate", (e) => cb(e.payload));
+
+// -- Audit log and Activity (M4) ------------------------------------------------
+
+export interface AuditView {
+  intact: boolean;
+  entries: number;
+  /** Where the chain first breaks, in words. */
+  problem: string | null;
+  write_error: string | null;
+  path: string | null;
+}
+
+/** One audit entry, plus what only memory holds (target name, search text,
+ * the reply). Those three are null for entries read back from disk. */
+export interface Activity {
+  seq: number;
+  ts: string;
+  event: string;
+  tool: string | null;
+  profile_id: string | null;
+  profile_name: string | null;
+  decision: "allow" | "deny" | "filtered" | "refused_no_session" | "error" | null;
+  reason: string | null;
+  rule_id: string | null;
+  file_ids: string[];
+  counts: Record<string, number> | null;
+  query_len: number | null;
+  detail: string | null;
+  prev: string;
+  hash: string;
+  target_name: string | null;
+  query: string | null;
+  received: string | null;
+  received_truncated: boolean;
+}
+
+/** Newest first. */
+export const getActivity = (): Promise<Activity[]> => invoke("get_activity");
+export const verifyAudit = (): Promise<AuditView> => invoke("verify_audit");
+/** Writes the whole log to Downloads; returns the file's path. */
+export const exportAudit = (): Promise<string> => invoke("export_audit");

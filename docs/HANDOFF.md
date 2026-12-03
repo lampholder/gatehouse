@@ -236,17 +236,20 @@ This doesn't stop prompt injection, but it gives the model a clear boundary and 
 
 ### 7.2 Audit log
 
-- Location: `~/Library/Application Support/Gatehouse/audit/YYYY-MM-DD.jsonl`, with the chain continuing across files.
+- Location: `~/Library/Application Support/Gatehouse/audit/YYYY-MM-DD.jsonl` (UTC dates; directory 0700, files 0600), with the chain continuing across files.
 - One line per event:
 
 ```json
 {"seq":1284,"ts":"2026-12-01T14:27:40Z","event":"tool_call","tool":"read_file",
  "profile_id":"…","profile_name":"Product research","decision":"deny",
  "reason":"excluded_by_rule","rule_id":"…","file_ids":["1aF3…"],
- "counts":null,"query_len":null,"prev":"<hex>","hash":"<hex>"}
+ "counts":null,"query_len":null,"detail":null,"prev":"<hex>","hash":"<hex>"}
 ```
 
-- `event`: `tool_call`, `session_start`, `session_end`, `session_expired`, `profile_saved`, `auth_signed_in`, `auth_needs_sign_in`, `app_start`, `app_quit`.
+- Every key is written on every line, `null` when it doesn't apply. Lines are written in canonical form (below), one `write` each.
+- `event`: `tool_call`, `session_start`, `session_extended`, `session_end`, `session_expired`, `profile_saved` (also for new and duplicated profiles), `profile_deleted`, `auth_signed_in`, `auth_needs_sign_in`, `auth_signed_out`, `app_start`, `app_quit`, `audit_chain_broken`.
+- `detail`: a short code, never names or content: the session length for `session_start` (`30m`, `1h`, `4h`, `until_18`), `+30m` for `session_extended`, why a session ended (`switched`, `ended_by_user`, `profile_deleted`), or where the chain broke.
+- `counts`: `{"examined","returned"}` for `search`, `{"listed","hidden"}` for `list_folder`, `{"returned","hidden"}` for `list_roots`.
 - `decision`: `allow`, `deny`, `filtered`, `refused_no_session`, `error`.
 - `reason` codes: `rule_include`, `excluded_by_rule`, `no_matching_rule`, `ambiguous_ancestry`, `orphan`, `lookup_failed`, `ancestry_too_deep`, `shortcut_unresolvable`, `trashed`, `unsupported_type`, `no_session`, `needs_sign_in`.
 - **Never log** file content, search terms (log `query_len` only) or names of filtered-out results. File names of *allowed* items may go in the UI's in-memory view, but not in the JSONL.

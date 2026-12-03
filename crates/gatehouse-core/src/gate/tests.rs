@@ -1,9 +1,10 @@
 use super::*;
+use crate::audit::{Activity, AuditLog};
 use crate::drive::FOLDER_MIME;
 use crate::drive::fake::{self, FakeDrive};
 use crate::profiles::{ProfileEdit, SessionLength};
 use crate::session::Clock;
-use chrono::{Duration, Local, TimeZone};
+use chrono::{DateTime, Duration, Local, TimeZone, Utc};
 
 /// Product (shared drive)
 ///   Roadmap/   Q1 themes (doc), Budget (sheet), Pricing/ (excluded) → Price book
@@ -119,7 +120,9 @@ impl T {
         let clock = Arc::new(Mutex::new(start));
         let c = clock.clone();
         let clock_fn: Clock = Arc::new(move || *c.lock().unwrap());
-        let sessions = Arc::new(Sessions::with_clock(core.clone(), clock_fn));
+        let audit = Arc::new(AuditLog::in_memory(core.clone(), clock_fn.clone()));
+        let sessions =
+            Arc::new(Sessions::with_clock(core.clone(), clock_fn).with_audit(audit.clone()));
         let profiles = Arc::new(ProfileStore::load(None).await);
         let drive = Arc::new(d);
         let gate = Gate::new(
@@ -127,6 +130,7 @@ impl T {
             sessions.clone(),
             profiles.clone(),
             drive.clone(),
+            audit,
         );
         Self {
             core,
@@ -165,8 +169,18 @@ impl T {
             .expect("known tool")
     }
 
-    fn last(&self) -> CallRecord {
-        self.gate.records().pop().unwrap()
+    /// The latest tool call's audit entry.
+    fn last(&self) -> crate::audit::Entry {
+        self.last_activity().entry
+    }
+
+    fn last_activity(&self) -> Activity {
+        self.gate
+            .audit()
+            .recent()
+            .into_iter()
+            .find(|a| a.entry.event == "tool_call")
+            .unwrap()
     }
 
     fn advance(&self, d: Duration) {
@@ -206,8 +220,8 @@ async fn every_tool_needs_a_session() {
             .await;
         assert!(r.is_error);
         assert_eq!(r.text, messages::NO_SESSION);
-        assert_eq!(t.last().decision, "refused_no_session");
-        assert_eq!(t.last().reason, Some("no_session"));
+        assert_eq!(t.last().decision.as_deref().unwrap(), "refused_no_session");
+        assert_eq!(t.last().reason.as_deref(), Some("no_session"));
     }
     // Status works without one.
     let r = t.call(names::GATEHOUSE_STATUS, Value::Null).await;
@@ -256,7 +270,7 @@ async fn expiry_refuses_calls_and_says_so() {
     assert!(r.is_error);
     assert!(r.text.contains("The session ended at"), "{}", r.text);
     assert!(!r.text.contains("Themes"));
-    assert_eq!(t.last().decision, "refused_no_session");
+    assert_eq!(t.last().decision.as_deref().unwrap(), "refused_no_session");
 }
 
 #[tokio::test]
@@ -331,7 +345,7 @@ async fn google_sign_in_problems_stop_calls() {
     let r = t.call(names::READ_FILE, json!({"file_id": "x-q1"})).await;
     assert!(r.is_error);
     assert!(r.text.ends_with(messages::NEEDS_SIGN_IN));
-    assert_eq!(t.last().reason, Some("needs_sign_in"));
+    assert_eq!(t.last().reason.as_deref(), Some("needs_sign_in"));
 }
 
 #[tokio::test]
@@ -367,7 +381,10 @@ async fn denials_say_nothing_about_the_item() {
             assert!(r.text.ends_with(&format!("{id} {REFUSED}")), "{}", r.text);
             assert!(!r.text.contains("Sales spec") && !r.text.contains("Secret price"));
             let rec = t.last();
-            assert_eq!((rec.decision, rec.reason), ("deny", Some(reason)));
+            assert_eq!(
+                (rec.decision.as_deref().unwrap(), rec.reason.as_deref()),
+                ("deny", Some(reason))
+            );
             assert_eq!(rec.file_ids, vec![id.to_owned()]);
         }
     }
@@ -419,7 +436,7 @@ async fn a_profile_with_no_rules_sees_nothing() {
         .await;
     assert!(r.is_error);
     assert!(!r.text.contains("dear diary"));
-    assert_eq!(t.last().reason, Some("no_matching_rule"));
+    assert_eq!(t.last().reason.as_deref(), Some("no_matching_rule"));
 }
 
 #[tokio::test]
@@ -454,7 +471,13 @@ async fn list_folder_hides_exclusions_and_pages() {
     assert_eq!(b["items"][0]["name"], "Q1 themes");
     assert_eq!(b["hidden"], 0);
     assert!(b.get("next_page_token").is_none());
-    assert_eq!(t.last().counts, Some((1, 0)));
+    assert_eq!(
+        t.last().counts,
+        Some(BTreeMap::from([
+            ("listed".to_owned(), 1),
+            ("hidden".to_owned(), 0)
+        ]))
+    );
 }
 
 #[tokio::test]
@@ -505,21 +528,48 @@ async fn search_returns_only_allowed_results() {
         assert!(!r.text.contains(hidden), "{hidden} leaked");
     }
     let rec = t.last();
-    assert_eq!(rec.decision, "filtered");
-    assert_eq!(rec.counts, Some((examined as u32, 2)));
+    assert_eq!(rec.decision.as_deref(), Some("filtered"));
+    assert_eq!(
+        rec.counts,
+        Some(BTreeMap::from([
+            ("examined".to_owned(), examined as u64),
+            ("returned".to_owned(), 2)
+        ]))
+    );
     assert_eq!(rec.query_len, Some(1));
     assert_eq!(rec.file_ids, vec!["x-budget".to_owned(), "x-q1".to_owned()]);
 }
 
 #[tokio::test]
-async fn search_terms_never_reach_the_record() {
+async fn search_terms_never_reach_the_log() {
     let t = T::new().await;
     t.start("Research", research()).await;
     t.call(names::SEARCH, json!({"query": "acquisition target"}))
         .await;
-    let rec = format!("{:?}", t.last());
-    assert!(!rec.contains("acquisition"));
+    let line = crate::audit::canonical(&serde_json::to_value(t.last()).unwrap());
+    assert!(!line.contains("acquisition"));
     assert_eq!(t.last().query_len, Some(18));
+    // Only the in-memory Activity row has it.
+    assert_eq!(
+        t.last_activity().query.as_deref(),
+        Some("acquisition target")
+    );
+}
+
+#[tokio::test]
+async fn activity_names_allowed_items_only() {
+    let t = T::new().await;
+    t.start("Research", research()).await;
+    let r = t.call(names::READ_FILE, json!({"file_id": "x-q1"})).await;
+    let a = t.last_activity();
+    assert_eq!(a.target_name.as_deref(), Some("Q1 themes"));
+    assert_eq!(a.received.as_deref(), Some(r.text.as_str()));
+    assert_eq!(a.entry.profile_name.as_deref(), Some("Research"));
+    t.call(names::READ_FILE, json!({"file_id": "x-price"}))
+        .await;
+    let a = t.last_activity();
+    assert_eq!(a.entry.decision.as_deref(), Some("deny"));
+    assert_eq!(a.target_name, None);
 }
 
 #[tokio::test]
@@ -630,7 +680,10 @@ async fn read_file_wraps_content() {
                     [Gatehouse] The whole file: 25 characters.";
     assert!(r.text.ends_with(expected), "{}", r.text);
     let rec = t.last();
-    assert_eq!((rec.decision, rec.reason), ("allow", Some("rule_include")));
+    assert_eq!(
+        (rec.decision.as_deref().unwrap(), rec.reason.as_deref()),
+        ("allow", Some("rule_include"))
+    );
     assert_eq!(rec.rule_id.as_deref(), Some("r-f-roadmap"));
 }
 
@@ -735,7 +788,7 @@ async fn other_types() {
     assert!(!r.is_error);
     assert!(r.text.contains(UNSUPPORTED));
     assert!(!r.text.contains(BEGIN));
-    assert_eq!(t.last().reason, Some("unsupported_type"));
+    assert_eq!(t.last().reason.as_deref(), Some("unsupported_type"));
 }
 
 #[tokio::test]

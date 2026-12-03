@@ -9,6 +9,7 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+use gatehouse_core::audit::{Activity, AuditView};
 use gatehouse_core::auth::{OAuthClient, Secret};
 use gatehouse_core::drive::{BrowsePage, Listing};
 use gatehouse_core::policy::{self, EditorNode, RowView, Rule};
@@ -162,6 +163,7 @@ async fn create_profile(
         .create()
         .await
         .map_err(|e| e.to_string())?;
+    state.services.profile_saved(&p);
     profiles_changed(&app);
     Ok(p)
 }
@@ -175,6 +177,7 @@ async fn save_profile(
 ) -> Result<Profile, String> {
     let s = &state.services;
     let saved = s.profiles.save(profile).await.map_err(|e| e.to_string())?;
+    s.profile_saved(&saved);
     if s.sessions
         .current()
         .is_some_and(|live| live.profile_id == saved.id)
@@ -198,6 +201,7 @@ async fn duplicate_profile(
         .duplicate(&id)
         .await
         .map_err(|e| e.to_string())?;
+    state.services.profile_saved(&p);
     profiles_changed(&app);
     Ok(p)
 }
@@ -209,10 +213,55 @@ async fn delete_profile(
     id: String,
 ) -> Result<(), String> {
     let s = &state.services;
+    let gone = s.profiles.get(&id).await;
     s.profiles.delete(&id).await.map_err(|e| e.to_string())?;
+    // End the session first, so the log reads in order.
     s.sessions.profile_deleted(&id);
+    if let Some(p) = gone {
+        s.profile_deleted(&p);
+    }
     profiles_changed(&app);
     Ok(())
+}
+
+// -- Activity (spec 7.2, 9.3) -------------------------------------------------
+
+/// The latest audit entries, newest first, with the in-memory details.
+#[tauri::command]
+fn get_activity(state: tauri::State<'_, AppState>) -> Vec<Activity> {
+    state.services.audit.recent()
+}
+
+/// Checks the whole hash chain again.
+#[tauri::command]
+async fn verify_audit(state: tauri::State<'_, AppState>) -> Result<AuditView, String> {
+    let audit = state.services.audit.clone();
+    tauri::async_runtime::spawn_blocking(move || audit.verify())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Copies the whole log into one file in Downloads and shows it in Finder.
+/// Returns where it went. The path is chosen here, never by the UI.
+#[tauri::command]
+async fn export_audit(app: AppHandle, state: tauri::State<'_, AppState>) -> Result<String, String> {
+    let dir = app
+        .path()
+        .download_dir()
+        .map_err(|_| "Couldn't find your Downloads folder.".to_owned())?;
+    let name = format!(
+        "gatehouse-audit-{}.jsonl",
+        chrono::Local::now().format("%Y-%m-%d-%H%M%S")
+    );
+    let path = dir.join(name);
+    let audit = state.services.audit.clone();
+    let to = path.clone();
+    tauri::async_runtime::spawn_blocking(move || audit.export(&to))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("Couldn't export the log: {e}"))?;
+    let _ = app.opener().reveal_item_in_dir(&path);
+    Ok(path.display().to_string())
 }
 
 /// The profile editor's tree logic lives in `policy` so it's tested once,
@@ -449,7 +498,10 @@ pub fn run() {
             extend_session,
             end_session,
             open_main,
-            close_tray
+            close_tray,
+            get_activity,
+            verify_audit,
+            export_audit
         ])
         .setup(|app| {
             build_tray(app.handle())?;
@@ -475,6 +527,7 @@ pub fn run() {
         // Quitting stops the socket server, so the sidecar falls back to
         // "Gatehouse isn't running" straight away.
         RunEvent::Exit => {
+            app.state::<AppState>().services.quitting();
             let server = app
                 .state::<AppState>()
                 .server

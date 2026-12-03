@@ -10,6 +10,7 @@ use chrono::{DateTime, Duration, Local, NaiveTime, TimeZone, Utc};
 use serde::Serialize;
 use tokio::sync::Notify;
 
+use crate::audit::{AuditLog, Entry};
 use crate::profiles::{Profile, SessionLength};
 use crate::state::Core;
 
@@ -23,6 +24,7 @@ pub type Clock = Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;
 pub struct Session {
     pub profile_id: String,
     pub profile_name: String,
+    pub length: SessionLength,
     pub started_at: DateTime<Utc>,
     pub ends_at: DateTime<Utc>,
 }
@@ -70,6 +72,7 @@ pub struct Sessions {
     clock: Clock,
     inner: Mutex<Inner>,
     changed: Notify,
+    audit: Option<Arc<AuditLog>>,
 }
 
 impl Sessions {
@@ -86,7 +89,14 @@ impl Sessions {
                 ended: None,
             }),
             changed: Notify::new(),
+            audit: None,
         }
+    }
+
+    /// Logs every start, extension and end (spec 7.2).
+    pub fn with_audit(mut self, audit: Arc<AuditLog>) -> Self {
+        self.audit = Some(audit);
+        self
     }
 
     pub fn now(&self) -> DateTime<Utc> {
@@ -111,6 +121,7 @@ impl Sessions {
         let session = Session {
             profile_id: profile.id.clone(),
             profile_name: profile.name.clone(),
+            length,
             started_at: now,
             ends_at,
         };
@@ -208,13 +219,14 @@ impl Sessions {
 
     /// Changes the state, then updates the snapshot if the view changed.
     fn set(&self, f: impl FnOnce(&mut Inner)) {
-        let (before, after) = {
+        let (before, after, ended) = {
             let mut i = self.lock();
             let before = i.active.clone();
             f(&mut i);
-            (before, i.active.clone())
+            (before, i.active.clone(), i.ended.clone())
         };
         if before != after {
+            self.log_change(before.as_ref(), after.as_ref(), ended.as_ref());
             let view = after.map(|s| SessionView {
                 profile_id: s.profile_id,
                 started_at_ms: s.started_at.timestamp_millis(),
@@ -224,6 +236,52 @@ impl Sessions {
             self.changed.notify_one();
         }
     }
+}
+
+impl Sessions {
+    fn log_change(&self, before: Option<&Session>, after: Option<&Session>, ended: Option<&Ended>) {
+        let Some(audit) = &self.audit else { return };
+        let entry =
+            |event: &str, s: &Session| Entry::event(event).profile(&s.profile_id, &s.profile_name);
+        let same =
+            |a: &Session, b: &Session| a.profile_id == b.profile_id && a.started_at == b.started_at;
+        match (before, after) {
+            (Some(a), Some(b)) if same(a, b) => {
+                // A rename isn't a session event; profile_saved covers it.
+                if a.ends_at != b.ends_at {
+                    audit.append(entry("session_extended", b).detail(EXTEND_CODE));
+                }
+            }
+            (Some(a), Some(b)) => {
+                audit.append(entry("session_end", a).detail("switched"));
+                audit.append(entry("session_start", b).detail(length_code(b.length)));
+            }
+            (None, Some(b)) => {
+                audit.append(entry("session_start", b).detail(length_code(b.length)));
+            }
+            (Some(a), None) => {
+                let e = match ended.map(|e| e.reason) {
+                    Some(EndReason::Expired) => entry("session_expired", a),
+                    Some(EndReason::ProfileDeleted) => {
+                        entry("session_end", a).detail("profile_deleted")
+                    }
+                    _ => entry("session_end", a).detail("ended_by_user"),
+                };
+                audit.append(e);
+            }
+            (None, None) => {}
+        }
+    }
+}
+
+const EXTEND_CODE: &str = "+30m";
+
+/// As `profiles.json` writes it: `30m`, `1h`, `4h` or `until_18`.
+fn length_code(l: SessionLength) -> String {
+    serde_json::to_value(l)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_default()
 }
 
 fn expire(i: &mut Inner, now: DateTime<Utc>) {
@@ -297,6 +355,63 @@ mod tests {
         let core = Core::new();
         let (cw, clock) = Clockwork::at(t);
         (core.clone(), cw, Sessions::with_clock(core, clock))
+    }
+
+    #[test]
+    fn every_change_is_audited() {
+        let core = Core::new();
+        let (cw, clock) = Clockwork::at(local(10, 0));
+        let audit = Arc::new(crate::audit::AuditLog::in_memory(
+            core.clone(),
+            clock.clone(),
+        ));
+        let s = Sessions::with_clock(core, clock).with_audit(audit.clone());
+        let mut a = profile();
+        s.start(&a, SessionLength::Hour).unwrap();
+        s.extend().unwrap();
+        a.name = "Renamed".into();
+        s.profile_saved(&a);
+        let b = Profile {
+            id: "p2".into(),
+            name: "Other".into(),
+            ..profile()
+        };
+        s.start(&b, SessionLength::HalfHour).unwrap();
+        s.end();
+        s.start(&a, SessionLength::UntilSix).unwrap();
+        s.profile_deleted("p1");
+        s.start(&b, SessionLength::HalfHour).unwrap();
+        cw.advance(Duration::minutes(31));
+        s.current();
+
+        let got: Vec<(String, String, Option<String>)> = audit
+            .recent()
+            .into_iter()
+            .rev()
+            .map(|x| {
+                (
+                    x.entry.event,
+                    x.entry.profile_name.unwrap_or_default(),
+                    x.entry.detail,
+                )
+            })
+            .collect();
+        let want = [
+            ("session_start", "Research", Some("1h")),
+            ("session_extended", "Research", Some("+30m")),
+            ("session_end", "Renamed", Some("switched")),
+            ("session_start", "Other", Some("30m")),
+            ("session_end", "Other", Some("ended_by_user")),
+            ("session_start", "Renamed", Some("until_18")),
+            ("session_end", "Renamed", Some("profile_deleted")),
+            ("session_start", "Other", Some("30m")),
+            ("session_expired", "Other", None),
+        ];
+        let want: Vec<_> = want
+            .iter()
+            .map(|(e, n, d)| (e.to_string(), n.to_string(), d.map(str::to_owned)))
+            .collect();
+        assert_eq!(got, want);
     }
 
     #[test]

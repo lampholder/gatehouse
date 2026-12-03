@@ -2,22 +2,23 @@
 //! check on every item, and content wrapping. Independent of rmcp, so it's
 //! tested directly against the fake Drive.
 //!
-//! Every call is also kept as a [`CallRecord`] in memory, with the fields
-//! the audit log needs (spec 7.2). M4 writes them to disk. Records never hold
-//! content, search terms or the names of anything filtered out.
+//! Every call is written to the audit log (spec 7.2). The log on disk never
+//! holds content, search terms or names; the item's name (when allowed),
+//! the search text and the reply are kept in memory for the Activity
+//! screen only.
 
 // `Done` is the whole reply; it goes straight back to the caller, so its
 // size doesn't matter.
 #![allow(clippy::result_large_err)]
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc, Mutex};
 
-use chrono::{DateTime, Utc};
 use gatehouse_shared::{messages, tools::limits, tools::names};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::audit::{AuditLog, Entry, Extras};
 use crate::auth::AuthError;
 use crate::drive::{
     DriveApi, DriveError, DriveFile, SearchMode, SearchQuery, SearchScope, SheetTab, valid_id,
@@ -38,7 +39,6 @@ pub const EXPORT_CAP: usize = 10 * 1024 * 1024;
 const SEARCH_PAGE_SIZE: u32 = 50;
 /// Spec 5.5 step 3.
 const SEARCH_MAX_PAGES: usize = 5;
-const KEEP_RECORDS: usize = 1000;
 
 pub const UNSUPPORTED: &str = "Gatehouse can't read this file type yet.";
 pub const REFUSED: &str =
@@ -58,29 +58,12 @@ pub struct Conn {
     last_profile: Option<String>,
 }
 
-/// One tool call, for the audit log (spec 7.2).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CallRecord {
-    pub at: DateTime<Utc>,
-    pub tool: String,
-    pub profile_id: Option<String>,
-    pub profile_name: Option<String>,
-    /// `allow`, `deny`, `filtered`, `refused_no_session` or `error`.
-    pub decision: &'static str,
-    pub reason: Option<&'static str>,
-    pub rule_id: Option<String>,
-    pub file_ids: Vec<String>,
-    /// `(examined, returned)` for search; `(listed, hidden)` for folders.
-    pub counts: Option<(u32, u32)>,
-    pub query_len: Option<usize>,
-}
-
 pub struct Gate {
     core: Core,
     sessions: Arc<Sessions>,
     profiles: Arc<ProfileStore>,
     resolver: Resolver,
-    records: Mutex<VecDeque<CallRecord>>,
+    audit: Arc<AuditLog>,
 }
 
 /// A call in progress: the session and profile it runs under.
@@ -99,6 +82,9 @@ struct Done {
     file_ids: Vec<String>,
     counts: Option<(u32, u32)>,
     query_len: Option<usize>,
+    /// Memory only: an allowed item's name, and the search text.
+    name: Option<String>,
+    query: Option<String>,
 }
 
 impl Done {
@@ -123,6 +109,8 @@ impl Done {
             file_ids,
             counts: None,
             query_len: None,
+            name: None,
+            query: None,
         }
     }
 
@@ -140,6 +128,8 @@ impl Done {
             file_ids: Vec::new(),
             counts: None,
             query_len: None,
+            name: None,
+            query: None,
         }
     }
 
@@ -154,6 +144,11 @@ impl Done {
         }
         d.file_ids = vec![id.to_owned()];
         d
+    }
+
+    fn named(mut self, name: &str) -> Self {
+        self.name = Some(name.to_owned());
+        self
     }
 
     fn with_ids(mut self, ids: &[&str]) -> Self {
@@ -191,13 +186,14 @@ impl Gate {
         sessions: Arc<Sessions>,
         profiles: Arc<ProfileStore>,
         drive: Arc<dyn DriveApi>,
+        audit: Arc<AuditLog>,
     ) -> Self {
         Self {
             core,
             sessions,
             profiles,
             resolver: Resolver::new(drive),
-            records: Mutex::new(VecDeque::new()),
+            audit,
         }
     }
 
@@ -210,14 +206,8 @@ impl Gate {
         self.resolver.clear();
     }
 
-    /// The most recent calls, newest last.
-    pub fn records(&self) -> Vec<CallRecord> {
-        self.records
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .iter()
-            .cloned()
-            .collect()
+    pub fn audit(&self) -> &Arc<AuditLog> {
+        &self.audit
     }
 
     /// Runs `tool`. `None` for a tool that doesn't exist.
@@ -255,7 +245,7 @@ impl Gate {
             Some(c) => format!("{}\n{}", c.stamp, done.body),
             None => done.body.clone(),
         };
-        self.record(tool, ctx.as_ref(), &done);
+        self.record(tool, ctx.as_ref(), &done, &text);
         Some(Reply {
             text,
             is_error: done.is_error,
@@ -335,7 +325,10 @@ impl Gate {
             }
             names::SEARCH => {
                 let a = parse!(SearchArgs);
-                self.search(ctx, a).await
+                let query = a.query.clone();
+                let mut d = self.search(ctx, a).await;
+                d.query = Some(query);
+                d
             }
             names::GET_METADATA => {
                 let a = parse!(FileArgs);
@@ -446,7 +439,7 @@ impl Gate {
         if let Some(t) = page.next_page_token {
             out["next_page_token"] = json!(t);
         }
-        let mut d = Done::ok(pretty(&out), &by, vec![folder.id.clone()]);
+        let mut d = Done::ok(pretty(&out), &by, vec![folder.id.clone()]).named(&folder.name);
         d.counts = Some((items.len() as u32, hidden));
         d
     }
@@ -593,7 +586,7 @@ impl Gate {
         match self.check(ctx, id).await {
             Ok((file, by)) => {
                 let body = serde_json::to_string_pretty(&file).expect("metadata serialises");
-                Done::ok(body, &by, vec![file.id])
+                Done::ok(body, &by, vec![file.id.clone()]).named(&file.name)
             }
             Err(d) => d,
         }
@@ -620,7 +613,8 @@ impl Gate {
             Ok(Some(x)) => x,
             Ok(None) => {
                 let meta = serde_json::to_string_pretty(&file).expect("metadata serialises");
-                let mut d = Done::ok(format!("{UNSUPPORTED}\n{meta}"), &by, vec![file.id]);
+                let mut d = Done::ok(format!("{UNSUPPORTED}\n{meta}"), &by, vec![file.id.clone()])
+                    .named(&file.name);
                 d.reason = Some("unsupported_type");
                 return d;
             }
@@ -665,7 +659,7 @@ impl Gate {
             body.push_str("\n[Gatehouse] ");
             body.push_str(&n);
         }
-        Done::ok(body, &by, vec![file.id])
+        Done::ok(body, &by, vec![file.id.clone()]).named(&file.name)
     }
 
     /// The file's text per spec 5.4, and notes for Claude. `None` for types
@@ -719,30 +713,47 @@ impl Gate {
         }))
     }
 
-    fn record(&self, tool: &str, ctx: Option<&Ctx>, d: &Done) {
-        let rec = CallRecord {
-            at: self.sessions.now(),
-            tool: tool.to_owned(),
-            profile_id: ctx.map(|c| c.profile.id.clone()),
-            profile_name: ctx.map(|c| c.profile.name.clone()),
-            decision: d.decision,
-            reason: d.reason,
-            rule_id: d.rule_id.clone(),
-            file_ids: d.file_ids.clone(),
-            counts: d.counts,
-            query_len: d.query_len,
-        };
+    fn record(&self, tool: &str, ctx: Option<&Ctx>, d: &Done, text: &str) {
         tracing::info!(
             tool,
-            decision = rec.decision,
-            reason = rec.reason.unwrap_or(""),
+            decision = d.decision,
+            reason = d.reason.unwrap_or(""),
             "tool call"
         );
-        let mut r = self.records.lock().unwrap_or_else(|e| e.into_inner());
-        r.push_back(rec);
-        while r.len() > KEEP_RECORDS {
-            r.pop_front();
+        let counts = d.counts.map(|(a, b)| {
+            let (ka, kb) = match tool {
+                names::SEARCH => ("examined", "returned"),
+                names::LIST_FOLDER => ("listed", "hidden"),
+                _ => ("returned", "hidden"),
+            };
+            BTreeMap::from([(ka.to_owned(), a as u64), (kb.to_owned(), b as u64)])
+        });
+        let mut entry = Entry {
+            tool: Some(tool.to_owned()),
+            decision: Some(d.decision.to_owned()),
+            reason: d.reason.map(str::to_owned),
+            rule_id: d.rule_id.clone(),
+            file_ids: d.file_ids.clone(),
+            counts,
+            query_len: d.query_len.map(|n| n as u64),
+            ..Entry::event("tool_call")
+        };
+        if let Some(c) = ctx {
+            entry = entry.profile(&c.profile.id, &c.profile.name);
         }
+        self.audit.append_with(
+            entry,
+            Extras {
+                // Only an allowed item's name; never a refused one's.
+                target_name: if d.decision == "allow" {
+                    d.name.clone()
+                } else {
+                    None
+                },
+                query: d.query.clone(),
+                received: Some(text.to_owned()),
+            },
+        );
     }
 
     /// Text for `gatehouse_status` (spec 6.1). Works with no session.

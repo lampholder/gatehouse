@@ -1238,6 +1238,7 @@ dependencies = [
 name = "gatehouse"
 version = "0.2.0"
 dependencies = [
+ "chrono",
  "gatehouse-core",
  "gatehouse-shared",
  "serde",
@@ -1267,6 +1268,7 @@ dependencies = [
  "security-framework",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",

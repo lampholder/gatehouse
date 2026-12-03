@@ -6,7 +6,9 @@
 //! M1: Google sign-in, the Keychain and a browse-only Drive client.
 //! M2: the policy engine and profiles.
 //! M3: resolving items, sessions and the read-only MCP tools.
+//! M4: the audit log.
 
+pub mod audit;
 pub mod auth;
 pub mod claude_config;
 pub mod drive;
