@@ -48,10 +48,18 @@ One entry per milestone (see `HANDOFF.md` section 13).
 - The Tauri app compiles, but the container has no display, so the window and tray
   haven't been seen running yet.
 
-**Still to do for M0's "done when"**
-- On a Mac: `npm install && npm run tauri dev`, paste the config into
-  `~/Library/Application Support/Claude/claude_desktop_config.json`, restart Claude
-  Desktop, and check that it lists `gatehouse_status`. Quit Gatehouse and check
-  that the call returns "Gatehouse isn't running".
+**Verified on a Mac (2026-12-03), signed release v0.1.0**
+- The release workflow built, signed, notarised and stapled both architectures on
+  its first run. `spctl` reports *accepted, source=Notarized Developer ID*; the
+  bundled `gatehouse-mcp` has the hardened runtime and the team's TeamIdentifier.
+- Installed from the `.dmg`, config pasted into Claude Desktop: Claude connects,
+  lists `gatehouse_status` and gets the status text.
+- Gatehouse quit from the tray: the call returns "Gatehouse isn't running".
+- Gatehouse reopened without restarting Claude: the call works again (reconnect).
+
+M0's "done when" is met.
+
+**Still open**
+- Confirm the two beyond-spec sidecar behaviours above are wanted.
 - Run MCP Inspector (`npx @modelcontextprotocol/inspector`) through the sidecar
-  (spec 12). Not run in the container.
+  (spec 12). Not run yet.
