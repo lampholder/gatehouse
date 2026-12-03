@@ -11,7 +11,7 @@ use rmcp::model::{
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler};
 
-use crate::state::Core;
+use crate::state::{Core, GoogleStatus};
 
 /// One instance per sidecar connection.
 #[derive(Clone)]
@@ -49,14 +49,25 @@ impl GatehouseMcp {
         }
     }
 
-    /// Text for `gatehouse_status`. Sessions arrive in M3 and Google sign-in in
-    /// M1, so for now there is never an active profile or a signed-in account.
+    /// Text for `gatehouse_status`. Sessions arrive in M3, so for now there
+    /// is never an active profile.
     fn status_text(&self) -> String {
+        let account = match self.core.snapshot().google {
+            GoogleStatus::SignedIn { email, .. } => format!("signed in as {email}"),
+            GoogleStatus::NeedsSignIn { email } => {
+                format!(
+                    "{email} needs to sign in again. {}",
+                    messages::NEEDS_SIGN_IN
+                )
+            }
+            GoogleStatus::SigningIn => "signing in".to_owned(),
+            GoogleStatus::SignedOut | GoogleStatus::NotConfigured => "not signed in".to_owned(),
+        };
         [
-            "[Gatehouse] No active profile.",
-            "Session: none. Ask the user to start a session in Gatehouse.",
-            "Access: none",
-            "Google account: not signed in",
+            "[Gatehouse] No active profile.".to_owned(),
+            "Session: none. Ask the user to start a session in Gatehouse.".to_owned(),
+            "Access: none".to_owned(),
+            format!("Google account: {account}"),
         ]
         .join("\n")
     }
@@ -112,6 +123,33 @@ mod tests {
             .to_owned();
         assert!(text.starts_with("[Gatehouse] No active profile."), "{text}");
         assert!(core.snapshot().last_call_ms.is_some());
+        assert!(text.ends_with("Google account: not signed in"), "{text}");
+    }
+
+    #[test]
+    fn status_shows_the_google_account() {
+        let core = Core::new();
+        let server = GatehouseMcp::new(core.clone());
+        let text = |server: &GatehouseMcp| {
+            let r = server.run_tool(tools::names::GATEHOUSE_STATUS).unwrap();
+            serde_json::to_value(&r.content).unwrap()[0]["text"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        core.update(|s| {
+            s.google = GoogleStatus::SignedIn {
+                email: "ada@example.com".into(),
+                name: "Ada".into(),
+            }
+        });
+        assert!(text(&server).ends_with("Google account: signed in as ada@example.com"));
+        core.update(|s| {
+            s.google = GoogleStatus::NeedsSignIn {
+                email: "ada@example.com".into(),
+            }
+        });
+        assert!(text(&server).contains(messages::NEEDS_SIGN_IN));
     }
 
     #[test]

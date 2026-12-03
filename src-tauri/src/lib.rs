@@ -6,15 +6,18 @@
 //! command ever returns a token.
 
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
+use gatehouse_core::auth::{Auth, OAuthClient, Secret};
+use gatehouse_core::drive::{BrowsePage, DriveClient, Listing};
 use gatehouse_core::socket::SocketServer;
-use gatehouse_core::{Core, Snapshot, claude_config};
+use gatehouse_core::{Core, GoogleStatus, Snapshot, claude_config, secrets};
 use serde::Serialize;
 use tauri::image::Image;
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
+use tauri_plugin_opener::OpenerExt;
 
 const MAIN_WINDOW: &str = "main";
 const TRAY_ID: &str = "gatehouse";
@@ -23,6 +26,22 @@ const STATUS_EVENT: &str = "status-changed";
 struct AppState {
     core: Core,
     server: Mutex<Option<SocketServer>>,
+    auth: Arc<Auth>,
+    drive: DriveClient,
+}
+
+/// The OAuth client compiled in by `build.rs`, if this build has one.
+fn oauth_client() -> Option<OAuthClient> {
+    match (
+        option_env!("GOOGLE_CLIENT_ID"),
+        option_env!("GOOGLE_CLIENT_SECRET"),
+    ) {
+        (Some(id), Some(secret)) => Some(OAuthClient {
+            client_id: id.to_owned(),
+            client_secret: Secret::new(secret.to_owned()),
+        }),
+        _ => None,
+    }
 }
 
 /// Everything the UI shows in M0. Contains no secrets.
@@ -60,6 +79,54 @@ fn get_status(state: tauri::State<'_, AppState>) -> Status {
     status(&state.core)
 }
 
+/// Starts Google sign-in in the system browser and returns straight away.
+/// Progress and errors arrive through `status-changed`.
+#[tauri::command]
+fn sign_in(app: AppHandle, state: tauri::State<'_, AppState>) {
+    let auth = state.auth.clone();
+    tauri::async_runtime::spawn(async move {
+        let opener = app.clone();
+        let result = auth
+            .sign_in(move |url| {
+                // The system browser, never a webview: Google blocks
+                // embedded sign-in (spec 4.1 step 3).
+                opener
+                    .opener()
+                    .open_url(url, None::<&str>)
+                    .map_err(|e| e.to_string())
+            })
+            .await;
+        if result.is_ok() {
+            show_main_window(&app);
+        }
+    });
+}
+
+#[tauri::command]
+fn cancel_sign_in(state: tauri::State<'_, AppState>) {
+    state.auth.cancel_sign_in();
+}
+
+#[tauri::command]
+async fn sign_out(state: tauri::State<'_, AppState>) -> Result<(), String> {
+    state.auth.sign_out().await.map_err(|e| e.to_string())
+}
+
+/// One page of the Drive browse tree. Names go to the UI only; they're
+/// never logged.
+#[tauri::command]
+async fn browse(
+    state: tauri::State<'_, AppState>,
+    listing: Listing,
+    page_token: Option<String>,
+) -> Result<BrowsePage, String> {
+    state
+        .drive
+        .browse(&listing, page_token.as_deref())
+        .await
+        .map_err(|e| e.to_string())
+}
+
 fn show_main_window(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(MAIN_WINDOW) {
         let _ = w.unminimize();
@@ -69,6 +136,9 @@ fn show_main_window(app: &AppHandle) {
 }
 
 fn tray_tooltip(s: &Snapshot) -> String {
+    if matches!(s.google, GoogleStatus::NeedsSignIn { .. }) {
+        return "Gatehouse: sign in to Google again".into();
+    }
     match (s.claude_connections, &s.socket_error) {
         (_, Some(_)) => "Gatehouse: not listening for Claude".into(),
         (0, None) => "Gatehouse: Claude not connected".into(),
@@ -98,8 +168,12 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Starts the socket server and pushes every state change to the UI and tray.
+/// Starts the socket server, restores the Google sign-in, and pushes every
+/// state change to the UI and tray.
 fn start_core(app: &AppHandle, core: Core) {
+    let auth = app.state::<AppState>().auth.clone();
+    tauri::async_runtime::spawn(async move { auth.load().await });
+
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
         let started = match gatehouse_shared::paths::app_support_dir() {
@@ -145,16 +219,39 @@ pub fn run() {
         .init();
 
     let core = Core::new();
+    let client = oauth_client();
+    if client.is_none() {
+        tracing::warn!("no Google client compiled in; sign-in is disabled (see docs/release.md)");
+    }
+    let auth = Arc::new(Auth::new(
+        core.clone(),
+        client,
+        secrets::platform_store(),
+        gatehouse_shared::paths::app_support_dir(),
+        Auth::http_client(),
+        Default::default(),
+    ));
     let app = tauri::Builder::default()
         // Must be registered first. A second launch just shows our window.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main_window(app)
         }))
+        // Used from Rust only, to open the sign-in page. The UI has no
+        // permission to call it.
+        .plugin(tauri_plugin_opener::init())
         .manage(AppState {
             core: core.clone(),
             server: Mutex::new(None),
+            drive: DriveClient::new(auth.clone()),
+            auth,
         })
-        .invoke_handler(tauri::generate_handler![get_status])
+        .invoke_handler(tauri::generate_handler![
+            get_status,
+            sign_in,
+            cancel_sign_in,
+            sign_out,
+            browse
+        ])
         .setup(move |app| {
             build_tray(app.handle())?;
             start_core(app.handle(), core);

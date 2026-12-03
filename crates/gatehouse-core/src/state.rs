@@ -19,6 +19,32 @@ pub struct Snapshot {
     pub socket_path: Option<String>,
     /// Set if the socket server couldn't start.
     pub socket_error: Option<String>,
+    /// Google sign-in state.
+    pub google: GoogleStatus,
+    /// Why the last sign-in attempt failed, in words for the user. Cleared
+    /// when a new attempt starts.
+    pub google_error: Option<String>,
+}
+
+/// Google sign-in state, as the UI and `gatehouse_status` show it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum GoogleStatus {
+    /// This build has no OAuth client compiled in.
+    NotConfigured,
+    #[default]
+    SignedOut,
+    /// Waiting for the user to finish in the browser.
+    SigningIn,
+    SignedIn {
+        email: String,
+        name: String,
+    },
+    /// The refresh token was revoked or expired (spec 4.1 step 7). Every
+    /// Drive call is refused until the user signs in again.
+    NeedsSignIn {
+        email: String,
+    },
 }
 
 /// Handle to the core state. Clone freely.

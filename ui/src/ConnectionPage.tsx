@@ -3,6 +3,7 @@ import { Alert, Badge, Button } from "@vector-im/compound-web";
 import CopyIcon from "@vector-im/compound-design-tokens/assets/web/icons/copy";
 
 import type { Status } from "./api";
+import { GoogleAccountCard } from "./GoogleAccount";
 
 function formatTime(ms: number): string {
   return new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
@@ -24,7 +25,10 @@ export function ConnectionPage({ status, error }: { status: Status | null; error
     <>
       <header className="gh-page-header">
         <h1 className="gh-h1">Connection</h1>
-        <p className="gh-secondary">How Claude Desktop reaches Gatehouse.</p>
+        <p className="gh-secondary">
+          Gatehouse signs in to Drive as you, and only passes Claude what the live profile allows. Claude never gets a
+          Google token of its own.
+        </p>
       </header>
 
       {error && <Alert type="critical" title="Can't reach the Gatehouse core">{error}</Alert>}
@@ -33,6 +37,8 @@ export function ConnectionPage({ status, error }: { status: Status | null; error
           {status.socket_error}
         </Alert>
       )}
+
+      <GoogleAccountCard status={status} />
 
       <section className="gh-card" aria-labelledby="claude-h">
         <div className="gh-card-head">
