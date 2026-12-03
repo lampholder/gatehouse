@@ -611,7 +611,7 @@ impl Gate {
     async fn get_metadata(&self, ctx: &Ctx, id: &str) -> Done {
         match self.check(ctx, id).await {
             Ok((file, by)) => {
-                let body = serde_json::to_string_pretty(&file).expect("metadata serialises");
+                let body = pretty(&metadata_json(&file, &ctx.profile.rules, &by));
                 Done::ok(body, &by, vec![file.id.clone()]).named(&file.name)
             }
             Err(d) => d,
@@ -705,12 +705,15 @@ impl Gate {
             } else {
                 Vec::new()
             };
-            (String::from_utf8_lossy(&c.bytes).into_owned(), notes)
+            (no_bom(&String::from_utf8_lossy(&c.bytes)), notes)
         };
         let mime = f.mime_type.as_str();
         Ok(Some(match mime {
             DOC_MIME => match api.export(&f.id, "text/markdown", EXPORT_CAP).await {
-                Ok(c) => text_of(c, EXPORT_CAP),
+                Ok(c) => {
+                    let (text, notes) = text_of(c, EXPORT_CAP);
+                    (markdown::unescape(&text), notes)
+                }
                 Err(DriveError::Auth(a)) => return Err(DriveError::Auth(a)),
                 Err(_) => text_of(
                     api.export(&f.id, "text/plain", EXPORT_CAP).await?,
@@ -909,6 +912,36 @@ fn item_json(f: &DriveFile) -> Value {
     v
 }
 
+/// `get_metadata`'s reply: the listing fields, plus the parent and shared
+/// drive only when they're in the profile too. Their ids are about items
+/// outside it otherwise.
+fn metadata_json(f: &DriveFile, rules: &[Rule], by: &AllowedBy) -> Value {
+    let mut v = item_json(f);
+    let AllowedBy::Rule { rule_id } = by;
+    let root = rules
+        .iter()
+        .find(|r| &r.id == rule_id)
+        .map(|r| r.target_id.as_str());
+    // The nearest rule decided. If it's on a folder or drive above the file,
+    // there's no rule between them, so the parent is allowed too. If it's
+    // the file's own rule, the parent may be anything.
+    if root.is_some_and(|t| t != f.id) && !f.parents.is_empty() {
+        v["parents"] = json!(f.parents);
+    }
+    if let Some(d) = &f.drive_id
+        && root == Some(d.as_str())
+    {
+        v["driveId"] = json!(d);
+    }
+    v
+}
+
+/// Drive's exports carry byte-order marks (U+FEFF), at the start and
+/// sometimes at the end. They're invisible, and in the way of exact quoting.
+fn no_bom(s: &str) -> String {
+    s.replace('\u{feff}', "")
+}
+
 fn pretty(v: &Value) -> String {
     serde_json::to_string_pretty(v).expect("JSON serialises")
 }
@@ -962,6 +995,8 @@ fn group(n: u64) -> String {
     }
     out
 }
+
+mod markdown;
 
 #[cfg(test)]
 mod tests;

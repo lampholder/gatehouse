@@ -163,11 +163,13 @@ resolve(fileId):
 
 | mimeType | Action |
 |---|---|
-| Google Docs | `files.export` as `text/markdown`; if that fails, `text/plain` |
+| Google Docs | `files.export` as `text/markdown`; if that fails, `text/plain`. Drive's backslash escapes (`Hello\!`) are removed outside code, so Claude can quote the text exactly. |
 | Google Sheets | Every tab (Q1), one CSV block per tab, through the Sheets API (`spreadsheets.get` for the tab names, then `values:batchGet`, formatted values). `files.export` to CSV only gives the first tab. The Sheets API accepts the `drive.readonly` scope but must be enabled in the Cloud project. |
 | Google Slides | `files.export` as `text/plain` |
 | `text/*`, `application/json` | `files.get alt=media`, 2 MB cap |
 | Anything else | Metadata only, with the message: `Gatehouse can't read this file type yet.` |
+
+Byte-order marks (U+FEFF) are removed from every export and download.
 
 Apply a `max_chars` (default 50,000, at most 200,000) with `offset` paging so large documents come back in chunks. Each chunk says which characters it holds and the offset for the next one (Q3).
 
@@ -194,7 +196,7 @@ The tool list is static and doesn't depend on the profile, so switching profiles
 | `list_roots` | none | The profile's include rules as entry points: id, name, kind, display path. |
 | `list_folder` | `folder_id`, `page_token?` | Children of an **allowed** folder. Children with their own exclude rule are left out and counted as `hidden`. Partly-included folders can't be listed; use `list_roots`. |
 | `search` | `query`, `mode?` (`fulltext` or `name`), `max_results?` (default 10, max 50; Q3), `page_token?` | Allowed results, plus `examined` and `returned` counts. |
-| `get_metadata` | `file_id` | The standard projection, if allowed. |
+| `get_metadata` | `file_id` | If allowed: `id`, `name`, `mimeType`, `modifiedTime`, `size`. `parents` only when the parent is in the profile too (the file was allowed by a rule above it), and `driveId` only when the shared drive itself is included. Otherwise their ids would be about items outside the profile. |
 | `read_file` | `file_id`, `offset?`, `max_chars?` (default 50,000, max 200,000; Q3) | Content per 5.4, wrapped as in 6.2. |
 
 Every tool checks for an active, unexpired session first. No session: `isError: true`, text `[Gatehouse] No active profile. Ask the user to start a session in Gatehouse.` Every denial returns `isError: true` with a short reason and **no** information about the denied item beyond the id Claude already supplied.
@@ -305,9 +307,9 @@ Use Compound throughout: Inter, a neutral palette, pill buttons, green for the a
 
 ### 9.2 Profile editor
 
-- Header: a live indicator ("Saved changes reach Claude on its next call"), the profile name, a summary line ("Read-only · 1 drive, 1 folder, 2 files, 1 exclusion"), and "Duplicate" and "Save changes" buttons.
+- Header: a live indicator ("Saved changes reach Claude on its next call"), the profile name (editable in place, with a pencil icon; selected, ready to type over, on a new or duplicated profile), a summary line ("Read-only · 1 drive, 1 folder, 2 files, 1 exclusion"), and "Duplicate" and "Save changes" buttons.
 - **Drive tree**:
-  - Tabs: Shared drives / My Drive / Shared with me. Search box.
+  - Tabs: Shared drives / My Drive / Shared with me. Search box. A Refresh button reloads the tab and every open folder; the tree otherwise keeps what it loaded until the editor closes.
   - Rows load lazily on expand. Each row has an expand chevron, a checkbox, a type icon, the name, a meta line (item count or last edited) and a status label.
   - Checkbox states (the label gives the state; colour alone never does):
     - Included (explicit): solid green box with a white tick.

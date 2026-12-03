@@ -1,8 +1,9 @@
 // The profile editor (spec 9.2). The draft lives here until "Save changes";
 // the core checks and tidies it again on save.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, Badge, Button, ToggleInput } from "@vector-im/compound-web";
 import CloseIcon from "@vector-im/compound-design-tokens/assets/web/icons/close";
+import EditIcon from "@vector-im/compound-design-tokens/assets/web/icons/edit";
 import InfoIcon from "@vector-im/compound-design-tokens/assets/web/icons/info";
 
 import {
@@ -42,6 +43,7 @@ export function ProfileEditor({
   status,
   live,
   locked,
+  fresh,
   onDirty,
   onSaved,
   onDuplicated,
@@ -53,6 +55,8 @@ export function ProfileEditor({
   live: boolean;
   /** profiles.json couldn't be read: nothing can be saved. */
   locked: boolean;
+  /** Just created or duplicated: its name is selected, ready to type over. */
+  fresh: boolean;
   onDirty: (dirty: boolean) => void;
   onSaved: (p: Profile) => void;
   onDuplicated: (p: Profile) => void;
@@ -62,6 +66,10 @@ export function ProfileEditor({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const nameRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (fresh) nameRef.current?.select();
+  }, [fresh]);
 
   const dirty = !sameDraft(draft, draftOf(profile));
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
@@ -115,14 +123,19 @@ export function ProfileEditor({
     <>
       <header className="gh-editor-head">
         <div className="gh-editor-title">
-          <input
-            className="gh-name-input"
-            aria-label="Profile name"
-            value={draft.name}
-            maxLength={80}
-            disabled={locked}
-            onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
-          />
+          <label className="gh-name">
+            <input
+              ref={nameRef}
+              className="gh-name-input"
+              aria-label="Profile name"
+              value={draft.name}
+              maxLength={80}
+              disabled={locked}
+              size={Math.max(draft.name.length, 8)}
+              onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
+            />
+            {!locked && <EditIcon className="gh-name-icon" width={20} height={20} aria-hidden="true" />}
+          </label>
           <p className="gh-secondary">{summaryLine(draft.rules)}</p>
           {live && (
             <p className="gh-live-line">

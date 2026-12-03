@@ -679,6 +679,89 @@ async fn metadata_is_fetched_fresh() {
 }
 
 #[tokio::test]
+async fn metadata_names_only_parents_inside_the_profile() {
+    let t = T::new().await;
+    // Roadmap in: Q1's parent is Roadmap, which is in. Product isn't.
+    t.start("Research", research()).await;
+    let b = body(
+        &t.call(names::GET_METADATA, json!({"file_id": "x-q1"}))
+            .await,
+    );
+    assert_eq!(b["parents"], json!(["f-roadmap"]));
+    assert!(b.get("driveId").is_none(), "{b}");
+    // Roadmap itself: its parent is the Product drive, outside.
+    let b = body(
+        &t.call(names::GET_METADATA, json!({"file_id": "f-roadmap"}))
+            .await,
+    );
+    assert!(b.get("parents").is_none(), "{b}");
+    assert!(b.get("driveId").is_none(), "{b}");
+    t.sessions.end();
+
+    // A file on its own: nothing above it is named.
+    let diary = rule(
+        "x-diary",
+        TargetKind::File,
+        Effect::Include,
+        "Diary",
+        &[fake::ROOT],
+    );
+    t.start("Diary", vec![diary]).await;
+    let b = body(
+        &t.call(names::GET_METADATA, json!({"file_id": "x-diary"}))
+            .await,
+    );
+    assert_eq!(b["name"], "Diary");
+    assert!(b.get("parents").is_none(), "{b}");
+    t.sessions.end();
+
+    // The whole drive: its id and the parent are both in.
+    let product = rule(
+        "d-product",
+        TargetKind::Drive,
+        Effect::Include,
+        "Product",
+        &[],
+    );
+    t.start("Product", vec![product]).await;
+    let b = body(
+        &t.call(names::GET_METADATA, json!({"file_id": "x-q1"}))
+            .await,
+    );
+    assert_eq!(b["parents"], json!(["f-roadmap"]));
+    assert_eq!(b["driveId"], "d-product");
+}
+
+#[tokio::test]
+async fn docs_come_back_without_escapes_or_byte_order_marks() {
+    let d = drive()
+        .doc(
+            "x-esc",
+            "Escaped",
+            "f-roadmap",
+            "\u{feff}Hello\\! 1\\. `a\\!`\n\u{feff}",
+        )
+        .file(
+            "x-bom",
+            "Bom.txt",
+            "text/plain",
+            &["f-roadmap"],
+            Some("\u{feff}plain\\!"),
+        );
+    let t = T::with_drive(d).await;
+    t.start("Research", research()).await;
+    let r = t.call(names::READ_FILE, json!({"file_id": "x-esc"})).await;
+    assert!(
+        r.text.contains("---\nHello! 1. `a\\!`\n\n--- END"),
+        "{}",
+        r.text
+    );
+    // A plain file loses the mark but keeps its backslashes.
+    let r = t.call(names::READ_FILE, json!({"file_id": "x-bom"})).await;
+    assert!(r.text.contains("---\nplain\\!\n--- END"), "{}", r.text);
+}
+
+#[tokio::test]
 async fn read_file_wraps_content() {
     let t = T::new().await;
     t.start("Research", research()).await;

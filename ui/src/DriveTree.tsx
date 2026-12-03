@@ -8,6 +8,7 @@ import ChevronRightIcon from "@vector-im/compound-design-tokens/assets/web/icons
 import LockIcon from "@vector-im/compound-design-tokens/assets/web/icons/lock";
 import CheckIcon from "@vector-im/compound-design-tokens/assets/web/icons/check";
 import CloseIcon from "@vector-im/compound-design-tokens/assets/web/icons/close";
+import RestartIcon from "@vector-im/compound-design-tokens/assets/web/icons/restart";
 
 import {
   browse,
@@ -229,13 +230,18 @@ export function DriveTree({
   const expand = (rowKey: string, listing: Listing) => {
     const willOpen = !open[rowKey];
     setOpen((o) => ({ ...o, [rowKey]: willOpen }));
-    const node = nodes[keyOf(listing)];
-    if (willOpen && (!node || node.error)) load(listing, null);
+    // A folder never loaded is picked up below; one that failed is retried.
+    if (willOpen && nodes[keyOf(listing)]?.error) load(listing, null);
   };
+
+  /** Forgets every listing. The tab and any open folders load again. */
+  const refresh = () => setNodes({});
 
   // Walk the visible rows once: collect what the policy module needs, then
   // draw with whatever it last said.
   const visible: { rowKey: string; node: EditorNode }[] = [];
+  /** Open folders with nothing loaded yet. */
+  const unloaded: Listing[] = [];
   const rows: ReactNode[] = [];
   const emit = (listing: Listing, depth: number, path: string, seen: Set<string>, ctx: Ctx) => {
     const key = keyOf(listing);
@@ -299,6 +305,7 @@ export function DriveTree({
           </span>
         </li>,
       );
+      if (isOpen && child && !nodes[keyOf(child)]) unloaded.push(child);
       if (isOpen && child) {
         const next: Ctx = en
           ? { ancestors: [...en.ancestor_ids, en.id], names: [...ctx.names, name] }
@@ -331,6 +338,13 @@ export function DriveTree({
     else if (nodes[key] && node.items.length === 0) status(depth === 0 ? emptyText(tab) : "Empty");
   };
   emit(root, 0, rootKey, new Set([rootKey]), { ancestors: [], names: ROOT_NAMES[tab] });
+
+  const toLoad = JSON.stringify(unloaded);
+  useEffect(() => {
+    for (const l of JSON.parse(toLoad) as Listing[]) load(l, null);
+  }, [toLoad, load]);
+
+  const refreshing = Object.values(nodes).some((n) => n.loading);
 
   // Ask the core for every visible row's state whenever rules or rows change.
   const request = JSON.stringify({ rules, visible });
@@ -370,6 +384,9 @@ export function DriveTree({
             </button>
           ))}
         </div>
+        <Button kind="tertiary" size="md" Icon={RestartIcon} disabled={refreshing} onClick={refresh}>
+          Refresh
+        </Button>
       </div>
       <div className="gh-tree-colhead">
         <span className="gh-tree-colhead-name">NAME</span>

@@ -390,3 +390,26 @@ written, Claude's calls are now refused until it can.
 - Tests: an audit write that fails and then recovers with the chain intact;
   calls refused while the folder is broken, Drive not asked, then working
   again (158 passing).
+
+## Fixes from using it (2026-12-03)
+
+From Claude Desktop's notes and the user's own use.
+- `get_metadata` no longer gives out ids outside the profile. `parents` is
+  returned only when the file was allowed by a rule above it (so nothing
+  between that rule and the file is excluded), and `driveId` only when the
+  shared drive itself is included. A file included on its own shows
+  neither.
+- Docs come back as the document's text: Drive's Markdown backslash escapes
+  (`Hello\!`, `1\.`) are removed outside code spans and fenced blocks, so
+  Claude can quote exactly and diffs match. The cost is that a literal `*`
+  or `#` reads like Markdown syntax. Byte-order marks (U+FEFF) are removed
+  from every export and download.
+- The profile name was already editable, but only looked like a heading.
+  It now has a pencil icon, and a new or duplicated profile opens with its
+  name selected.
+- The Drive tree has a Refresh button: it forgets what it loaded and
+  reloads the current tab and every open folder.
+- Tests: metadata for a folder-rooted, file-rooted and drive-rooted
+  profile; a Doc with escapes, code and byte-order marks; a plain file
+  keeps its backslashes; Markdown unescaping edge cases (163 passing).
+- Not checked: the Refresh button and the name field haven't run here.

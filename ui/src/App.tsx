@@ -36,6 +36,8 @@ export function App() {
   /** Where to go once the user says to discard unsaved changes, or "new"
    * to create a profile then. */
   const [pending, setPending] = useState<Page | "new" | null>(null);
+  /** A profile just created or duplicated, until the user moves on. */
+  const [fresh, setFresh] = useState<string | null>(null);
 
   useEffect(() => {
     if (!inTauri()) {
@@ -63,6 +65,7 @@ export function App() {
 
   const go = (next: Page) => {
     if (JSON.stringify(next) === JSON.stringify(page)) return;
+    setFresh(null);
     if (dirty) setPending(next);
     else setPage(next);
   };
@@ -73,6 +76,7 @@ export function App() {
     createProfile().then(
       (p) => {
         setProfiles((ps) => [...ps, p]);
+        setFresh(p.id);
         setPage({ kind: "profile", id: p.id });
       },
       (e) => setProfilesError(String(e)),
@@ -150,10 +154,12 @@ export function App() {
             status={status}
             live={status?.session?.profile_id === current.id}
             locked={profilesError !== null}
+            fresh={fresh === current.id}
             onDirty={onDirty}
             onSaved={(p) => setProfiles((ps) => ps.map((x) => (x.id === p.id ? p : x)))}
             onDuplicated={(p) => {
               setProfiles((ps) => [...ps, p]);
+              setFresh(p.id);
               setPage({ kind: "profile", id: p.id });
             }}
             onDeleted={(id) => {
