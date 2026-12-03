@@ -56,10 +56,11 @@ One entry per milestone (see `HANDOFF.md` section 13).
   lists `gatehouse_status` and gets the status text.
 - Gatehouse quit from the tray: the call returns "Gatehouse isn't running".
 - Gatehouse reopened without restarting Claude: the call works again (reconnect).
+- MCP Inspector through the installed sidecar (spec 12): lists `gatehouse_status`
+  and calls it with Gatehouse open; with it quit, still lists it and the call
+  returns `isError: true` with "Gatehouse isn't running".
 
 M0's "done when" is met.
 
 **Still open**
 - Confirm the two beyond-spec sidecar behaviours above are wanted.
-- Run MCP Inspector (`npx @modelcontextprotocol/inspector`) through the sidecar
-  (spec 12). Not run yet.
