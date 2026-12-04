@@ -77,7 +77,9 @@ pub fn tool_list() -> Vec<Value> {
             "title": "List a folder",
             "description": "Lists the children of a folder or shared drive the active profile \
                 allows. Items the profile excludes are left out and counted as hidden. A folder \
-                that's only partly included can't be listed; use list_roots instead.",
+                that's only partly included can't be listed; use list_roots instead. A \
+                shortcut whose target is outside the profile is marked resolvable: false. Each \
+                item has Drive's webViewLink, to give the user.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -129,14 +131,16 @@ pub fn tool_list() -> Vec<Value> {
             "name": names::READ_FILE,
             "title": "Read a file",
             "description": "Returns a file's text if the active profile allows it: Docs as \
-                Markdown, every tab of a Sheet as CSV, Slides as text, and plain text files. Long \
-                files come back in chunks; the reply says which offset to ask for next.",
+                Markdown, every tab of a Sheet as CSV (or one tab, with tab), Slides as text, and \
+                plain text files. Long files come back in chunks that end at a line or row break; \
+                the reply says which offset to ask for next.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "file_id": id_prop("The file's id."),
                     "offset": { "type": "integer", "minimum": 0, "default": 0, "description": "Character to start from." },
-                    "max_chars": { "type": "integer", "minimum": 1, "maximum": READ_MAX_CHARS, "default": READ_DEFAULT_CHARS }
+                    "max_chars": { "type": "integer", "minimum": 1, "maximum": READ_MAX_CHARS, "default": READ_DEFAULT_CHARS },
+                    "tab": { "type": "string", "minLength": 1, "description": "For a Google Sheet: read only the tab with this name." }
                 },
                 "required": ["file_id"],
                 "additionalProperties": false

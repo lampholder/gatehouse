@@ -363,6 +363,7 @@ mod tests {
             display_path: format!("Drive › {target}"),
             drive_id: Some("d".into()),
             ancestor_ids: ancestors.iter().map(|s| s.to_string()).collect(),
+            via_shortcut: false,
         }
     }
 

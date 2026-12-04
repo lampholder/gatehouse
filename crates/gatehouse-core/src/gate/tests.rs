@@ -76,6 +76,7 @@ fn rule(target: &str, kind: TargetKind, effect: Effect, path: &str, ancestors: &
         display_path: path.into(),
         drive_id: None,
         ancestor_ids: ancestors.iter().map(|s| s.to_string()).collect(),
+        via_shortcut: false,
     }
 }
 
@@ -435,6 +436,28 @@ async fn list_roots_gives_the_includes() {
 }
 
 #[tokio::test]
+async fn list_roots_says_when_a_path_is_a_shortcuts() {
+    let t = T::new().await;
+    // The Sales spec, ticked through its shortcut in Roadmap.
+    let mut spec = rule(
+        "x-spec",
+        TargetKind::File,
+        Effect::Include,
+        "Product › Roadmap › Link to spec",
+        &[],
+    );
+    spec.via_shortcut = true;
+    t.start("Spec", vec![spec]).await;
+    let b = body(&t.call(names::LIST_ROOTS, json!({})).await);
+    let root = &b["roots"][0];
+    assert_eq!(root["path"], "Product › Roadmap › Link to spec");
+    assert!(
+        root["path_note"].as_str().unwrap().contains("shortcut"),
+        "{root}"
+    );
+}
+
+#[tokio::test]
 async fn a_profile_with_no_rules_sees_nothing() {
     let t = T::new().await;
     t.start("Empty", Vec::new()).await;
@@ -467,8 +490,8 @@ async fn list_folder_hides_exclusions_and_pages() {
     assert_eq!(names, ["Budget", "Link to spec"]);
     assert_eq!(b["hidden"], 1);
     assert!(!r.text.contains("Pricing"));
-    // The shortcut shows where it points; reading it is checked separately.
-    assert_eq!(b["items"][1]["shortcutDetails"]["targetId"], "x-spec");
+    // The shortcut's target isn't in Research: it's marked, not named.
+    assert_eq!(b["items"][1]["shortcutDetails"]["resolvable"], false);
     let next = b["next_page_token"].as_str().unwrap();
     let b = body(
         &t.call(
@@ -733,13 +756,83 @@ async fn metadata_names_only_parents_inside_the_profile() {
 }
 
 #[tokio::test]
+async fn shortcuts_to_outside_the_profile_say_nothing_about_their_target() {
+    let t = T::new().await;
+    // Roadmap holds a shortcut to the Sales spec, which isn't in Research.
+    t.start("Research", research()).await;
+    let b = body(
+        &t.call(names::LIST_FOLDER, json!({"folder_id": "f-roadmap"}))
+            .await,
+    );
+    let s = b["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == "s-spec")
+        .unwrap()
+        .clone();
+    assert_eq!(s["shortcutDetails"]["resolvable"], false, "{s}");
+    assert!(!s.to_string().contains("x-spec"), "{s}");
+    assert!(s.get("webViewLink").is_none(), "{s}");
+    // Other items carry Drive's link.
+    let q1 = b["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == "x-budget")
+        .unwrap();
+    assert_eq!(q1["webViewLink"], "https://drive.example/x-budget");
+    // Opening it says why.
+    let r = t.call(names::READ_FILE, json!({"file_id": "s-spec"})).await;
+    assert!(r.is_error);
+    assert!(
+        r.text.ends_with(&format!("s-spec {SHORTCUT_OUTSIDE}")),
+        "{}",
+        r.text
+    );
+    assert_eq!(t.last().reason.as_deref(), Some("no_matching_rule"));
+    // A shortcut outside the profile gets the plain refusal.
+    let r = t.call(names::READ_FILE, json!({"file_id": "x-spec"})).await;
+    assert!(r.text.ends_with(&format!("x-spec {REFUSED}")), "{}", r.text);
+    t.sessions.end();
+
+    // With Specs in too, the shortcut is listed in full.
+    let mut rules = research();
+    rules.push(rule(
+        "f-specs",
+        TargetKind::Folder,
+        Effect::Include,
+        "Sales › Specs",
+        &["d-sales"],
+    ));
+    t.start("Both", rules).await;
+    let b = body(
+        &t.call(names::LIST_FOLDER, json!({"folder_id": "f-roadmap"}))
+            .await,
+    );
+    let s = b["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == "s-spec")
+        .unwrap();
+    assert_eq!(s["shortcutDetails"]["targetId"], "x-spec", "{s}");
+    let b = body(
+        &t.call(names::GET_METADATA, json!({"file_id": "s-spec"}))
+            .await,
+    );
+    assert_eq!(b["id"], "x-spec");
+    assert_eq!(b["webViewLink"], "https://drive.example/x-spec");
+}
+
+#[tokio::test]
 async fn docs_come_back_without_escapes_or_byte_order_marks() {
     let d = drive()
         .doc(
             "x-esc",
             "Escaped",
             "f-roadmap",
-            "\u{feff}Hello\\! 1\\. `a\\!`\n\u{feff}",
+            "\u{feff}Hello\\! 1\\. `a\\!`\n[x](https\\://e.com/a\\_b?c\\=1) \\$5 \\<b\\>\n\u{feff}",
         )
         .file(
             "x-bom",
@@ -752,7 +845,8 @@ async fn docs_come_back_without_escapes_or_byte_order_marks() {
     t.start("Research", research()).await;
     let r = t.call(names::READ_FILE, json!({"file_id": "x-esc"})).await;
     assert!(
-        r.text.contains("---\nHello! 1. `a\\!`\n\n--- END"),
+        r.text
+            .contains("---\nHello! 1. `a\\!`\n[x](https://e.com/a_b?c=1) $5 <b>\n\n--- END"),
         "{}",
         r.text
     );
@@ -973,4 +1067,82 @@ async fn nothing_goes_through_while_the_audit_log_cant_be_written() {
     let r = t.call(names::READ_FILE, json!({"file_id": "x-q1"})).await;
     assert!(r.text.contains("themes"));
     assert!(t.gate.audit().verify().intact);
+}
+
+#[tokio::test]
+async fn one_tab_of_a_sheet() {
+    let t = T::new().await;
+    t.start("Research", research()).await;
+    let r = t
+        .call(
+            names::READ_FILE,
+            json!({"file_id": "x-budget", "tab": "Notes"}),
+        )
+        .await;
+    assert!(!r.is_error, "{}", r.text);
+    assert!(
+        r.text.contains("## Tab: Notes\n\"He said \"\"no\"\"\"\n"),
+        "{}",
+        r.text
+    );
+    assert!(!r.text.contains("Travel"), "{}", r.text);
+    // Reading every tab says how to read one.
+    let r = t
+        .call(names::READ_FILE, json!({"file_id": "x-budget"}))
+        .await;
+    assert!(
+        r.text
+            .contains("Pass tab to read just one: \"2026\", \"Notes\"."),
+        "{}",
+        r.text
+    );
+
+    let r = t
+        .call(
+            names::READ_FILE,
+            json!({"file_id": "x-budget", "tab": "2025"}),
+        )
+        .await;
+    assert!(r.is_error);
+    assert!(
+        r.text
+            .contains("no tab called \"2025\". Its tabs: \"2026\", \"Notes\"."),
+        "{}",
+        r.text
+    );
+    let r = t
+        .call(names::READ_FILE, json!({"file_id": "x-q1", "tab": "Notes"}))
+        .await;
+    assert!(r.is_error);
+    assert!(
+        r.text.contains("only applies to Google Sheets"),
+        "{}",
+        r.text
+    );
+}
+
+#[test]
+fn chunks_end_at_a_row() {
+    let c = |s: &str| s.chars().collect::<Vec<_>>();
+    let text = c("ab\ncd\nef");
+    // Back to the last line break that fits.
+    assert_eq!(chunk_end(&text, 0, 5, false), 3);
+    assert_eq!(chunk_end(&text, 0, 6, false), 6);
+    assert_eq!(chunk_end(&text, 3, 4, false), 6);
+    // The rest fits: no pulling back.
+    assert_eq!(chunk_end(&text, 3, 50, false), 8);
+    // One long line is cut where it must be.
+    assert_eq!(chunk_end(&c("abcdef\ng"), 0, 4, false), 4);
+    // A break inside a quoted cell isn't a row break.
+    let csv = c("a,\"x\ny\"\nb,c\nd");
+    assert_eq!(chunk_end(&csv, 0, 7, true), 7);
+    assert_eq!(chunk_end(&csv, 0, 10, true), 8);
+    // Not a Sheet: any line break will do.
+    assert_eq!(chunk_end(&csv, 0, 7, false), 5);
+    // A tab heading with a quote in its name doesn't upset the count.
+    let tabs = c("## Tab: Bob\"s\na,b\n\n## Tab: X\nc,\"d\ne\"\nf");
+    assert_eq!(chunk_end(&tabs, 0, 30, true), 29);
+    // The cell holding a line break stays whole.
+    assert_eq!(chunk_end(&tabs, 0, 34, true), 29);
+    assert_eq!(chunk_end(&tabs, 0, 37, true), 37);
 }

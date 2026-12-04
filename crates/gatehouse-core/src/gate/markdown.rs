@@ -107,6 +107,13 @@ mod tests {
         );
         assert_eq!(unescape("a \\\\ b"), "a \\ b");
         assert_eq!(unescape("\\# Not a heading\n"), "# Not a heading\n");
+        // Links, as Drive exports them.
+        assert_eq!(
+            unescape(
+                "[doc](https\\://docs.google.com/d/a\\_b) and <https\\://x.io> \\$1 \\<tag\\>"
+            ),
+            "[doc](https://docs.google.com/d/a_b) and <https://x.io> $1 <tag>"
+        );
         // Only punctuation is escaped: anything else keeps its backslash.
         assert_eq!(unescape("C:\\Users and \\n"), "C:\\Users and \\n");
         // A backslash at the end of a line is a line break.

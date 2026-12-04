@@ -87,6 +87,8 @@ export interface Rule {
   drive_id: string | null;
   /** The ids above the target when it was ticked, outermost first. */
   ancestor_ids: string[];
+  /** Ticked through a shortcut: the path is the shortcut's. Absent if not. */
+  via_shortcut?: boolean;
 }
 
 export type SessionLength = "30m" | "1h" | "4h" | "until_18";
@@ -114,6 +116,7 @@ export interface EditorNode {
   ancestor_ids: string[];
   display_path: string;
   drive_id: string | null;
+  via_shortcut: boolean;
 }
 
 export type Check = "included" | "inherited" | "excluded" | "excluded_with_parent" | "partly" | "off";

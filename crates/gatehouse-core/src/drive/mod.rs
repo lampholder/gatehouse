@@ -27,7 +27,7 @@ pub const SHORTCUT_MIME: &str = "application/vnd.google-apps.shortcut";
 
 /// The standard file projection (spec 5.1).
 pub const FILE_FIELDS: &str = "id,name,mimeType,parents,driveId,trashed,size,modifiedTime,\
-shortcutDetails(targetId,targetMimeType)";
+webViewLink,shortcutDetails(targetId,targetMimeType)";
 
 const PAGE_SIZE: &str = "100";
 const MAX_ATTEMPTS: u32 = 3;
@@ -55,6 +55,8 @@ pub struct DriveFile {
     pub trashed: bool,
     pub size: Option<String>,
     pub modified_time: Option<String>,
+    /// Drive's own link to the item, for any file type.
+    pub web_view_link: Option<String>,
     pub shortcut_details: Option<ShortcutDetails>,
 }
 
@@ -532,6 +534,7 @@ mod tests {
             trashed: false,
             size: Some("12".into()),
             modified_time: None,
+            web_view_link: None,
             shortcut_details: target.map(|t| ShortcutDetails {
                 target_id: Some("t".into()),
                 target_mime_type: Some(t.into()),

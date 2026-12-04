@@ -43,6 +43,8 @@ const SEARCH_MAX_PAGES: usize = 5;
 pub const UNSUPPORTED: &str = "Gatehouse can't read this file type yet.";
 pub const REFUSED: &str =
     "isn't in the active profile, or Gatehouse couldn't confirm that it is, so it's refused.";
+pub const SHORTCUT_OUTSIDE: &str = "is a shortcut to something outside the active profile, \
+or to something Gatehouse can't open, so it's refused.";
 
 /// What Claude gets back.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -134,8 +136,12 @@ impl Done {
     }
 
     fn denied(id: &str, reason: &DenyReason) -> Self {
+        Self::refused(id, reason, REFUSED)
+    }
+
+    fn refused(id: &str, reason: &DenyReason, why: &str) -> Self {
         let mut d = Self::error(
-            format!("[Gatehouse] {id} {REFUSED}"),
+            format!("[Gatehouse] {id} {why}"),
             "deny",
             Some(reason.code()),
         );
@@ -379,6 +385,9 @@ impl Gate {
         match self.resolver.resolve(&ctx.profile.rules, id).await {
             Ok(Outcome::Allowed { file, by }) => Ok((file, by)),
             Ok(Outcome::Denied(reason)) => Err(Done::denied(id, &reason)),
+            Ok(Outcome::ShortcutOutside(reason)) => {
+                Err(Done::refused(id, &reason, SHORTCUT_OUTSIDE))
+            }
             Err(e) => Err(auth_done(e).with_ids(&[id])),
         }
     }
@@ -400,6 +409,17 @@ impl Gate {
                     },
                     "path": r.display_path,
                 })
+            })
+            .map(|mut v: Value| {
+                if let Some(r) = ctx.profile.rules.iter().find(|r| r.target_id == v["id"])
+                    && r.via_shortcut
+                {
+                    v["path_note"] = json!(
+                        "Ticked through a shortcut: this is where the shortcut is. The item \
+                         itself is elsewhere."
+                    );
+                }
+                v
             })
             .collect();
         let excluded = ctx
@@ -445,18 +465,28 @@ impl Gate {
         };
         let excluded: HashSet<&str> = exclusions(&ctx.profile.rules);
         let mut hidden = 0u32;
-        let items: Vec<Value> = page
-            .files
-            .iter()
-            .filter(|f| {
-                let keep = !excluded.contains(f.id.as_str());
-                if !keep {
-                    hidden += 1;
-                }
-                keep
-            })
-            .map(item_json)
-            .collect();
+        let mut items: Vec<Value> = Vec::new();
+        for f in &page.files {
+            if excluded.contains(f.id.as_str()) {
+                hidden += 1;
+                continue;
+            }
+            if !f.is_shortcut() {
+                items.push(item_json(f));
+                continue;
+            }
+            // The shortcut is in the profile; say where it goes only if its
+            // target is too.
+            match self
+                .resolver
+                .resolve_meta(&ctx.profile.rules, f.clone())
+                .await
+            {
+                Ok(Outcome::Allowed { .. }) => items.push(item_json(f)),
+                Ok(_) => items.push(unresolvable_json(f)),
+                Err(e) => return auth_done(e).with_ids(&[id]),
+            }
+        }
         let mut out = json!({
             "folder": { "id": folder.id, "name": folder.name },
             "items": items,
@@ -561,7 +591,7 @@ impl Gate {
                             results.push(item_json(&file));
                         }
                     }
-                    Ok(Outcome::Denied(_)) => {}
+                    Ok(Outcome::Denied(_) | Outcome::ShortcutOutside(_)) => {}
                     Err(e) => {
                         let mut d = auth_done(e);
                         d.query_len = Some(query_len);
@@ -635,10 +665,30 @@ impl Gate {
             )
             .with_ids(&[&file.id]);
         }
-        let (text, notes) = match self.content(&file).await {
+        let is_sheet = file.mime_type == SHEET_MIME;
+        let read = match a.tab.as_deref() {
+            Some(_) if !is_sheet => {
+                return Done::error(
+                    "[Gatehouse] tab only applies to Google Sheets.",
+                    "error",
+                    None,
+                )
+                .with_ids(&[&file.id]);
+            }
+            Some(tab) => match self.sheet(&file, Some(tab)).await {
+                Ok(Ok(x)) => Ok(Some(x)),
+                Ok(Err(msg)) => {
+                    return Done::error(format!("[Gatehouse] {msg}"), "error", None)
+                        .with_ids(&[&file.id]);
+                }
+                Err(e) => Err(e),
+            },
+            None => self.content(&file).await,
+        };
+        let (text, notes) = match read {
             Ok(Some(x)) => x,
             Ok(None) => {
-                let meta = serde_json::to_string_pretty(&file).expect("metadata serialises");
+                let meta = pretty(&metadata_json(&file, &ctx.profile.rules, &by));
                 let mut d = Done::ok(format!("{UNSUPPORTED}\n{meta}"), &by, vec![file.id.clone()])
                     .named(&file.name);
                 d.reason = Some("unsupported_type");
@@ -656,12 +706,9 @@ impl Gate {
             )
             .with_ids(&[&file.id]);
         }
-        let chunk: String = text
-            .chars()
-            .skip(offset as usize)
-            .take(max as usize)
-            .collect();
-        let end = offset + chunk.chars().count() as u64;
+        let chars: Vec<char> = text.chars().collect();
+        let end = chunk_end(&chars, offset as usize, max as usize, is_sheet) as u64;
+        let chunk: String = chars[offset as usize..end as usize].iter().collect();
         let mut body = wrap(&file, &chunk);
         body.push('\n');
         body.push_str(&if offset == 0 && end == total {
@@ -724,22 +771,47 @@ impl Gate {
                 api.export(&f.id, "text/plain", EXPORT_CAP).await?,
                 EXPORT_CAP,
             ),
-            SHEET_MIME => {
-                let tabs = api.sheet_tabs(&f.id).await?;
-                let n = tabs.len();
-                let mut notes = Vec::new();
-                if n > 1 {
-                    notes.push(format!(
-                        "This spreadsheet has {n} tabs; each is a CSV block."
-                    ));
-                }
-                (sheets_text(&tabs), notes)
-            }
+            SHEET_MIME => match self.sheet(f, None).await? {
+                Ok(x) => x,
+                Err(msg) => (String::new(), vec![msg]),
+            },
             m if m.starts_with("text/") || m == "application/json" => {
                 text_of(api.download(&f.id, DOWNLOAD_CAP).await?, DOWNLOAD_CAP)
             }
             _ => return Ok(None),
         }))
+    }
+
+    /// A Sheet as CSV: every tab, or just `tab`. The inner `Err` is for a
+    /// tab that isn't there.
+    async fn sheet(
+        &self,
+        f: &DriveFile,
+        tab: Option<&str>,
+    ) -> Result<Result<(String, Vec<String>), String>, DriveError> {
+        let tabs = self.resolver.api().sheet_tabs(&f.id).await?;
+        let names = tabs
+            .iter()
+            .map(|t| serde_json::to_string(&t.title).expect("a string serialises"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let Some(tab) = tab else {
+            let mut notes = Vec::new();
+            if tabs.len() > 1 {
+                notes.push(format!(
+                    "This spreadsheet has {} tabs; each is a CSV block. Pass tab to read just \
+                     one: {names}.",
+                    tabs.len()
+                ));
+            }
+            return Ok(Ok((sheets_text(&tabs), notes)));
+        };
+        Ok(match tabs.into_iter().find(|t| t.title == tab) {
+            Some(t) => Ok((sheets_text(std::slice::from_ref(&t)), Vec::new())),
+            None => Err(format!(
+                "This spreadsheet has no tab called {tab:?}. Its tabs: {names}."
+            )),
+        })
     }
 
     /// Writes the call to the audit log. `Err` if it couldn't be written.
@@ -860,6 +932,7 @@ struct ReadArgs {
     file_id: String,
     offset: Option<u64>,
     max_chars: Option<u64>,
+    tab: Option<String>,
 }
 
 /// Where a search left off: Drive's page token and how many results of
@@ -906,9 +979,26 @@ fn item_json(f: &DriveFile) -> Value {
     if let Some(s) = &f.size {
         v["size"] = json!(s);
     }
+    if let Some(l) = &f.web_view_link {
+        v["webViewLink"] = json!(l);
+    }
     if let Some(s) = &f.shortcut_details {
         v["shortcutDetails"] = json!(s);
     }
+    v
+}
+
+/// A shortcut whose target Claude can't open: nothing about the target.
+fn unresolvable_json(f: &DriveFile) -> Value {
+    let mut v = item_json(f);
+    // Drive's link to a shortcut leads to its target.
+    if let Some(o) = v.as_object_mut() {
+        o.remove("webViewLink");
+    }
+    v["shortcutDetails"] = json!({
+        "resolvable": false,
+        "note": "Its target is outside the active profile, or Gatehouse can't open it.",
+    });
     v
 }
 
@@ -969,11 +1059,49 @@ fn sheets_text(tabs: &[SheetTab]) -> String {
                 .iter()
                 .map(|r| r.iter().map(|c| csv_field(c)).collect::<Vec<_>>().join(","))
                 .collect();
-            format!("## Tab: {}\n{}", t.title, rows.join("\n"))
+            let heading: String = TAB_HEADING.iter().collect();
+            format!("{heading}{}\n{}", t.title, rows.join("\n"))
         })
         .collect::<Vec<_>>()
         .join("\n\n")
 }
+
+/// Where a chunk starting at `offset` ends: at most `max` characters on,
+/// pulled back to the end of a line so a chunk never stops mid-row. In a
+/// Sheet's CSV, a line break inside a quoted cell doesn't count. A single
+/// line longer than `max` is cut where it must be.
+fn chunk_end(chars: &[char], offset: usize, max: usize, csv: bool) -> usize {
+    let hard = (offset + max).min(chars.len());
+    if hard == chars.len() {
+        return hard;
+    }
+    let mut quoted = false;
+    let mut best = None;
+    let mut i = offset;
+    while i < hard {
+        let line_start = i == 0 || chars[i - 1] == '\n';
+        // A tab's heading isn't CSV, and its name may hold a quote.
+        if csv && line_start && !quoted && chars[i..].starts_with(&TAB_HEADING) {
+            match chars[i..hard].iter().position(|c| *c == '\n') {
+                Some(n) => {
+                    i += n + 1;
+                    best = Some(i);
+                    continue;
+                }
+                None => break,
+            }
+        }
+        match chars[i] {
+            '"' if csv => quoted = !quoted,
+            '\n' if !quoted => best = Some(i + 1),
+            _ => {}
+        }
+        i += 1;
+    }
+    best.filter(|b| *b > offset).unwrap_or(hard)
+}
+
+const TAB_HEADING: [char; 8] = ['#', '#', ' ', 'T', 'a', 'b', ':', ' '];
 
 fn csv_field(s: &str) -> String {
     if s.contains([',', '"', '\n', '\r']) {

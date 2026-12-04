@@ -103,7 +103,15 @@ export function App() {
         onNavigate={go}
         onCreate={() => (dirty ? setPending("new") : void create())}
       />
-      <main className={page.kind === "profile" || page.kind === "activity" ? "gh-main gh-main--wide" : "gh-main"}>
+      <main
+        className={
+          page.kind === "activity"
+            ? "gh-main gh-main--wide gh-main--fill"
+            : page.kind === "profile"
+              ? "gh-main gh-main--wide"
+              : "gh-main"
+        }
+      >
         <ReauthBanner status={status} />
         {status?.audit && !status.audit.intact && (
           <Alert type="critical" title="The audit log's hash chain is broken">

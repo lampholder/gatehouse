@@ -413,3 +413,37 @@ From Claude Desktop's notes and the user's own use.
   profile; a Doc with escapes, code and byte-order marks; a plain file
   keeps its backslashes; Markdown unescaping edge cases (163 passing).
 - Not checked: the Refresh button and the name field haven't run here.
+
+## More fixes from using it (2026-12-04)
+
+From Claude Desktop's notes (on 0.3.0) and the user's.
+- Shortcuts: `list_folder` checks each shortcut's target. If the profile
+  doesn't allow it, the shortcut is marked `resolvable: false` with no
+  target id and no link. Opening it says the target is outside the
+  profile, but only when the shortcut itself is in the profile; otherwise
+  it's the plain refusal, which says nothing about what the item is.
+- Every listed item, search result and `get_metadata` reply carries
+  Drive's `webViewLink`, so Claude can give the user a link that works
+  for any file type.
+- Docs links: the Markdown unescaping from the last fix already turns
+  `https\://…`, `\$` and `\<` back. There's a test now.
+- `read_file` chunks end at a line break, and in Sheets at a row break,
+  so CSV never splits mid-cell. `tab` reads one tab of a Sheet; reading
+  every tab lists the names.
+- `read_file` on a type Gatehouse can't read returned the raw metadata,
+  parents and drive included. It now returns the `get_metadata` view.
+- Rules ticked through a shortcut remember that (`via_shortcut`).
+  `list_roots` adds a note that the path is the shortcut's, and the rules
+  list says "(through a shortcut)". Rules made before this don't have the
+  flag: untick and tick them again to get it. Showing the item's real
+  location would mean naming folders outside the profile, so it's a label
+  instead.
+- The `get_metadata` parent and drive ids in the second report were
+  already fixed by the previous change; that report was on 0.3.0.
+- Activity: the log scrolls in its own box with a sticky header; the page
+  header, filters and detail stay put.
+- Tests: shortcut marking, the refusal text and its audit reason;
+  `webViewLink`; one tab, an unknown tab, a tab on a Doc; chunk ends for
+  text, quoted CSV cells and tab headings; the shortcut flag through the
+  editor, storage and `list_roots` (168 passing).
+- Not checked: the Activity layout hasn't run here.

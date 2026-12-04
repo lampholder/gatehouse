@@ -237,7 +237,10 @@ export function ProfileEditor({
                     >
                       {r.effect === "include" ? "+" : "−"}
                     </span>
-                    <span className="gh-rule-path">{r.display_path}</span>
+                    <span className="gh-rule-path">
+                      {r.display_path}
+                      {r.via_shortcut && <span className="gh-secondary"> (through a shortcut)</span>}
+                    </span>
                     <button
                       type="button"
                       className="gh-icon-button"

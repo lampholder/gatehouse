@@ -125,6 +125,8 @@ function meta(item: BrowseItem): string {
 interface Ctx {
   ancestors: string[];
   names: string[];
+  /** Below a shortcut: the names are where the shortcut is. */
+  via: boolean;
 }
 
 const ROOT_NAMES: Record<Tab, string[]> = {
@@ -144,9 +146,16 @@ function editorNode(item: BrowseItem, ctx: Ctx): EditorNode | null {
   if (item.kind === "shortcut") {
     if (!item.target_id) return null;
     const kind: TargetKind = item.children_of ? "folder" : "file";
-    return { id: item.target_id, kind, ancestor_ids: [], display_path, drive_id: null };
+    return { id: item.target_id, kind, ancestor_ids: [], display_path, drive_id: null, via_shortcut: true };
   }
-  return { id: item.id, kind: item.kind, ancestor_ids: ctx.ancestors, display_path, drive_id: item.drive_id };
+  return {
+    id: item.id,
+    kind: item.kind,
+    ancestor_ids: ctx.ancestors,
+    display_path,
+    drive_id: item.drive_id,
+    via_shortcut: ctx.via,
+  };
 }
 
 const STATUS_TEXT: Record<RowStatus, string> = {
@@ -308,8 +317,8 @@ export function DriveTree({
       if (isOpen && child && !nodes[keyOf(child)]) unloaded.push(child);
       if (isOpen && child) {
         const next: Ctx = en
-          ? { ancestors: [...en.ancestor_ids, en.id], names: [...ctx.names, name] }
-          : { ancestors: [], names: [...ctx.names, name] };
+          ? { ancestors: [...en.ancestor_ids, en.id], names: [...ctx.names, name], via: en.via_shortcut }
+          : { ancestors: [], names: [...ctx.names, name], via: true };
         emit(child, depth + 1, rowKey, new Set(seen).add(keyOf(child)), next);
       }
     }
@@ -337,7 +346,7 @@ export function DriveTree({
       );
     else if (nodes[key] && node.items.length === 0) status(depth === 0 ? emptyText(tab) : "Empty");
   };
-  emit(root, 0, rootKey, new Set([rootKey]), { ancestors: [], names: ROOT_NAMES[tab] });
+  emit(root, 0, rootKey, new Set([rootKey]), { ancestors: [], names: ROOT_NAMES[tab], via: false });
 
   const toLoad = JSON.stringify(unloaded);
   useEffect(() => {

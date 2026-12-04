@@ -80,6 +80,7 @@ impl FakeDrive {
             parents: parents.iter().map(|s| s.to_string()).collect(),
             drive_id,
             modified_time: Some("2026-12-01T10:00:00Z".into()),
+            web_view_link: Some(format!("https://drive.example/{id}")),
             ..Default::default()
         });
         self

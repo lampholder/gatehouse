@@ -30,13 +30,17 @@ pub enum Outcome {
         by: AllowedBy,
     },
     Denied(DenyReason),
+    /// A shortcut the profile allows, whose target it doesn't (or that
+    /// can't be followed). Claude can know about the shortcut itself, so
+    /// it's told why; the reason is the target's.
+    ShortcutOutside(DenyReason),
 }
 
 impl Outcome {
     pub fn allowed(&self) -> Option<&DriveFile> {
         match self {
             Self::Allowed { file, .. } => Some(file),
-            Self::Denied(_) => None,
+            Self::Denied(_) | Self::ShortcutOutside(_) => None,
         }
     }
 }
@@ -101,32 +105,42 @@ impl Resolver {
         if meta.trashed {
             return Ok(Outcome::Denied(DenyReason::Trashed));
         }
-        let meta = if meta.is_shortcut() {
-            let Some(target) = meta.shortcut_details.and_then(|s| s.target_id) else {
-                return Ok(Outcome::Denied(DenyReason::ShortcutUnresolvable));
-            };
-            match self.api.get_file(&target).await {
+        if !meta.is_shortcut() {
+            return self.decide(rules, meta).await;
+        }
+        let target = match meta
+            .shortcut_details
+            .as_ref()
+            .and_then(|s| s.target_id.clone())
+        {
+            None => Outcome::Denied(DenyReason::ShortcutUnresolvable),
+            Some(target) => match self.api.get_file(&target).await {
                 // A shortcut to a shortcut isn't followed.
-                Ok(t) if t.is_shortcut() => {
-                    return Ok(Outcome::Denied(DenyReason::ShortcutUnresolvable));
-                }
-                Ok(t) if t.trashed => return Ok(Outcome::Denied(DenyReason::Trashed)),
-                Ok(t) => t,
+                Ok(t) if t.is_shortcut() => Outcome::Denied(DenyReason::ShortcutUnresolvable),
+                Ok(t) if t.trashed => Outcome::Denied(DenyReason::Trashed),
+                Ok(t) => self.decide(rules, t).await?,
                 Err(e) => {
                     auth_error(e)?;
-                    return Ok(Outcome::Denied(DenyReason::ShortcutUnresolvable));
+                    Outcome::Denied(DenyReason::ShortcutUnresolvable)
                 }
-            }
-        } else {
-            meta
+            },
         };
-        let decision = match self.walk(rules, &meta).await? {
-            Ok(d) => d,
-            Err(reason) => Decision::Deny(reason),
+        let Outcome::Denied(reason) = target else {
+            return Ok(target);
         };
-        Ok(match decision {
-            Decision::Allow(by) => Outcome::Allowed { file: meta, by },
-            Decision::Deny(r) => Outcome::Denied(r),
+        // Refused. Whether Claude may hear why depends on where the
+        // shortcut itself is.
+        Ok(match self.walk(rules, &meta).await? {
+            Ok(Decision::Allow(_)) => Outcome::ShortcutOutside(reason),
+            _ => Outcome::Denied(reason),
+        })
+    }
+
+    /// Decides on an item by where it is.
+    async fn decide(&self, rules: &[Rule], meta: DriveFile) -> Result<Outcome, AuthError> {
+        Ok(match self.walk(rules, &meta).await? {
+            Ok(Decision::Allow(by)) => Outcome::Allowed { file: meta, by },
+            Ok(Decision::Deny(r)) | Err(r) => Outcome::Denied(r),
         })
     }
 
@@ -264,6 +278,7 @@ mod tests {
             display_path: String::new(),
             drive_id: None,
             ancestor_ids: Vec::new(),
+            via_shortcut: false,
         }
     }
 
@@ -372,18 +387,28 @@ mod tests {
     async fn shortcuts_are_decided_on_their_target() {
         let (_, r) = resolver();
         // The shortcut sits in an included drive, but its target doesn't.
+        // Claude may know of the shortcut, so it's marked as such.
         let rules = [rule("d-product", Effect::Include)];
         assert_eq!(
             check(&r, &rules, "s-spec").await,
-            denied(DenyReason::NoMatchingRule)
+            Outcome::ShortcutOutside(DenyReason::NoMatchingRule)
+        );
+        assert_eq!(
+            check(&r, &rules, "s-gone").await,
+            Outcome::ShortcutOutside(DenyReason::ShortcutUnresolvable)
         );
         // Include the target's drive and the shortcut resolves to it.
         let rules = [rule("d-sales", Effect::Include)];
         let out = check(&r, &rules, "s-spec").await;
         assert_eq!(out.allowed().unwrap().id, "x-spec");
+        // A shortcut outside the profile is just refused, whatever its target.
         assert_eq!(
             check(&r, &rules, "s-gone").await,
             denied(DenyReason::ShortcutUnresolvable)
+        );
+        assert_eq!(
+            check(&r, &[], "s-spec").await,
+            denied(DenyReason::NoMatchingRule)
         );
     }
 

@@ -171,7 +171,9 @@ resolve(fileId):
 
 Byte-order marks (U+FEFF) are removed from every export and download.
 
-Apply a `max_chars` (default 50,000, at most 200,000) with `offset` paging so large documents come back in chunks. Each chunk says which characters it holds and the offset for the next one (Q3).
+Apply a `max_chars` (default 50,000, at most 200,000) with `offset` paging so large documents come back in chunks. Each chunk says which characters it holds and the offset for the next one (Q3). A chunk ends at a line break where one fits, so it never stops mid-row; in a Sheet's CSV, a line break inside a quoted cell doesn't count. Only a single line longer than `max_chars` is cut mid-line.
+
+For a Sheet, `tab` reads just that tab. Reading every tab lists the tab names so Claude can ask for one.
 
 ### 5.5 Search
 
@@ -193,11 +195,11 @@ The tool list is static and doesn't depend on the profile, so switching profiles
 | Tool | Input | Output |
 |---|---|---|
 | `gatehouse_status` | none | Active profile name, access level, session end time, signed-in account. Works with no session (says none is active). |
-| `list_roots` | none | The profile's include rules as entry points: id, name, kind, display path. |
-| `list_folder` | `folder_id`, `page_token?` | Children of an **allowed** folder. Children with their own exclude rule are left out and counted as `hidden`. Partly-included folders can't be listed; use `list_roots`. |
+| `list_roots` | none | The profile's include rules as entry points: id, name, kind, display path. A rule ticked through a shortcut (`via_shortcut`) gets a `path_note`: the path is the shortcut's, not the item's. |
+| `list_folder` | `folder_id`, `page_token?` | Children of an **allowed** folder. Children with their own exclude rule are left out and counted as `hidden`. Partly-included folders can't be listed; use `list_roots`. A shortcut whose target the profile doesn't allow is listed with `shortcutDetails: {resolvable: false, note}`: no target id, no link. Every other item carries Drive's `webViewLink`. Opening such a shortcut is refused with "…is a shortcut to something outside the active profile, or to something Gatehouse can't open". A shortcut outside the profile gets the plain refusal. |
 | `search` | `query`, `mode?` (`fulltext` or `name`), `max_results?` (default 10, max 50; Q3), `page_token?` | Allowed results, plus `examined` and `returned` counts. |
 | `get_metadata` | `file_id` | If allowed: `id`, `name`, `mimeType`, `modifiedTime`, `size`. `parents` only when the parent is in the profile too (the file was allowed by a rule above it), and `driveId` only when the shared drive itself is included. Otherwise their ids would be about items outside the profile. |
-| `read_file` | `file_id`, `offset?`, `max_chars?` (default 50,000, max 200,000; Q3) | Content per 5.4, wrapped as in 6.2. |
+| `read_file` | `file_id`, `offset?`, `max_chars?` (default 50,000, max 200,000; Q3), `tab?` (Sheets only) | Content per 5.4, wrapped as in 6.2. For a type Gatehouse can't read, the same metadata as `get_metadata`. |
 
 Every tool checks for an active, unexpired session first. No session: `isError: true`, text `[Gatehouse] No active profile. Ask the user to start a session in Gatehouse.` Every denial returns `isError: true` with a short reason and **no** information about the denied item beyond the id Claude already supplied.
 
@@ -329,6 +331,7 @@ Use Compound throughout: Inter, a neutral palette, pill buttons, green for the a
 ### 9.3 Activity
 
 - Filters: All / Allowed / Blocked and filtered / Sessions. A chain status pill ("Hash chain intact · N entries", or red on failure). Export button.
+- The table scrolls in its own box under a sticky column header; the page header, filters and detail panel stay put. Narrower than side by side, the detail wraps below and the table box is 60% of the window high.
 - Table: time (monospace), call (monospace), target and sub-line, and a decision pill. Blocked rows have a red left edge; filtered rows a blue one.
 - Detail panel for the selected row: decision, target, time, tool, profile, **Why** (the matched rule or the deny reason in plain words), **What Claude received** (the exact text returned, monospace), and the entry hash.
 - File names for display come from an in-memory cache of allowed items. Denied items show their id only.
