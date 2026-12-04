@@ -177,12 +177,46 @@ For a Sheet, `tab` reads just that tab. Reading every tab lists the tab names so
 
 ### 5.5 Search
 
-Drive search can't be limited to a folder and everything below it. Strategy:
+Search is scoped at Google's end: every Drive query asks only about places the profile includes. Searching all of Drive and filtering afterwards (how 0.3 worked) leaks what's outside the profile. A count of examined results says how many out-of-scope files match. An empty page with a next-page token does the same, and so does how long the call takes. With `mode=name`, any of these can test whether a file with a given name exists anywhere in the user's Drive.
 
-1. Build `q = fullText contains '<escaped>' and trashed = false` (or `name contains` when `mode=name`).
-2. If every include rule is a whole shared drive and there are no excludes, query each drive with `corpora=drive&driveId=…`. Otherwise query `corpora=allDrives`.
-3. Run every result through `resolve`, keeping only allowed ones. Page until `max_results` allowed items are collected or 5 pages are examined.
-4. Return the allowed results plus `examined` and `returned` counts. **Never return or log the names of dropped results.**
+Constraint: the public Drive API has no recursive "within this folder" search (`'<id>' in parents` matches direct children only). The Drive web UI's location filter uses an internal endpoint. **Never call private or undocumented Google endpoints.**
+
+**Roots.** Each include rule is a root. If an include sits under another include with no exclude between them, it's redundant and is skipped. Includes under an exclude are roots of their own. Overlapping roots are allowed (a folder with two parents, a file included on its own inside an included folder); results are deduplicated by id. Profiles aren't rejected for overlapping roots, because include-under-exclude needs them.
+
+| Root | Query |
+|---|---|
+| Shared drive | `corpora=drive`, `driveId=<id>`, `includeItemsFromAllDrives=true`, `supportsAllDrives=true`. Google searches the whole drive. |
+| Folder | The folder tree (below) split into groups of at most 50 folder ids: `<term> and trashed = false and ('a' in parents or 'b' in parents …)`, `corpora=allDrives` (see `file_list_params` for why not `corpora=drive`). |
+| File | No search query. Its metadata is fetched (fresh, as in 5.2). `mode=name`: Gatehouse matches the name itself, case-insensitively, against the term. `fulltext`: Gatehouse reads the content as `read_file` would (5.4, same caps) and matches the term case-insensitively. At most 20 file roots per search; beyond that, the reply says some files weren't searched and Claude should read them directly. |
+
+`<term>` is `fullText contains '<escaped>'`, or `name contains '<escaped>'` for `mode=name`. Name mode uses the same scoped queries. There's no local index: one would have to list every file in every root, including whole shared drives, and would go stale.
+
+**Folder tree.** Built the first time a session searches, by breadth-first listing of subfolders: `mimeType = 'application/vnd.google-apps.folder' and trashed = false and ('a' in parents or …)`, in groups of 50. It skips any folder with an exclude rule, and everything under it. Shortcuts aren't followed: a shortcut found by search is handled as in `list_folder`. The tree is held in memory and dropped when the session ends or switches, or when the profile is saved. It's rebuilt if it's more than 10 minutes old, so folders made mid-session turn up. Limit 2,000 folders per root. If a walk stops early (the limit, or a Drive error), results come only from the folders it reached, and the reply says the search may be incomplete under that root and Claude should use `list_folder`. It fails closed to fewer results, never to a wider query.
+
+**Excludes inside a shared drive root.** The drive query also returns items under the excluded folders. Gatehouse drops them by the check below and keeps paging. What's left is timing only, and only about the excluded part of a drive the user chose to include. Accepted.
+
+**Every result still goes through `resolve`** (5.2) before it's returned. That's the authority: a scoped query only narrows what Google returns. It catches excluded subfolders, multi-parent items, stale trees and any query-building bug.
+
+**Merging.** Google returns full-text results in relevance order with no scores, so sub-queries can't be merged by relevance. Interleave them round-robin, dropping ids already returned. At most 10 Drive calls per `search` call (walk calls not counted). Each sub-query asks for `max_results` items.
+
+**Paging.** `next_page_token` is returned only when at least one sub-query has more. It's an opaque string: base64url of `{each sub-query's Drive pageToken or done, the interleave position, a hash of the query and mode, a fingerprint of the profile's rules}`, then an HMAC-SHA256 tag. The key is 32 random bytes made when the session starts, kept in memory only, and gone when the session ends. A token whose tag doesn't verify, from another session, for a different query, or from before a profile save is refused ("The page token isn't valid any more. Run the search again."). Claude can't edit a token to point a sub-query somewhere else.
+
+**Output.** `{results, returned, next_page_token?}`. No count anywhere may depend on how many out-of-scope items exist. The audit log still records `counts` (`examined`, `returned`) for the user. **Never return or log the names of dropped results.**
+
+**`modifiedTime`.** A Doc showed different `modifiedTime` values in `list_folder` and `search`, a few seconds apart. Both read the same field (`FILE_FIELDS`) straight from Drive, and Gatehouse caches neither. Full-text search answers from Google's search index, which lags behind recent edits. Accepted. `get_metadata` gives the current value.
+
+Tests:
+1. One folder root. A term that matches many files outside it returns only in-scope hits, with no counts that reveal them and no page token once nothing in scope is left.
+2. Name mode sends only scoped queries: every query carries a parents clause or `driveId` (asserted on the fake's requests).
+3. A file three folders deep in a root is found in both modes.
+4. Shared drive root: `corpora=drive` plus `driveId`, and nothing from another drive comes back.
+5. A tree over 50 folders splits the parents clause, and the union comes back with no duplicates.
+6. An excluded subfolder is neither walked nor returned, and an include under it is found.
+7. A token that's tampered with, from another session, for another query or from before a profile save is refused.
+8. Overlapping roots give deduplicated results.
+9. A walk that hits the folder limit says the search may be incomplete.
+10. File roots: matched by name and content without a search query.
+11. Manual: an out-of-scope-heavy term isn't noticeably slower than a term with no hits.
 
 ---
 
@@ -196,8 +230,8 @@ The tool list is static and doesn't depend on the profile, so switching profiles
 |---|---|---|
 | `gatehouse_status` | none | Active profile name, access level, session end time, signed-in account. Works with no session (says none is active). |
 | `list_roots` | none | The profile's include rules as entry points: id, name, kind, display path. A rule ticked through a shortcut (`via_shortcut`) gets a `path_note`: the path is the shortcut's, not the item's. |
-| `list_folder` | `folder_id`, `page_token?` | Children of an **allowed** folder. Children with their own exclude rule are left out and counted as `hidden`. Partly-included folders can't be listed; use `list_roots`. A shortcut whose target the profile doesn't allow is listed with `shortcutDetails: {resolvable: false, note}`: no target id, no link. Every other item carries Drive's `webViewLink`. Opening such a shortcut is refused with "…is a shortcut to something outside the active profile, or to something Gatehouse can't open". A shortcut outside the profile gets the plain refusal. |
-| `search` | `query`, `mode?` (`fulltext` or `name`), `max_results?` (default 10, max 50; Q3), `page_token?` | Allowed results, plus `examined` and `returned` counts. |
+| `list_folder` | `folder_id`, `page_token?` | Children of an **allowed** folder. Children with their own exclude rule are left out, silently: no `hidden` count (5.5). The audit log still counts them. Partly-included folders can't be listed; use `list_roots`. A shortcut whose target the profile doesn't allow is listed with `shortcutDetails: {resolvable: false, note}`: no target id, no link. Every other item carries Drive's `webViewLink`. Opening such a shortcut is refused with "…is a shortcut to something outside the active profile, or to something Gatehouse can't open". A shortcut outside the profile gets the plain refusal. |
+| `search` | `query`, `mode?` (`fulltext` or `name`), `max_results?` (default 10, max 50; Q3), `page_token?` | Allowed results and `returned`, from queries scoped to the profile's roots (5.5). `next_page_token` only when more in-scope results may follow; it's signed and only works in the same session. |
 | `get_metadata` | `file_id` | If allowed: `id`, `name`, `mimeType`, `modifiedTime`, `size`. `parents` only when the parent is in the profile too (the file was allowed by a rule above it), and `driveId` only when the shared drive itself is included. Otherwise their ids would be about items outside the profile. |
 | `read_file` | `file_id`, `offset?`, `max_chars?` (default 50,000, max 200,000; Q3), `tab?` (Sheets only) | Content per 5.4, wrapped as in 6.2. For a type Gatehouse can't read, the same metadata as `get_metadata`. |
 | `edit_doc` | `file_id`, `find?`, `replace` | Replaces one exact passage of a Doc's plain text through `documents.batchUpdate`, so formatting and comments stay. No `find`: appends. The passage must appear exactly once and not cross a table cell or image. `writeControl.requiredRevisionId` is the revision read, so a Doc changed in between is refused (`write_conflict`). |
@@ -272,7 +306,7 @@ Writes are never retried after Google may have acted on them: only a 429 or a fa
 - Every key is written on every line, `null` when it doesn't apply. Lines are written in canonical form (below), one `write` each.
 - `event`: `tool_call`, `session_start`, `session_extended`, `session_end`, `session_expired`, `profile_saved` (also for new and duplicated profiles), `profile_deleted`, `auth_signed_in`, `auth_needs_sign_in`, `auth_signed_out`, `app_start`, `app_quit`, `audit_chain_broken`.
 - `detail`: a short code, never names or content: the session length for `session_start` (`30m`, `1h`, `4h`, `until_18`), `+30m` for `session_extended`, why a session ended (`switched`, `ended_by_user`, `profile_deleted`), or where the chain broke.
-- `counts`: `{"examined","returned"}` for `search`, `{"listed","hidden"}` for `list_folder`, `{"returned","hidden"}` for `list_roots`.
+- `counts`: `{"examined","returned"}` for `search`, `{"listed","hidden"}` for `list_folder`, `{"returned","hidden"}` for `list_roots`. These are for the user only: `examined` and `hidden` never reach Claude (5.5).
 - `decision`: `allow`, `deny`, `filtered`, `refused_no_session`, `error`, `pending` (a change waiting for the user's answer).
 - `reason` codes: `rule_include`, `excluded_by_rule`, `no_matching_rule`, `ambiguous_ancestry`, `orphan`, `lookup_failed`, `ancestry_too_deep`, `shortcut_unresolvable`, `trashed`, `unsupported_type`, `no_session`, `needs_sign_in`, `audit_unavailable`, and for edits (6.3) `edits_off`, `needs_edit_access`, `shared_externally`, `sharing_unknown`, `awaiting_approval`, `approved_by_user`, `denied_by_user`, `write_conflict`, `write_refused`, `write_failed`.
 - **Never log** file content, search terms (log `query_len` only) or names of filtered-out results. File names of *allowed* items may go in the UI's in-memory view, but not in the JSONL.
@@ -398,6 +432,7 @@ Every item needs a test or a code-review note in the PR that closes it.
 - [ ] The only network listener is the transient OAuth loopback on 127.0.0.1.
 - [ ] Socket directory 0700, socket 0600, peer uid checked.
 - [ ] `q` strings are escaped, with tests covering injection attempts.
+- [ ] Search queries only places the profile includes; nothing Claude sees depends on how many out-of-scope items exist; page tokens are signed per session (5.5).
 - [ ] Size and character caps on all content.
 - [ ] No content, search terms or filtered-out names in logs, including `tracing` output.
 - [ ] Sessions reset to none on launch. There is no unrestricted profile.
@@ -427,6 +462,7 @@ Each milestone ends with a working app and a short demo note in `docs/progress.m
 | M2 | Profiles: editor UI, rules, persistence, and the policy engine with full tests. | Every 9.2 transition works and is covered by tests. |
 | M3 | Sessions plus the read-only MCP tools, stamping, content wrapping and the tray switcher. | Claude can list, search and read in scope. Out-of-scope reads are denied. Expiry refuses calls. |
 | M4 | Audit log, Activity screen and chain verification. | Every M3 call appears with the correct reason. A tampering test fails as expected. |
+| M4b | Scoped search (5.5): queries per root, folder tree, signed page tokens, no out-of-scope counts in replies. | The 5.5 tests pass. |
 | M5 | Connection screen: config writer with diff and backup, bypass scan. | One-click setup works on a clean Claude Desktop install. |
 | M6 | Later: PDF text, Matrix audit sink (matrix-rust-sdk, encrypted room, bot not allowed to redact, chain head posted every 100 entries), Developer ID signing and notarisation (sidecar included), Windows and Linux. | Decided with the owner then. |
 

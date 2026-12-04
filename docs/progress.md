@@ -479,3 +479,23 @@ organisation. Spec 6.3 has the details.
 - Not checked: nothing has run against real Google or on the Mac yet: the
   sign-in for edit access, the tray card, the editor switches.
 
+## Scoped search, spec only (2026-12-04)
+
+`gatehouse-scoped-search.md` is folded into spec 5.5 as milestone M4b,
+before M5. Not built yet. Changes from that proposal, agreed with the
+owner:
+- Exclude rules are handled: the folder walk skips excluded folders, and
+  an include under an exclude is a root of its own.
+- Every result still goes through `resolve`. The scoped query only
+  narrows what Google returns.
+- Overlapping roots are allowed and deduplicated, not refused at save,
+  because include-under-exclude needs them.
+- No local name index. Name mode uses the same scoped queries; an index
+  would mean listing whole shared drives.
+- Page tokens are HMAC-signed with a key per session, and tied to the
+  query and the profile's rules.
+- `examined` and `hidden` leave Claude's replies but stay in the audit
+  log for the user.
+- The `modifiedTime` difference is Google's search index lagging, not a
+  Gatehouse cache. Accepted.
+
