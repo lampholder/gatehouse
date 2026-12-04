@@ -39,6 +39,15 @@ impl Client {
             .unwrap();
     }
 
+    async fn next(&mut self) -> Value {
+        let line = tokio::time::timeout(Duration::from_secs(10), self.from_sidecar.next_line())
+            .await
+            .expect("a message in time")
+            .unwrap()
+            .expect("a line");
+        serde_json::from_str(&line).unwrap()
+    }
+
     async fn request(&mut self, method: &str, params: Value) -> Value {
         let id = self.next_id;
         self.next_id += 1;
@@ -147,9 +156,36 @@ async fn opening_the_app_later_reconnects_without_restarting_claude() {
     assert!(c.status_text().await.0);
 
     let server = SocketServer::start(gate().await, &d).await.unwrap();
+    // The next request reconnects, and the client hears that the tool list
+    // may have changed (the app could be a newer version) before the reply.
+    c.send(json!({"jsonrpc":"2.0","id":99,"method":"tools/list","params":{}}))
+        .await;
+    let note = c.next().await;
+    assert_eq!(note["method"], "notifications/tools/list_changed");
+    let list = c.next().await;
+    assert_eq!(list["id"], 99);
+    assert_eq!(
+        list["result"]["tools"],
+        json!(gatehouse_shared::tools::tool_list())
+    );
     let (is_err, text) = c.status_text().await;
     assert!(!is_err, "{text}");
     assert!(text.contains("No active profile"));
+    server.shutdown().await;
+}
+
+#[tokio::test]
+async fn both_servers_say_the_tool_list_can_change() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut c = Client::start(dir(tmp.path()).join("mcp.sock"));
+    let init = c.initialize().await;
+    assert_eq!(init["result"]["capabilities"]["tools"]["listChanged"], true);
+    let server = SocketServer::start(gate().await, &dir(tmp.path()))
+        .await
+        .unwrap();
+    let mut c = Client::start(server.path().to_owned());
+    let init = c.initialize().await;
+    assert_eq!(init["result"]["capabilities"]["tools"]["listChanged"], true);
     server.shutdown().await;
 }
 

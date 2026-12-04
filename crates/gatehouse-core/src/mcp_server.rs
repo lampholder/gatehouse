@@ -63,9 +63,16 @@ impl GatehouseMcp {
 
 impl ServerHandler for GatehouseMcp {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new(SERVER_NAME, SERVER_VERSION))
-            .with_instructions(messages::SERVER_INSTRUCTIONS)
+        ServerConfig::new(
+            ServerCapabilities::builder()
+                .enable_tools()
+                // The sidecar sends tools/list_changed after it reconnects,
+                // in case the app was upgraded meanwhile.
+                .enable_tool_list_changed()
+                .build(),
+        )
+        .with_server_info(Implementation::new(SERVER_NAME, SERVER_VERSION))
+        .with_instructions(messages::SERVER_INSTRUCTIONS)
     }
 
     async fn list_tools(

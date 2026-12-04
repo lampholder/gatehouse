@@ -17,6 +17,8 @@
 //!   `initialize` under its own id, swallows the reply, sends
 //!   `notifications/initialized`, and then forwards as usual. So opening
 //!   Gatehouse after Claude Desktop works without restarting Claude.
+//!   It then tells the client `notifications/tools/list_changed`: the app
+//!   may be a newer version with more tools than the list the client has.
 //!   (This goes beyond spec 3.2, which only asks for the fallback.)
 
 use std::collections::HashMap;
@@ -34,6 +36,9 @@ use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 /// Id used when replaying `initialize` on reconnect. Clients don't use string
 /// ids with this prefix, and the reply is swallowed, never forwarded.
 const REINIT_ID: &str = "gatehouse-sidecar-reinit";
+
+/// Sent to the client after a reconnect, so it asks for the tool list again.
+const LIST_CHANGED: &str = r#"{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}"#;
 
 /// Protocol version the fallback offers if the client didn't name one.
 const FALLBACK_PROTOCOL_VERSION: &str = "2025-06-18";
@@ -176,7 +181,7 @@ impl<W: AsyncWrite + Unpin> Sidecar<W> {
         }
 
         if self.conn.is_none() && is_request {
-            self.try_reconnect(parsed.as_ref()).await;
+            self.try_reconnect(parsed.as_ref()).await?;
         }
 
         if let Some(conn) = self.conn.as_mut() {
@@ -229,9 +234,9 @@ impl<W: AsyncWrite + Unpin> Sidecar<W> {
     /// Tries to reach the app again. If the client has already initialised
     /// with someone else (us, in fallback), replays its `initialize` so the
     /// app's server is in the same state the client thinks it is.
-    async fn try_reconnect(&mut self, current: Option<&Value>) {
+    async fn try_reconnect(&mut self, current: Option<&Value>) -> io::Result<()> {
         let Ok(stream) = connect(&self.socket_path).await else {
-            return;
+            return Ok(());
         };
         let mut conn = Connection::new(stream);
         let current_is_init = current.is_some_and(|v| v["method"] == "initialize");
@@ -239,13 +244,18 @@ impl<W: AsyncWrite + Unpin> Sidecar<W> {
             let Some(init) = self.init_request.clone() else {
                 // Client never initialised; let the app see whatever comes next.
                 self.conn = Some(conn);
-                return;
+                return Ok(());
             };
             if replay_initialize(&mut conn, init).await.is_err() {
-                return;
+                return Ok(());
             }
+            self.conn = Some(conn);
+            // The app may have been upgraded while it was away, and the
+            // client's tool list may be ours or an older app's.
+            return self.write_out(LIST_CHANGED).await;
         }
         self.conn = Some(conn);
+        Ok(())
     }
 }
 
@@ -291,7 +301,7 @@ pub fn fallback_reply(req: &Value) -> Value {
                 .unwrap_or(FALLBACK_PROTOCOL_VERSION);
             json!({
                 "protocolVersion": version,
-                "capabilities": { "tools": { "listChanged": false } },
+                "capabilities": { "tools": { "listChanged": true } },
                 "serverInfo": { "name": SERVER_NAME, "version": SERVER_VERSION },
                 "instructions": messages::SERVER_INSTRUCTIONS,
             })
