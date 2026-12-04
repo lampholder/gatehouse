@@ -15,7 +15,7 @@ pub use api::{
     Capped, DriveApi, DriveFuture, FilePage, PARENTS_PER_QUERY, SearchMode, SearchQuery,
     SearchScope, SheetTab,
 };
-pub use write::{DocText, NewFile, Permission, SheetWrite};
+pub use write::{Cell, DocText, NewFile, Permission, SheetWrite};
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -797,7 +797,11 @@ mod tests {
             );
         });
         let (_, _, drive) = signed_in(&fake).await;
-        let values = vec![vec!["=IMPORTXML(1)".to_owned(), "x".to_owned()]];
+        let values = vec![vec![
+            Cell::from("=IMPORTXML(1)"),
+            Cell::Number(3.into()),
+            Cell::Bool(true),
+        ]];
         let w = drive
             .sheet_write("S1", "'My tab'!A1:B1", &values)
             .await
@@ -806,7 +810,12 @@ mod tests {
         let r = &fake.requests_to(path)[0];
         assert_eq!(r.method, "PUT");
         assert_eq!(r.query["valueInputOption"], "RAW");
-        assert_eq!(json_body(r)["values"][0][0], "=IMPORTXML(1)");
+        // Text stays a string; numbers go as JSON numbers, so Sheets
+        // stores them as numbers.
+        assert_eq!(
+            json_body(r)["values"],
+            serde_json::json!([["=IMPORTXML(1)", 3, true]])
+        );
     }
 
     #[tokio::test]

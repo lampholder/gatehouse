@@ -199,8 +199,10 @@ pub fn tool_list() -> Vec<Value> {
             "name": names::WRITE_SHEET,
             "title": "Write cells in a Google Sheet",
             "description": format!("Writes values into a range of a Google Sheet, row by row, \
-                replacing what's there. Values are stored as typed: text starting with = is \
-                text, not a formula.{EDIT_NOTE}"),
+                replacing what's there. Send numbers and true/false as JSON numbers and \
+                booleans, not strings, so they're stored as numbers that formulas can use. \
+                Strings are stored as text exactly as given: text starting with = is text, \
+                not a formula.{EDIT_NOTE}"),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -208,7 +210,13 @@ pub fn tool_list() -> Vec<Value> {
                     "range": { "type": "string", "minLength": 2, "maxLength": 200, "description": "A1 notation, such as 'Budget'!A2:C10, or A2 for the first tab." },
                     "values": {
                         "type": "array",
-                        "items": { "type": "array", "items": { "type": "string", "maxLength": CELL_MAX_CHARS } },
+                        "items": { "type": "array", "items": {
+                            "anyOf": [
+                                { "type": "string", "maxLength": CELL_MAX_CHARS },
+                                { "type": "number" },
+                                { "type": "boolean" }
+                            ]
+                        } },
                         "minItems": 1
                     }
                 },

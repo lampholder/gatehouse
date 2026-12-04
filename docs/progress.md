@@ -545,3 +545,17 @@ M4b, as spec 5.5.
 - Not checked: the screen hasn't run on a Mac, and the "done when" (a
   clean Claude Desktop install picking Gatehouse up) needs trying there.
 
+
+## Sheet numbers (2026-12-04)
+
+- Found in use: `write_sheet` took only strings, and with `RAW` a score
+  of "3" landed as text, which breaks formulas (and an Excel import)
+  that expect numbers. Cells may now be strings, numbers or booleans;
+  numbers and booleans go to Sheets as JSON values and are stored as
+  such. Strings are still `RAW`, so `=` never becomes a formula. The
+  tool description tells Claude to send numbers as numbers.
+- Also found in use: after upgrading Gatehouse while Claude Desktop was
+  open, Claude kept the 0.3.0 tool list (no edit tools) even though
+  calls reached 0.4.0. Quitting Claude Desktop fixes it.
+- Tests: the HTTP body keeps the JSON types; the gate takes numbers and
+  booleans, shows them in the preview and refuses other values.

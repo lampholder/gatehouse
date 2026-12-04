@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 
 use super::{Ctx, DOC_MIME, DOWNLOAD_CAP, Done, Gate, SHEET_MIME, drive_done, pretty, sheets_text};
 use crate::approvals::{self, ChangeView, Verdict};
-use crate::drive::{DocText, DriveFile, NewFile, SheetTab};
+use crate::drive::{Cell, DocText, DriveFile, NewFile, SheetTab};
 use crate::policy::AllowedBy;
 use crate::sharing;
 use crate::state::GoogleStatus;
@@ -45,7 +45,7 @@ pub(super) struct EditDocArgs {
 pub(super) struct WriteSheetArgs {
     file_id: String,
     range: String,
-    values: Vec<Vec<String>>,
+    values: Vec<Vec<Cell>>,
 }
 
 #[derive(Deserialize)]
@@ -306,7 +306,7 @@ impl Gate {
         if a.values
             .iter()
             .flatten()
-            .any(|c| chars(c) > limits::CELL_MAX_CHARS)
+            .any(|c| matches!(c, Cell::Text(t) if chars(t) > limits::CELL_MAX_CHARS))
         {
             return too_long("A cell", limits::CELL_MAX_CHARS);
         }
@@ -327,7 +327,11 @@ impl Gate {
         }
         let added = sheets_text(&[SheetTab {
             title: a.range.clone(),
-            rows: a.values.clone(),
+            rows: a
+                .values
+                .iter()
+                .map(|r| r.iter().map(Cell::text).collect())
+                .collect(),
         }]);
         let mut view = ChangeView::new(
             &ctx.profile.name,

@@ -1799,6 +1799,24 @@ async fn cells_are_written_as_given() {
     );
     let tabs = t.drive.sheet_of("x-budget").unwrap();
     assert_eq!(tabs[0].rows[2], vec!["Hotel", "=IMPORTXML(\"x\")"]);
+    // Numbers and booleans are taken as they are, and shown in the preview.
+    let r = t
+        .call(
+            names::WRITE_SHEET,
+            json!({"file_id": "x-budget", "range": "'2026'!B4", "values": [[3, 2.5, true]]}),
+        )
+        .await;
+    assert!(r.text.contains("Wrote 3 cells"), "{}", r.text);
+    let tabs = t.drive.sheet_of("x-budget").unwrap();
+    assert_eq!(tabs[0].rows[3][1..4], ["3", "2.5", "TRUE"]);
+    // Anything else isn't a cell.
+    let r = t
+        .call(
+            names::WRITE_SHEET,
+            json!({"file_id": "x-budget", "range": "A1", "values": [[{"v": 1}]]}),
+        )
+        .await;
+    assert!(r.is_error, "{}", r.text);
     let r = t
         .call(
             names::WRITE_SHEET,

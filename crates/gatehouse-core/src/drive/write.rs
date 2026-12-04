@@ -99,6 +99,35 @@ fn walk(content: &[Value], out: &mut DocText) {
     }
 }
 
+/// One value for a Sheet cell. Text is always stored as text, never parsed
+/// (so "=IMPORTXML(…)" can't become a formula); numbers and booleans are
+/// stored as numbers and booleans, so formulas that add them up still work.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Cell {
+    Bool(bool),
+    Number(serde_json::Number),
+    Text(String),
+}
+
+impl Cell {
+    /// How the cell reads in a preview.
+    pub fn text(&self) -> String {
+        match self {
+            Cell::Bool(true) => "TRUE".into(),
+            Cell::Bool(false) => "FALSE".into(),
+            Cell::Number(n) => n.to_string(),
+            Cell::Text(t) => t.clone(),
+        }
+    }
+}
+
+impl From<&str> for Cell {
+    fn from(s: &str) -> Self {
+        Cell::Text(s.to_owned())
+    }
+}
+
 /// What a write to a Sheet changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SheetWrite {
