@@ -17,6 +17,10 @@ export interface Status {
   socket_error: string | null;
   google: GoogleStatus;
   google_error: string | null;
+  /** Google granted edit access (the drive scope). */
+  google_can_edit: boolean;
+  /** Changes Claude asked to make that wait for an answer, oldest first. */
+  approvals: ChangeView[];
   /** The live session, if any. */
   session: SessionView | null;
   /** The audit log's hash chain (spec 7.2). */
@@ -38,8 +42,44 @@ export const onStatus = (cb: (s: Status) => void): Promise<UnlistenFn> =>
   listen<Status>("status-changed", (e) => cb(e.payload));
 
 /** Opens Google's sign-in page in the browser. Progress arrives as status. */
-export const signIn = (): Promise<void> => invoke("sign_in");
+/** With `edit`, asks Google for edit access too. */
+export const signIn = (edit = false): Promise<void> => invoke("sign_in", { edit });
+
+/** A change Claude asked to make, waiting for the user (phase 6). */
+export interface ChangeView {
+  id: number;
+  profile_name: string;
+  tool: string;
+  /** "Edit a Doc", in words. */
+  action: string;
+  target: string;
+  link: string | null;
+  removed: string | null;
+  added: string | null;
+  detail: string | null;
+  requested_at_ms: number;
+  /** Answered, but Claude hasn't asked again yet. */
+  answer: boolean | null;
+}
+
+export const answerChange = (id: number, allow: boolean): Promise<void> => invoke("answer_change", { id, allow });
+/** Opens the change's file (or folder) in Drive, in the browser. */
+export const openChange = (id: number): Promise<void> => invoke("open_change", { id });
 export const cancelSignIn = (): Promise<void> => invoke("cancel_sign_in");
+
+/** Claude Desktop's config, read without changing it (spec 8). */
+export interface ConfigInspection {
+  path: string;
+  state: "up_to_date" | "not_set_up" | "outdated" | "no_claude" | "unusable";
+  problem: string | null;
+  /** `+` added, `-` removed, ` ` unchanged, `…` unchanged lines folded. */
+  diff: { kind: string; text: string }[];
+  fingerprint: string;
+  bypasses: { name: string; matched: "name" | "command" | "args" }[];
+}
+export const inspectClaudeConfig = (): Promise<ConfigInspection> => invoke("inspect_claude_config");
+export const writeClaudeConfig = (fingerprint: string): Promise<{ backup: string | null }> =>
+  invoke("write_claude_config", { fingerprint });
 export const signOut = (): Promise<void> => invoke("sign_out");
 
 export type Listing =
@@ -87,6 +127,8 @@ export interface Rule {
   drive_id: string | null;
   /** The ids above the target when it was ticked, outermost first. */
   ancestor_ids: string[];
+  /** Ticked through a shortcut: the path is the shortcut's. Absent if not. */
+  via_shortcut?: boolean;
 }
 
 export type SessionLength = "30m" | "1h" | "4h" | "until_18";
@@ -95,6 +137,7 @@ export interface Profile {
   id: string;
   name: string;
   allow_edits: boolean;
+  ask_before_edits: boolean;
   default_length: SessionLength;
   rules: Rule[];
   created_at: string;
@@ -114,6 +157,7 @@ export interface EditorNode {
   ancestor_ids: string[];
   display_path: string;
   drive_id: string | null;
+  via_shortcut: boolean;
 }
 
 export type Check = "included" | "inherited" | "excluded" | "excluded_with_parent" | "partly" | "off";
@@ -134,9 +178,18 @@ export interface RowView {
 
 export const listProfiles = (): Promise<ProfileList> => invoke<ProfileList>("list_profiles");
 export const createProfile = (): Promise<Profile> => invoke<Profile>("create_profile");
-export const saveProfile = (p: Pick<Profile, "id" | "name" | "default_length" | "rules">): Promise<Profile> =>
+export const saveProfile = (
+  p: Pick<Profile, "id" | "name" | "default_length" | "rules" | "allow_edits" | "ask_before_edits">,
+): Promise<Profile> =>
   invoke<Profile>("save_profile", {
-    profile: { id: p.id, name: p.name, default_length: p.default_length, rules: p.rules },
+    profile: {
+      id: p.id,
+      name: p.name,
+      default_length: p.default_length,
+      rules: p.rules,
+      allow_edits: p.allow_edits,
+      ask_before_edits: p.ask_before_edits,
+    },
   });
 export const duplicateProfile = (id: string): Promise<Profile> => invoke<Profile>("duplicate_profile", { id });
 export const deleteProfile = (id: string): Promise<void> => invoke("delete_profile", { id });
@@ -183,7 +236,7 @@ export interface Activity {
   tool: string | null;
   profile_id: string | null;
   profile_name: string | null;
-  decision: "allow" | "deny" | "filtered" | "refused_no_session" | "error" | null;
+  decision: "allow" | "deny" | "filtered" | "pending" | "refused_no_session" | "error" | null;
   reason: string | null;
   rule_id: string | null;
   file_ids: string[];
@@ -196,6 +249,8 @@ export interface Activity {
   query: string | null;
   received: string | null;
   received_truncated: boolean;
+  /** For a change: what Claude asked to write. Memory only. */
+  sent: string | null;
 }
 
 /** Newest first. */

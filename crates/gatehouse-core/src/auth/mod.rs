@@ -54,6 +54,9 @@ pub struct OAuthClient {
 pub struct Account {
     pub email: String,
     pub name: String,
+    /// Google granted the `drive` scope, so edits can work (phase 6).
+    #[serde(default)]
+    pub can_edit: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -127,6 +130,10 @@ impl Tokens {
             },
             (None, _) => GoogleStatus::SignedOut,
         }
+    }
+
+    fn can_edit(&self) -> bool {
+        self.refresh.is_some() && self.account.as_ref().is_some_and(|a| a.can_edit)
     }
 }
 
@@ -211,8 +218,12 @@ impl Auth {
         t.refresh = refresh;
         t.access = None;
         let status = t.status(self.client.is_some());
+        let can_edit = t.can_edit();
         drop(t);
-        self.core.update(|s| s.google = status);
+        self.core.update(|s| {
+            s.google = status;
+            s.google_can_edit = can_edit;
+        });
     }
 
     /// Runs the whole sign-in: opens the browser with `open_browser`, waits
@@ -220,6 +231,17 @@ impl Auth {
     /// call cancels the first.
     pub async fn sign_in(
         &self,
+        open_browser: impl FnOnce(&str) -> Result<(), String>,
+    ) -> Result<Account, AuthError> {
+        self.sign_in_with(false, open_browser).await
+    }
+
+    /// [`Self::sign_in`], asking for edit access too when `edit` is set.
+    /// Earlier grants carry over (`include_granted_scopes`), so a plain
+    /// sign-in after this keeps edits.
+    pub async fn sign_in_with(
+        &self,
+        edit: bool,
         open_browser: impl FnOnce(&str) -> Result<(), String>,
     ) -> Result<Account, AuthError> {
         let Some(client) = self.client.clone() else {
@@ -237,7 +259,7 @@ impl Auth {
             s.google_error = None;
         });
 
-        let result = self.run_sign_in(&client, cancel, open_browser).await;
+        let result = self.run_sign_in(&client, edit, cancel, open_browser).await;
 
         // If a newer attempt replaced this one, it owns the status now.
         {
@@ -248,7 +270,10 @@ impl Auth {
                 return result;
             }
         }
-        let status = self.tokens.lock().await.status(true);
+        let (status, can_edit) = {
+            let t = self.tokens.lock().await;
+            (t.status(true), t.can_edit())
+        };
         let error = match &result {
             Ok(_) | Err(AuthError::Cancelled) => None,
             Err(e) => Some(e.to_string()),
@@ -258,6 +283,7 @@ impl Auth {
         }
         self.core.update(|s| {
             s.google = status;
+            s.google_can_edit = can_edit;
             s.google_error = error;
         });
         result
@@ -266,6 +292,7 @@ impl Auth {
     async fn run_sign_in(
         &self,
         client: &OAuthClient,
+        edit: bool,
         cancel: CancellationToken,
         open_browser: impl FnOnce(&str) -> Result<(), String>,
     ) -> Result<Account, AuthError> {
@@ -273,7 +300,7 @@ impl Auth {
             .await
             .map_err(|e| AuthError::Local(format!("couldn't listen for the redirect: {e}")))?;
         let redirect_uri = listener.redirect_uri();
-        let request = google::authorize(&self.endpoints, client, &redirect_uri)?;
+        let request = google::authorize(&self.endpoints, client, &redirect_uri, edit)?;
         open_browser(&request.url).map_err(AuthError::Browser)?;
 
         let code = listener
@@ -293,11 +320,13 @@ impl Auth {
             .await;
             return Err(AuthError::ScopeNotGranted);
         }
+        let granted = tokens.has_drive();
         let Some(refresh) = tokens.refresh_token else {
             return Err(AuthError::NoRefreshToken);
         };
-        let account =
+        let mut account =
             google::fetch_account(&self.http, &self.endpoints, &tokens.access_token).await?;
+        account.can_edit = granted.unwrap_or(edit);
         if cancel.is_cancelled() {
             return Err(AuthError::Cancelled);
         }
@@ -347,6 +376,7 @@ impl Auth {
         }
         t.access = None;
         if let Some(account) = t.account.take() {
+            self.core.update(|s| s.google_can_edit = false);
             self.store_call(account.email, |s, e| s.delete(&e))
                 .await
                 .map_err(|e| AuthError::Local(format!("couldn't remove from the Keychain: {e}")))?;
@@ -384,6 +414,7 @@ impl Auth {
         };
         match google::refresh(&self.http, &self.endpoints, client, &refresh).await {
             Ok(tokens) => {
+                let granted = tokens.has_drive();
                 if let Some(new) = tokens.refresh_token
                     && new != refresh
                     && let Some(a) = &t.account
@@ -396,6 +427,18 @@ impl Auth {
                     {
                         t.refresh = Some(new);
                     }
+                }
+                // A refresh says what's granted now; edits may have been
+                // taken back in the Google account's settings.
+                if let (Some(granted), Some(a)) = (granted, t.account.as_mut())
+                    && granted != a.can_edit
+                {
+                    a.can_edit = granted;
+                    let a = a.clone();
+                    if let Err(e) = self.write_account_file(&a).await {
+                        tracing::warn!(error = %e, "couldn't update account.json");
+                    }
+                    self.core.update(|s| s.google_can_edit = granted);
                 }
                 let token = tokens.access_token;
                 t.access = Some((

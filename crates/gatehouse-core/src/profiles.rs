@@ -35,8 +35,12 @@ pub enum SessionLength {
 pub struct Profile {
     pub id: String,
     pub name: String,
-    /// Always false in v1 (spec 2).
+    /// Claude may create and change files in scope (phase 6). Never share,
+    /// move, trash or delete them.
     pub allow_edits: bool,
+    /// With edits on, each change waits for the user's Allow in Gatehouse.
+    #[serde(default = "yes")]
+    pub ask_before_edits: bool,
     pub default_length: SessionLength,
     pub rules: Vec<Rule>,
     pub created_at: String,
@@ -50,6 +54,14 @@ pub struct ProfileEdit {
     pub name: String,
     pub default_length: SessionLength,
     pub rules: Vec<Rule>,
+    #[serde(default)]
+    pub allow_edits: bool,
+    #[serde(default = "yes")]
+    pub ask_before_edits: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Serialize, Deserialize)]
@@ -151,6 +163,7 @@ impl ProfileStore {
                 id: new_id("p"),
                 name,
                 allow_edits: false,
+                ask_before_edits: true,
                 default_length: SessionLength::Hour,
                 rules: Vec::new(),
                 created_at: now(),
@@ -186,7 +199,8 @@ impl ProfileStore {
             p.name = name;
             p.default_length = edit.default_length;
             p.rules = rules;
-            p.allow_edits = false;
+            p.allow_edits = edit.allow_edits;
+            p.ask_before_edits = edit.ask_before_edits;
             p.updated_at = now();
             Ok(p.clone())
         })
@@ -363,6 +377,7 @@ mod tests {
             display_path: format!("Drive › {target}"),
             drive_id: Some("d".into()),
             ancestor_ids: ancestors.iter().map(|s| s.to_string()).collect(),
+            via_shortcut: false,
         }
     }
 
@@ -372,6 +387,8 @@ mod tests {
             name: p.name.clone(),
             default_length: p.default_length,
             rules: p.rules.clone(),
+            allow_edits: p.allow_edits,
+            ask_before_edits: p.ask_before_edits,
         }
     }
 

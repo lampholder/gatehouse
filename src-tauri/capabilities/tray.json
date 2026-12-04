@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "tray",
-  "description": "The tray popover may read status and the profile list, start, extend and end sessions, and open the main window. Nothing else.",
+  "description": "The tray popover may read status and the profile list, start, extend and end sessions, allow or decline a change Claude asked to make, and open the main window. Nothing else.",
   "windows": [
     "tray"
   ],
@@ -14,6 +14,8 @@
     "allow-extend-session",
     "allow-end-session",
     "allow-open-main",
-    "allow-close-tray"
+    "allow-close-tray",
+    "allow-answer-change",
+    "allow-open-change"
   ]
 }

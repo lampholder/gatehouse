@@ -76,6 +76,7 @@ fn rule(target: &str, kind: TargetKind, effect: Effect, path: &str, ancestors: &
         display_path: path.into(),
         drive_id: None,
         ancestor_ids: ancestors.iter().map(|s| s.to_string()).collect(),
+        via_shortcut: false,
     }
 }
 
@@ -119,7 +120,8 @@ impl T {
             s.google = GoogleStatus::SignedIn {
                 email: "ada@example.com".into(),
                 name: "Ada".into(),
-            }
+            };
+            s.google_can_edit = true;
         });
         let start = Local
             .from_local_datetime(&Local::now().date_naive().and_hms_opt(10, 0, 0).unwrap())
@@ -140,7 +142,13 @@ impl T {
             profiles.clone(),
             drive.clone(),
             audit,
-        );
+        )
+        // An answer has to come within 300ms here, not 50 seconds.
+        .with_approvals(Arc::new(crate::approvals::Approvals::with_times(
+            core.clone(),
+            std::time::Duration::from_millis(300),
+            std::time::Duration::from_secs(60),
+        )));
         Self {
             core,
             clock,
@@ -153,6 +161,12 @@ impl T {
     }
 
     async fn profile(&self, name: &str, rules: Vec<Rule>) -> Profile {
+        self.profile_with(name, rules, None).await
+    }
+
+    /// `edits`: `None` for read-only, `Some(ask)` for edits, asking first or
+    /// not.
+    async fn profile_with(&self, name: &str, rules: Vec<Rule>, edits: Option<bool>) -> Profile {
         let p = self.profiles.create().await.unwrap();
         self.profiles
             .save(ProfileEdit {
@@ -160,6 +174,8 @@ impl T {
                 name: name.into(),
                 default_length: SessionLength::Hour,
                 rules,
+                allow_edits: edits.is_some(),
+                ask_before_edits: edits.unwrap_or(true),
             })
             .await
             .unwrap()
@@ -322,6 +338,8 @@ async fn saved_changes_apply_on_the_next_call() {
             name: "Research".into(),
             default_length: SessionLength::Hour,
             rules: vec![],
+            allow_edits: false,
+            ask_before_edits: true,
         })
         .await
         .unwrap();
@@ -435,6 +453,28 @@ async fn list_roots_gives_the_includes() {
 }
 
 #[tokio::test]
+async fn list_roots_says_when_a_path_is_a_shortcuts() {
+    let t = T::new().await;
+    // The Sales spec, ticked through its shortcut in Roadmap.
+    let mut spec = rule(
+        "x-spec",
+        TargetKind::File,
+        Effect::Include,
+        "Product › Roadmap › Link to spec",
+        &[],
+    );
+    spec.via_shortcut = true;
+    t.start("Spec", vec![spec]).await;
+    let b = body(&t.call(names::LIST_ROOTS, json!({})).await);
+    let root = &b["roots"][0];
+    assert_eq!(root["path"], "Product › Roadmap › Link to spec");
+    assert!(
+        root["path_note"].as_str().unwrap().contains("shortcut"),
+        "{root}"
+    );
+}
+
+#[tokio::test]
 async fn a_profile_with_no_rules_sees_nothing() {
     let t = T::new().await;
     t.start("Empty", Vec::new()).await;
@@ -465,10 +505,18 @@ async fn list_folder_hides_exclusions_and_pages() {
         .map(|i| i["name"].as_str().unwrap())
         .collect();
     assert_eq!(names, ["Budget", "Link to spec"]);
-    assert_eq!(b["hidden"], 1);
+    // Left out without a count: a count would say something's there.
+    assert!(b.get("hidden").is_none());
     assert!(!r.text.contains("Pricing"));
-    // The shortcut shows where it points; reading it is checked separately.
-    assert_eq!(b["items"][1]["shortcutDetails"]["targetId"], "x-spec");
+    assert_eq!(
+        t.last().counts,
+        Some(BTreeMap::from([
+            ("listed".to_owned(), 2),
+            ("hidden".to_owned(), 1)
+        ]))
+    );
+    // The shortcut's target isn't in Research: it's marked, not named.
+    assert_eq!(b["items"][1]["shortcutDetails"]["resolvable"], false);
     let next = b["next_page_token"].as_str().unwrap();
     let b = body(
         &t.call(
@@ -478,7 +526,6 @@ async fn list_folder_hides_exclusions_and_pages() {
         .await,
     );
     assert_eq!(b["items"][0]["name"], "Q1 themes");
-    assert_eq!(b["hidden"], 0);
     assert!(b.get("next_page_token").is_none());
     assert_eq!(
         t.last().counts,
@@ -504,7 +551,42 @@ async fn partly_included_and_excluded_folders_cant_be_listed() {
     assert!(r.is_error && r.text.contains("isn't a folder"));
 }
 
-// -- search ------------------------------------------------------------------------
+// -- search (spec 5.5) --------------------------------------------------------------
+
+fn names_of(b: &Value) -> Vec<String> {
+    b["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["name"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// Every query Google was sent, as the parents or drive it was limited to.
+fn scopes(t: &T) -> Vec<SearchScope> {
+    t.drive
+        .searches
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|q| q.scope.clone())
+        .collect()
+}
+
+/// Every page of a search, following the tokens.
+async fn search_all(t: &T, mut args: Value) -> Vec<String> {
+    let mut out = Vec::new();
+    loop {
+        let r = t.call(names::SEARCH, args.clone()).await;
+        assert!(!r.is_error, "{}", r.text);
+        let b = body(&r);
+        out.extend(names_of(&b));
+        match b["next_page_token"].as_str() {
+            Some(tk) => args["page_token"] = json!(tk),
+            None => return out,
+        }
+    }
+}
 
 #[tokio::test]
 async fn search_returns_only_allowed_results() {
@@ -516,17 +598,12 @@ async fn search_returns_only_allowed_results() {
         .await;
     assert!(!r.is_error, "{}", r.text);
     let b = body(&r);
-    let names: Vec<_> = b["results"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|i| i["name"].as_str().unwrap())
-        .collect();
-    // The shortcut to Sales spec resolves to a target outside the profile.
-    assert_eq!(names, ["Budget", "Q1 themes"]);
-    let examined = b["examined"].as_u64().unwrap();
-    assert!(examined > 1);
-    assert_eq!(b["returned"], 2);
+    // The shortcut is in Roadmap but its target isn't: marked, not named.
+    assert_eq!(names_of(&b), ["Budget", "Link to spec", "Q1 themes"]);
+    assert_eq!(b["results"][1]["shortcutDetails"]["resolvable"], false);
+    assert_eq!(b["returned"], 3);
+    // Nothing that counts what's outside the profile.
+    assert!(b.get("examined").is_none() && b.get("next_page_token").is_none());
     for hidden in [
         "Secret price",
         "Sales spec",
@@ -536,17 +613,30 @@ async fn search_returns_only_allowed_results() {
     ] {
         assert!(!r.text.contains(hidden), "{hidden} leaked");
     }
+    // Google was only asked about Roadmap, and Pricing was never walked.
+    assert_eq!(scopes(&t), [SearchScope::Parents(vec!["f-roadmap".into()])]);
+    assert_eq!(
+        *t.drive.walks.lock().unwrap(),
+        [vec!["f-roadmap".to_owned()]]
+    );
     let rec = t.last();
-    assert_eq!(rec.decision.as_deref(), Some("filtered"));
+    assert_eq!(rec.decision.as_deref(), Some("allow"));
     assert_eq!(
         rec.counts,
         Some(BTreeMap::from([
-            ("examined".to_owned(), examined as u64),
-            ("returned".to_owned(), 2)
+            ("examined".to_owned(), 3),
+            ("returned".to_owned(), 3)
         ]))
     );
     assert_eq!(rec.query_len, Some(1));
-    assert_eq!(rec.file_ids, vec!["x-budget".to_owned(), "x-q1".to_owned()]);
+    assert_eq!(
+        rec.file_ids,
+        vec![
+            "x-budget".to_owned(),
+            "s-spec".to_owned(),
+            "x-q1".to_owned()
+        ]
+    );
 }
 
 #[tokio::test]
@@ -589,47 +679,316 @@ async fn search_fulltext_finds_content() {
     assert_eq!(b["results"][0]["id"], "x-q1");
 }
 
+/// Inside: Work › A › B › C › "match deep"; Work › "match top".
+/// Outside: 30 "match" docs in My Drive and a "match" doc in another drive.
+fn crowded() -> FakeDrive {
+    let mut d = FakeDrive::new()
+        .drive("d-other", "Other")
+        .folder("f-work", "Work", fake::ROOT)
+        .folder("f-a", "A", "f-work")
+        .folder("f-b", "B", "f-a")
+        .folder("f-c", "C", "f-b")
+        .doc("x-deep", "match deep", "f-c", "needle")
+        .doc("x-top", "match top", "f-work", "needle")
+        .doc("x-far", "match far", "d-other", "needle");
+    for i in 0..30 {
+        d = d.doc(
+            &format!("x-out{i}"),
+            &format!("match out {i}"),
+            fake::ROOT,
+            "needle",
+        );
+    }
+    d
+}
+
+fn work() -> Vec<Rule> {
+    vec![rule(
+        "f-work",
+        TargetKind::Folder,
+        Effect::Include,
+        "Work",
+        &[],
+    )]
+}
+
 #[tokio::test]
-async fn search_pages_with_its_own_token() {
-    let mut d = FakeDrive::new().drive("d", "D");
+async fn search_asks_google_only_about_the_profile() {
+    let t = T::with_drive(crowded()).await;
+    t.start("Work", work()).await;
+    for (mode, query) in [("name", "match"), ("fulltext", "needle")] {
+        let r = t
+            .call(
+                names::SEARCH,
+                json!({"query": query, "mode": mode, "max_results": 5}),
+            )
+            .await;
+        let b = body(&r);
+        let mut got = names_of(&b);
+        got.sort();
+        // Three folders down is found too; nothing outside comes back, and
+        // with nothing more in scope there's no token.
+        assert_eq!(got, ["match deep", "match top"], "{mode}");
+        assert!(b.get("next_page_token").is_none(), "{mode}");
+        assert!(!r.text.contains("out"));
+        // Nothing was dropped, because nothing outside was asked about.
+        assert_eq!(t.last().decision.as_deref(), Some("allow"));
+    }
+    let tree: Vec<String> = ["f-work", "f-a", "f-b", "f-c"].map(String::from).into();
+    for s in scopes(&t) {
+        assert_eq!(s, SearchScope::Parents(tree.clone()));
+    }
+    // The tree was walked once, for both searches.
+    assert_eq!(t.drive.walks.lock().unwrap().len(), 4);
+}
+
+#[tokio::test]
+async fn search_in_a_shared_drive_stays_in_it() {
+    let mut d = FakeDrive::new().drive("d", "D").drive("d-x", "X");
     for i in 0..7 {
         d = d.doc(&format!("x{i}"), &format!("report {i}"), "d", "");
     }
+    d = d.doc("x-other", "report elsewhere", "d-x", "");
     let t = T::with_drive(d).await;
     t.start(
         "All of D",
         vec![rule("d", TargetKind::Drive, Effect::Include, "D", &[])],
     )
     .await;
-    let mut seen = Vec::new();
-    let mut token: Option<String> = None;
-    loop {
-        let mut args = json!({"query": "report", "max_results": 3});
-        if let Some(tk) = &token {
-            args["page_token"] = json!(tk);
-        }
-        let b = body(&t.call(names::SEARCH, args).await);
-        for r in b["results"].as_array().unwrap() {
-            seen.push(r["name"].as_str().unwrap().to_owned());
-        }
-        match b["next_page_token"].as_str() {
-            Some(tk) => token = Some(tk.to_owned()),
-            None => break,
-        }
-    }
+    let seen = search_all(&t, json!({"query": "report", "max_results": 3})).await;
     assert_eq!(
         seen,
         (0..7).map(|i| format!("report {i}")).collect::<Vec<_>>()
     );
-    // One whole shared drive and nothing else: searched within that drive.
     assert!(
-        t.drive
-            .searches
-            .lock()
-            .unwrap()
+        scopes(&t)
             .iter()
-            .all(|q| q.scope == SearchScope::Drive("d".into()))
+            .all(|s| *s == SearchScope::Drive("d".into()))
     );
+    // A whole drive needs no walk.
+    assert!(t.drive.walks.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_big_tree_is_searched_in_groups_without_duplicates() {
+    // 60 folders under Work, each with one match.
+    let mut d = FakeDrive::new().folder("f-work", "Work", fake::ROOT);
+    for i in 0..60 {
+        d = d.folder(&format!("f{i}"), &format!("F{i}"), "f-work").doc(
+            &format!("x{i}"),
+            &format!("hit {i:02}"),
+            &format!("f{i}"),
+            "",
+        );
+    }
+    let t = T::with_drive(d).await;
+    t.start("Work", work()).await;
+    let mut seen = search_all(
+        &t,
+        json!({"query": "hit", "mode": "name", "max_results": 7}),
+    )
+    .await;
+    let n = seen.len();
+    seen.sort();
+    seen.dedup();
+    assert_eq!(seen.len(), n, "duplicates");
+    assert_eq!(n, 60);
+    let groups = scopes(&t);
+    assert!(groups.iter().all(|s| match s {
+        SearchScope::Parents(p) => p.len() <= crate::drive::PARENTS_PER_QUERY,
+        SearchScope::Drive(_) => false,
+    }));
+    let distinct: HashSet<String> = groups.iter().map(|s| format!("{s:?}")).collect();
+    assert_eq!(distinct.len(), 2, "61 folders in two groups");
+}
+
+#[tokio::test]
+async fn exclusions_are_not_searched_but_includes_under_them_are() {
+    let d = crowded()
+        .folder("f-secret", "Secret", "f-work")
+        .doc("x-secret", "match secret", "f-secret", "")
+        .folder("f-ok", "OK", "f-secret")
+        .doc("x-ok", "match ok", "f-ok", "");
+    let t = T::with_drive(d).await;
+    let mut rules = work();
+    rules.push(rule(
+        "f-secret",
+        TargetKind::Folder,
+        Effect::Exclude,
+        "Work › Secret",
+        &["f-work"],
+    ));
+    rules.push(rule(
+        "f-ok",
+        TargetKind::Folder,
+        Effect::Include,
+        "Work › Secret › OK",
+        &["f-work", "f-secret"],
+    ));
+    t.start("Work", rules).await;
+    let mut got = search_all(&t, json!({"query": "match", "mode": "name"})).await;
+    got.sort();
+    assert_eq!(got, ["match deep", "match ok", "match top"]);
+    let asked = format!("{:?}{:?}", scopes(&t), t.drive.walks.lock().unwrap());
+    assert!(!asked.contains("f-secret"), "{asked}");
+}
+
+#[tokio::test]
+async fn page_tokens_only_work_where_they_were_given() {
+    let t = T::with_drive(crowded()).await;
+    let p = t.start("Work", work()).await;
+    let args = json!({"query": "match", "mode": "name", "max_results": 1});
+    let b = body(&t.call(names::SEARCH, args.clone()).await);
+    let token = b["next_page_token"].as_str().unwrap().to_owned();
+    let next = |tk: &str| {
+        let mut a = args.clone();
+        a["page_token"] = json!(tk);
+        a
+    };
+    // It works as given.
+    assert!(!t.call(names::SEARCH, next(&token)).await.is_error);
+    // Not edited.
+    let (body64, tag) = token.split_once('.').unwrap();
+    let mut forged = body64.to_owned();
+    forged.push('A');
+    for bad in [
+        format!("{forged}.{tag}"),
+        "made-up".to_owned(),
+        format!("{body64}.AAAA"),
+    ] {
+        let r = t.call(names::SEARCH, next(&bad)).await;
+        assert!(r.is_error);
+        assert!(r.text.ends_with(search::BAD_TOKEN), "{}", r.text);
+    }
+    // Not for another query.
+    let mut other = next(&token);
+    other["query"] = json!("matc");
+    assert!(t.call(names::SEARCH, other).await.is_error);
+    // Not in another session.
+    let b = body(&t.call(names::SEARCH, args.clone()).await);
+    let token = b["next_page_token"].as_str().unwrap().to_owned();
+    t.sessions.end();
+    t.advance(Duration::seconds(5));
+    let p = t.profiles.get(&p.id).await.unwrap();
+    t.sessions.start(&p, SessionLength::Hour).unwrap();
+    assert!(t.call(names::SEARCH, next(&token)).await.is_error);
+    let b = body(&t.call(names::SEARCH, args.clone()).await);
+    let token = b["next_page_token"].as_str().unwrap().to_owned();
+    // Not after the profile changes.
+    t.profiles
+        .save(ProfileEdit {
+            id: p.id.clone(),
+            name: "Work".into(),
+            default_length: SessionLength::Hour,
+            rules: {
+                let mut r = work();
+                r.push(rule(
+                    "f-c",
+                    TargetKind::Folder,
+                    Effect::Exclude,
+                    "Work › A › B › C",
+                    &["f-work", "f-a", "f-b"],
+                ));
+                r
+            },
+            allow_edits: false,
+            ask_before_edits: true,
+        })
+        .await
+        .unwrap();
+    assert!(t.call(names::SEARCH, next(&token)).await.is_error);
+}
+
+#[tokio::test]
+async fn files_included_on_their_own_are_matched_without_a_query() {
+    let t = T::with_drive(crowded()).await;
+    t.start(
+        "Two files",
+        vec![
+            rule(
+                "x-top",
+                TargetKind::File,
+                Effect::Include,
+                "Work › match top",
+                &[],
+            ),
+            rule(
+                "x-out3",
+                TargetKind::File,
+                Effect::Include,
+                "match out 3",
+                &[],
+            ),
+        ],
+    )
+    .await;
+    let mut got = search_all(&t, json!({"query": "needle"})).await;
+    got.sort();
+    assert_eq!(got, ["match out 3", "match top"]);
+    let got = search_all(&t, json!({"query": "OUT 3", "mode": "name"})).await;
+    assert_eq!(got, ["match out 3"]);
+    assert!(search_all(&t, json!({"query": "nothing"})).await.is_empty());
+    assert!(scopes(&t).is_empty());
+}
+
+#[tokio::test]
+async fn overlapping_roots_give_each_result_once() {
+    let t = T::with_drive(crowded()).await;
+    let mut rules = work();
+    // Inside Work already, with nothing excluded between.
+    rules.push(rule(
+        "f-b",
+        TargetKind::Folder,
+        Effect::Include,
+        "Work › A › B",
+        &[],
+    ));
+    rules.push(rule(
+        "x-deep",
+        TargetKind::File,
+        Effect::Include,
+        "match deep",
+        &[],
+    ));
+    t.start("Work", rules).await;
+    let mut got = search_all(&t, json!({"query": "match", "mode": "name"})).await;
+    got.sort();
+    assert_eq!(got, ["match deep", "match top"]);
+    // B was covered by Work's walk, not walked again.
+    assert_eq!(t.drive.walks.lock().unwrap().len(), 4);
+}
+
+#[tokio::test]
+async fn a_walk_that_stops_early_says_so() {
+    let mut d = FakeDrive::new().folder("f-work", "Work", fake::ROOT);
+    for i in 0..=search::MAX_FOLDERS {
+        d = d.folder(&format!("f{i}"), "F", "f-work");
+    }
+    d = d.doc("x-top", "match top", "f-work", "");
+    let t = T::with_drive(d).await;
+    t.start("Work", work()).await;
+    let b = body(
+        &t.call(names::SEARCH, json!({"query": "match", "mode": "name"}))
+            .await,
+    );
+    assert_eq!(names_of(&b), ["match top"]);
+    assert!(
+        b["notes"][0]
+            .as_str()
+            .unwrap()
+            .contains("incomplete under Work")
+    );
+
+    // A Drive error while walking: fewer results, never a wider query.
+    let t = T::with_drive(crowded()).await;
+    t.drive.failing.lock().unwrap().push("f-a".into());
+    t.start("Work", work()).await;
+    let b = body(
+        &t.call(names::SEARCH, json!({"query": "match", "mode": "name"}))
+            .await,
+    );
+    assert_eq!(names_of(&b), ["match top"]);
+    assert!(b["notes"][0].as_str().unwrap().contains("incomplete"));
 }
 
 #[tokio::test]
@@ -637,7 +996,7 @@ async fn search_with_nothing_included_asks_google_nothing() {
     let t = T::new().await;
     t.start("Empty", vec![]).await;
     let b = body(&t.call(names::SEARCH, json!({"query": "e"})).await);
-    assert_eq!(b, json!({"results": [], "examined": 0, "returned": 0}));
+    assert_eq!(b, json!({"results": [], "returned": 0}));
     assert!(t.drive.searches.lock().unwrap().is_empty());
 }
 
@@ -676,6 +1035,160 @@ async fn metadata_is_fetched_fresh() {
     );
     assert_eq!(b["name"], "Q1 themes v2");
     assert_eq!(t.drive.gets("x-q1"), 2);
+}
+
+#[tokio::test]
+async fn metadata_names_only_parents_inside_the_profile() {
+    let t = T::new().await;
+    // Roadmap in: Q1's parent is Roadmap, which is in. Product isn't.
+    t.start("Research", research()).await;
+    let b = body(
+        &t.call(names::GET_METADATA, json!({"file_id": "x-q1"}))
+            .await,
+    );
+    assert_eq!(b["parents"], json!(["f-roadmap"]));
+    assert!(b.get("driveId").is_none(), "{b}");
+    // Roadmap itself: its parent is the Product drive, outside.
+    let b = body(
+        &t.call(names::GET_METADATA, json!({"file_id": "f-roadmap"}))
+            .await,
+    );
+    assert!(b.get("parents").is_none(), "{b}");
+    assert!(b.get("driveId").is_none(), "{b}");
+    t.sessions.end();
+
+    // A file on its own: nothing above it is named.
+    let diary = rule(
+        "x-diary",
+        TargetKind::File,
+        Effect::Include,
+        "Diary",
+        &[fake::ROOT],
+    );
+    t.start("Diary", vec![diary]).await;
+    let b = body(
+        &t.call(names::GET_METADATA, json!({"file_id": "x-diary"}))
+            .await,
+    );
+    assert_eq!(b["name"], "Diary");
+    assert!(b.get("parents").is_none(), "{b}");
+    t.sessions.end();
+
+    // The whole drive: its id and the parent are both in.
+    let product = rule(
+        "d-product",
+        TargetKind::Drive,
+        Effect::Include,
+        "Product",
+        &[],
+    );
+    t.start("Product", vec![product]).await;
+    let b = body(
+        &t.call(names::GET_METADATA, json!({"file_id": "x-q1"}))
+            .await,
+    );
+    assert_eq!(b["parents"], json!(["f-roadmap"]));
+    assert_eq!(b["driveId"], "d-product");
+}
+
+#[tokio::test]
+async fn shortcuts_to_outside_the_profile_say_nothing_about_their_target() {
+    let t = T::new().await;
+    // Roadmap holds a shortcut to the Sales spec, which isn't in Research.
+    t.start("Research", research()).await;
+    let b = body(
+        &t.call(names::LIST_FOLDER, json!({"folder_id": "f-roadmap"}))
+            .await,
+    );
+    let s = b["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == "s-spec")
+        .unwrap()
+        .clone();
+    assert_eq!(s["shortcutDetails"]["resolvable"], false, "{s}");
+    assert!(!s.to_string().contains("x-spec"), "{s}");
+    assert!(s.get("webViewLink").is_none(), "{s}");
+    // Other items carry Drive's link.
+    let q1 = b["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == "x-budget")
+        .unwrap();
+    assert_eq!(q1["webViewLink"], "https://drive.example/x-budget");
+    // Opening it says why.
+    let r = t.call(names::READ_FILE, json!({"file_id": "s-spec"})).await;
+    assert!(r.is_error);
+    assert!(
+        r.text.ends_with(&format!("s-spec {SHORTCUT_OUTSIDE}")),
+        "{}",
+        r.text
+    );
+    assert_eq!(t.last().reason.as_deref(), Some("no_matching_rule"));
+    // A shortcut outside the profile gets the plain refusal.
+    let r = t.call(names::READ_FILE, json!({"file_id": "x-spec"})).await;
+    assert!(r.text.ends_with(&format!("x-spec {REFUSED}")), "{}", r.text);
+    t.sessions.end();
+
+    // With Specs in too, the shortcut is listed in full.
+    let mut rules = research();
+    rules.push(rule(
+        "f-specs",
+        TargetKind::Folder,
+        Effect::Include,
+        "Sales › Specs",
+        &["d-sales"],
+    ));
+    t.start("Both", rules).await;
+    let b = body(
+        &t.call(names::LIST_FOLDER, json!({"folder_id": "f-roadmap"}))
+            .await,
+    );
+    let s = b["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == "s-spec")
+        .unwrap();
+    assert_eq!(s["shortcutDetails"]["targetId"], "x-spec", "{s}");
+    let b = body(
+        &t.call(names::GET_METADATA, json!({"file_id": "s-spec"}))
+            .await,
+    );
+    assert_eq!(b["id"], "x-spec");
+    assert_eq!(b["webViewLink"], "https://drive.example/x-spec");
+}
+
+#[tokio::test]
+async fn docs_come_back_without_escapes_or_byte_order_marks() {
+    let d = drive()
+        .doc(
+            "x-esc",
+            "Escaped",
+            "f-roadmap",
+            "\u{feff}Hello\\! 1\\. `a\\!`\n[x](https\\://e.com/a\\_b?c\\=1) \\$5 \\<b\\>\n\u{feff}",
+        )
+        .file(
+            "x-bom",
+            "Bom.txt",
+            "text/plain",
+            &["f-roadmap"],
+            Some("\u{feff}plain\\!"),
+        );
+    let t = T::with_drive(d).await;
+    t.start("Research", research()).await;
+    let r = t.call(names::READ_FILE, json!({"file_id": "x-esc"})).await;
+    assert!(
+        r.text
+            .contains("---\nHello! 1. `a\\!`\n[x](https://e.com/a_b?c=1) $5 <b>\n\n--- END"),
+        "{}",
+        r.text
+    );
+    // A plain file loses the mark but keeps its backslashes.
+    let r = t.call(names::READ_FILE, json!({"file_id": "x-bom"})).await;
+    assert!(r.text.contains("---\nplain\\!\n--- END"), "{}", r.text);
 }
 
 #[tokio::test]
@@ -827,19 +1340,6 @@ fn small_helpers() {
     assert_eq!(csv_field("a"), "a");
     assert_eq!(csv_field("a,b"), "\"a,b\"");
     assert_eq!(csv_field("line\nbreak"), "\"line\nbreak\"");
-    let c = Cursor {
-        token: Some("ab:c".into()),
-        skip: 4,
-    };
-    assert_eq!(Cursor::parse(&c.encode()), Some(c));
-    assert_eq!(
-        Cursor::parse("g1:0:"),
-        Some(Cursor {
-            token: None,
-            skip: 0
-        })
-    );
-    assert_eq!(Cursor::parse("nope"), None);
     let _ = FOLDER_MIME;
 }
 
@@ -890,4 +1390,511 @@ async fn nothing_goes_through_while_the_audit_log_cant_be_written() {
     let r = t.call(names::READ_FILE, json!({"file_id": "x-q1"})).await;
     assert!(r.text.contains("themes"));
     assert!(t.gate.audit().verify().intact);
+}
+
+#[tokio::test]
+async fn one_tab_of_a_sheet() {
+    let t = T::new().await;
+    t.start("Research", research()).await;
+    let r = t
+        .call(
+            names::READ_FILE,
+            json!({"file_id": "x-budget", "tab": "Notes"}),
+        )
+        .await;
+    assert!(!r.is_error, "{}", r.text);
+    assert!(
+        r.text.contains("## Tab: Notes\n\"He said \"\"no\"\"\"\n"),
+        "{}",
+        r.text
+    );
+    assert!(!r.text.contains("Travel"), "{}", r.text);
+    // Reading every tab says how to read one.
+    let r = t
+        .call(names::READ_FILE, json!({"file_id": "x-budget"}))
+        .await;
+    assert!(
+        r.text
+            .contains("Pass tab to read just one: \"2026\", \"Notes\"."),
+        "{}",
+        r.text
+    );
+
+    let r = t
+        .call(
+            names::READ_FILE,
+            json!({"file_id": "x-budget", "tab": "2025"}),
+        )
+        .await;
+    assert!(r.is_error);
+    assert!(
+        r.text
+            .contains("no tab called \"2025\". Its tabs: \"2026\", \"Notes\"."),
+        "{}",
+        r.text
+    );
+    let r = t
+        .call(names::READ_FILE, json!({"file_id": "x-q1", "tab": "Notes"}))
+        .await;
+    assert!(r.is_error);
+    assert!(
+        r.text.contains("only applies to Google Sheets"),
+        "{}",
+        r.text
+    );
+}
+
+#[test]
+fn chunks_end_at_a_row() {
+    let c = |s: &str| s.chars().collect::<Vec<_>>();
+    let text = c("ab\ncd\nef");
+    // Back to the last line break that fits.
+    assert_eq!(chunk_end(&text, 0, 5, false), 3);
+    assert_eq!(chunk_end(&text, 0, 6, false), 6);
+    assert_eq!(chunk_end(&text, 3, 4, false), 6);
+    // The rest fits: no pulling back.
+    assert_eq!(chunk_end(&text, 3, 50, false), 8);
+    // One long line is cut where it must be.
+    assert_eq!(chunk_end(&c("abcdef\ng"), 0, 4, false), 4);
+    // A break inside a quoted cell isn't a row break.
+    let csv = c("a,\"x\ny\"\nb,c\nd");
+    assert_eq!(chunk_end(&csv, 0, 7, true), 7);
+    assert_eq!(chunk_end(&csv, 0, 10, true), 8);
+    // Not a Sheet: any line break will do.
+    assert_eq!(chunk_end(&csv, 0, 7, false), 5);
+    // A tab heading with a quote in its name doesn't upset the count.
+    let tabs = c("## Tab: Bob\"s\na,b\n\n## Tab: X\nc,\"d\ne\"\nf");
+    assert_eq!(chunk_end(&tabs, 0, 30, true), 29);
+    // The cell holding a line break stays whole.
+    assert_eq!(chunk_end(&tabs, 0, 34, true), 29);
+    assert_eq!(chunk_end(&tabs, 0, 37, true), 37);
+}
+
+// -- Edits (phase 6) ----------------------------------------------------------
+
+/// Research, with edits on: `ask` says whether each change waits for Allow.
+async fn editing(ask: bool) -> T {
+    let t = T::new().await;
+    let p = t.profile_with("Research", research(), Some(ask)).await;
+    t.sessions.start(&p, SessionLength::Hour).unwrap();
+    t
+}
+
+fn q1_edit(find: &str, replace: &str) -> Value {
+    json!({"file_id": "x-q1", "find": find, "replace": replace})
+}
+
+#[tokio::test]
+async fn a_read_only_profile_changes_nothing() {
+    let t = T::new().await;
+    t.start("Research", research()).await;
+    for (tool, args) in [
+        (names::EDIT_DOC, q1_edit("Speed", "Pace")),
+        (
+            names::WRITE_SHEET,
+            json!({"file_id": "x-budget", "range": "A1", "values": [["x"]]}),
+        ),
+        (
+            names::CREATE_FILE,
+            json!({"folder_id": "f-roadmap", "name": "N", "kind": "doc", "content": "x"}),
+        ),
+    ] {
+        let r = t.call(tool, args).await;
+        assert!(r.is_error);
+        assert!(r.text.ends_with(write::EDITS_OFF), "{}", r.text);
+        assert_eq!(t.last().reason.as_deref(), Some("edits_off"));
+    }
+    assert!(t.drive.writes().is_empty());
+    let status = t.call(names::GATEHOUSE_STATUS, json!({})).await.text;
+    assert!(status.contains("Access: read-only"), "{status}");
+}
+
+#[tokio::test]
+async fn edits_need_googles_edit_access() {
+    let t = editing(false).await;
+    t.core.update(|s| s.google_can_edit = false);
+    let r = t.call(names::EDIT_DOC, q1_edit("Speed", "Pace")).await;
+    assert!(r.text.ends_with(write::NO_EDIT_ACCESS), "{}", r.text);
+    assert_eq!(t.last().reason.as_deref(), Some("needs_edit_access"));
+    let status = t.call(names::GATEHOUSE_STATUS, json!({})).await.text;
+    assert!(status.contains("doesn't have edit access"), "{status}");
+    assert!(t.drive.writes().is_empty());
+}
+
+#[tokio::test]
+async fn a_doc_is_changed_in_place() {
+    let t = editing(false).await;
+    let r = t.call(names::EDIT_DOC, q1_edit("Speed", "Pace")).await;
+    assert!(!r.is_error, "{}", r.text);
+    assert!(
+        r.text
+            .starts_with("[Gatehouse] profile: Research · read and edit · ends"),
+        "{}",
+        r.text
+    );
+    assert!(
+        r.text
+            .contains("Changed \"Q1 themes\": replaced a passage of 5 characters with 4")
+    );
+    assert!(r.text.contains("Link: https://drive.example/x-q1"));
+    assert_eq!(
+        t.drive.text_of("x-q1").unwrap(),
+        "# Themes\nPace and trust.\n"
+    );
+    let a = t.last_activity();
+    assert_eq!(
+        (a.entry.decision.as_deref(), a.entry.reason.as_deref()),
+        (Some("allow"), Some("rule_include"))
+    );
+    assert_eq!(a.entry.rule_id.as_deref(), Some("r-f-roadmap"));
+    assert_eq!(a.sent.as_deref(), Some("find:\nSpeed\n\nreplace:\nPace"));
+    // Appending, then deleting.
+    t.call(
+        names::EDIT_DOC,
+        json!({"file_id": "x-q1", "replace": "More."}),
+    )
+    .await;
+    assert_eq!(
+        t.drive.text_of("x-q1").unwrap(),
+        "# Themes\nPace and trust.More.\n"
+    );
+    t.call(names::EDIT_DOC, q1_edit("More.", "")).await;
+    assert_eq!(
+        t.drive.text_of("x-q1").unwrap(),
+        "# Themes\nPace and trust.\n"
+    );
+    let status = t.call(names::GATEHOUSE_STATUS, json!({})).await.text;
+    assert!(
+        status.contains("Access: read and edit (changes go ahead without asking)"),
+        "{status}"
+    );
+}
+
+#[tokio::test]
+async fn edits_stay_inside_the_profile() {
+    let t = editing(false).await;
+    // Outside, and excluded.
+    for id in ["x-spec", "x-price"] {
+        let r = t
+            .call(
+                names::EDIT_DOC,
+                json!({"file_id": id, "find": "s", "replace": "x"}),
+            )
+            .await;
+        assert!(r.text.ends_with(&format!("{id} {REFUSED}")), "{}", r.text);
+    }
+    // Nor can a file be made in an excluded folder or outside.
+    for folder in ["f-pricing", "f-specs"] {
+        let r = t
+            .call(
+                names::CREATE_FILE,
+                json!({"folder_id": folder, "name": "N", "kind": "text", "content": "x"}),
+            )
+            .await;
+        assert!(
+            r.text.ends_with(&format!("{folder} {REFUSED}")),
+            "{}",
+            r.text
+        );
+    }
+    assert!(t.drive.writes().is_empty());
+}
+
+#[tokio::test]
+async fn nothing_is_written_where_outsiders_can_read() {
+    for (who, code) in [
+        ("anyone", "anyone_with_link"),
+        ("domain:partner.example", "other_domain"),
+        ("friend@partner.example", "outside_person"),
+    ] {
+        // Shared on the folder: the Doc inside inherits it.
+        let t = T::with_drive(drive().share("f-roadmap", who)).await;
+        let p = t.profile_with("Research", research(), Some(false)).await;
+        t.sessions.start(&p, SessionLength::Hour).unwrap();
+        let r = t.call(names::EDIT_DOC, q1_edit("Speed", "Pace")).await;
+        assert!(r.is_error);
+        assert!(
+            r.text
+                .contains("Gatehouse only writes where nobody outside"),
+            "{}",
+            r.text
+        );
+        let e = t.last();
+        assert_eq!(e.reason.as_deref(), Some("shared_externally"));
+        assert_eq!(e.detail.as_deref(), Some(code));
+        let r = t
+            .call(
+                names::CREATE_FILE,
+                json!({"folder_id": "f-roadmap", "name": "N", "kind": "text", "content": "x"}),
+            )
+            .await;
+        assert!(r.is_error, "{who}");
+        assert!(t.drive.writes().is_empty(), "{who}");
+    }
+    // Colleagues are fine.
+    let t = T::with_drive(drive().share("f-roadmap", "bob@example.com")).await;
+    let p = t.profile_with("Research", research(), Some(false)).await;
+    t.sessions.start(&p, SessionLength::Hour).unwrap();
+    assert!(
+        !t.call(names::EDIT_DOC, q1_edit("Speed", "Pace"))
+            .await
+            .is_error
+    );
+
+    // Can't tell who can see it: no.
+    let t = editing(false).await;
+    t.drive.permissions_fail.lock().unwrap().push("x-q1".into());
+    t.call(names::EDIT_DOC, q1_edit("Speed", "Pace")).await;
+    assert_eq!(t.last().reason.as_deref(), Some("sharing_unknown"));
+    assert!(t.drive.writes().is_empty());
+}
+
+#[tokio::test]
+async fn doc_edits_explain_what_went_wrong() {
+    let t = editing(false).await;
+    let r = t.call(names::EDIT_DOC, q1_edit("**Speed**", "x")).await;
+    assert!(r.text.contains("find isn't in the Doc"), "{}", r.text);
+    let r = t.call(names::EDIT_DOC, q1_edit("e", "x")).await;
+    assert!(r.text.contains("times in the Doc"), "{}", r.text);
+    let r = t
+        .call(
+            names::EDIT_DOC,
+            json!({"file_id": "x-budget", "find": "a", "replace": "b"}),
+        )
+        .await;
+    assert!(r.text.contains("only changes Google Docs"), "{}", r.text);
+    let r = t
+        .call(names::EDIT_DOC, json!({"file_id": "x-q1", "replace": ""}))
+        .await;
+    assert!(r.is_error);
+    assert!(t.drive.writes().is_empty());
+}
+
+#[tokio::test]
+async fn a_change_waits_for_the_users_allow() {
+    let t = editing(true).await;
+    let args = q1_edit("Speed", "Pace");
+    // No answer in time: nothing changes, and Claude is told to ask again.
+    let r = t.call(names::EDIT_DOC, args.clone()).await;
+    assert!(r.is_error);
+    assert!(
+        r.text.contains("waiting for the user to allow it"),
+        "{}",
+        r.text
+    );
+    let e = t.last();
+    assert_eq!(
+        (e.decision.as_deref(), e.reason.as_deref()),
+        (Some("pending"), Some("awaiting_approval"))
+    );
+    assert!(t.drive.writes().is_empty());
+    // The user sees what it would do.
+    let v = t.core.snapshot().approvals[0].clone();
+    assert_eq!(
+        (v.tool.as_str(), v.target.as_str()),
+        ("edit_doc", "Q1 themes")
+    );
+    assert_eq!(
+        (v.removed.as_deref(), v.added.as_deref()),
+        (Some("Speed"), Some("Pace"))
+    );
+    assert_eq!(v.link.as_deref(), Some("https://drive.example/x-q1"));
+    t.gate.approvals().answer(v.id, true).unwrap();
+    // A different change doesn't ride on that answer.
+    let r = t.call(names::EDIT_DOC, q1_edit("trust", "faith")).await;
+    assert!(r.text.contains("waiting"), "{}", r.text);
+    // The same call goes through.
+    let r = t.call(names::EDIT_DOC, args.clone()).await;
+    assert!(!r.is_error, "{}", r.text);
+    assert_eq!(t.last().reason.as_deref(), Some("approved_by_user"));
+    assert_eq!(
+        t.drive.text_of("x-q1").unwrap(),
+        "# Themes\nPace and trust.\n"
+    );
+    let status = t.call(names::GATEHOUSE_STATUS, json!({})).await.text;
+    assert!(
+        status.contains("each change waits for the user to allow it"),
+        "{status}"
+    );
+}
+
+#[tokio::test]
+async fn an_answer_in_time_needs_no_second_call() {
+    let t = Arc::new(editing(true).await);
+    let asking = tokio::spawn({
+        let t = t.clone();
+        async move { t.call(names::EDIT_DOC, q1_edit("Speed", "Pace")).await }
+    });
+    let id = loop {
+        if let Some(v) = t.core.snapshot().approvals.first() {
+            break v.id;
+        }
+        tokio::task::yield_now().await;
+    };
+    t.gate.approvals().answer(id, false).unwrap();
+    let r = asking.await.unwrap();
+    assert!(r.text.ends_with(write::DECLINED), "{}", r.text);
+    assert_eq!(t.last().reason.as_deref(), Some("denied_by_user"));
+    assert!(t.drive.writes().is_empty());
+}
+
+#[tokio::test]
+async fn a_doc_that_moved_on_while_waiting_isnt_overwritten() {
+    let t = editing(true).await;
+    let args = q1_edit("Speed", "Pace");
+    t.call(names::EDIT_DOC, args.clone()).await;
+    let id = t.core.snapshot().approvals[0].id;
+    t.gate.approvals().answer(id, true).unwrap();
+    // Someone else edits it before Claude asks again; this read sees the
+    // new revision, so it goes through on that one...
+    t.drive.bump_revision("x-q1");
+    let r = t.call(names::EDIT_DOC, args.clone()).await;
+    assert!(!r.is_error, "{}", r.text);
+    // ...but a change between reading and writing is refused.
+    let t = Arc::new(editing(true).await);
+    let asking = tokio::spawn({
+        let t = t.clone();
+        async move { t.call(names::EDIT_DOC, q1_edit("Speed", "Pace")).await }
+    });
+    let id = loop {
+        if let Some(v) = t.core.snapshot().approvals.first() {
+            break v.id;
+        }
+        tokio::task::yield_now().await;
+    };
+    t.drive.bump_revision("x-q1");
+    t.gate.approvals().answer(id, true).unwrap();
+    let r = asking.await.unwrap();
+    assert!(
+        r.text.contains("The Doc changed since Gatehouse read it"),
+        "{}",
+        r.text
+    );
+    assert_eq!(t.last().reason.as_deref(), Some("write_conflict"));
+}
+
+#[tokio::test]
+async fn a_new_session_refuses_what_was_waiting() {
+    let t = editing(true).await;
+    t.call(names::EDIT_DOC, q1_edit("Speed", "Pace")).await;
+    assert_eq!(t.core.snapshot().approvals.len(), 1);
+    t.gate.session_changed();
+    assert!(t.core.snapshot().approvals.is_empty());
+}
+
+#[tokio::test]
+async fn cells_are_written_as_given() {
+    let t = editing(false).await;
+    let r = t
+        .call(
+            names::WRITE_SHEET,
+            json!({"file_id": "x-budget", "range": "'2026'!A3", "values": [["Hotel", "=IMPORTXML(\"x\")"]]}),
+        )
+        .await;
+    assert!(!r.is_error, "{}", r.text);
+    assert!(
+        r.text.contains("Wrote 2 cells to '2026'!A3 in \"Budget\""),
+        "{}",
+        r.text
+    );
+    let tabs = t.drive.sheet_of("x-budget").unwrap();
+    assert_eq!(tabs[0].rows[2], vec!["Hotel", "=IMPORTXML(\"x\")"]);
+    let r = t
+        .call(
+            names::WRITE_SHEET,
+            json!({"file_id": "x-q1", "range": "A1", "values": [["x"]]}),
+        )
+        .await;
+    assert!(r.text.contains("only changes Google Sheets"));
+    let r = t
+        .call(
+            names::WRITE_SHEET,
+            json!({"file_id": "x-budget", "range": "A1", "values": [[]]}),
+        )
+        .await;
+    assert!(r.text.contains("no cells"));
+}
+
+#[tokio::test]
+async fn text_files_are_replaced_whole() {
+    let t = T::new().await;
+    let product = vec![rule(
+        "d-product",
+        TargetKind::Drive,
+        Effect::Include,
+        "Product",
+        &[],
+    )];
+    let p = t.profile_with("Product", product, Some(true)).await;
+    t.sessions.start(&p, SessionLength::Hour).unwrap();
+    let args = json!({"file_id": "x-txt", "content": "new notes"});
+    t.call(names::REPLACE_TEXT_FILE, args.clone()).await;
+    // Asking first shows what goes and what comes.
+    let v = t.core.snapshot().approvals[0].clone();
+    assert_eq!(
+        (v.removed.as_deref(), v.added.as_deref()),
+        (Some("plain notes"), Some("new notes"))
+    );
+    t.gate.approvals().answer(v.id, true).unwrap();
+    let r = t.call(names::REPLACE_TEXT_FILE, args).await;
+    assert!(!r.is_error, "{}", r.text);
+    assert_eq!(t.drive.text_of("x-txt").unwrap(), "new notes");
+    let r = t
+        .call(
+            names::REPLACE_TEXT_FILE,
+            json!({"file_id": "x-q1", "content": "x"}),
+        )
+        .await;
+    assert!(r.text.contains("For a Doc use edit_doc"), "{}", r.text);
+}
+
+#[tokio::test]
+async fn files_are_created_in_included_folders() {
+    let t = editing(false).await;
+    let r = t
+        .call(
+            names::CREATE_FILE,
+            json!({"folder_id": "f-roadmap", "name": " Q2 plan ", "kind": "doc", "content": "# Q2"}),
+        )
+        .await;
+    assert!(!r.is_error, "{}", r.text);
+    assert!(r.text.contains("Created \"Q2 plan\""), "{}", r.text);
+    let made = t.drive.file_of("new-1").unwrap();
+    assert_eq!(
+        (made.name.as_str(), made.mime_type.as_str()),
+        ("Q2 plan", DOC_MIME)
+    );
+    assert_eq!(made.parents, vec!["f-roadmap".to_owned()]);
+    assert_eq!(
+        t.last().file_ids,
+        vec!["f-roadmap".to_owned(), "new-1".to_owned()]
+    );
+    // It's in the profile, so Claude can read it back.
+    let r = t.call(names::READ_FILE, json!({"file_id": "new-1"})).await;
+    assert!(r.text.contains("# Q2"), "{}", r.text);
+    // A Sheet from CSV.
+    t.call(
+        names::CREATE_FILE,
+        json!({"folder_id": "f-roadmap", "name": "Costs", "kind": "sheet", "content": "a,b\n1,2"}),
+    )
+    .await;
+    assert_eq!(
+        t.drive.sheet_of("new-2").unwrap()[0].rows[1],
+        vec!["1", "2"]
+    );
+    // Not in a file, and not with a bad name.
+    let r = t
+        .call(
+            names::CREATE_FILE,
+            json!({"folder_id": "x-q1", "name": "N", "kind": "text", "content": ""}),
+        )
+        .await;
+    assert!(r.text.contains("isn't a folder"), "{}", r.text);
+    let r = t
+        .call(
+            names::CREATE_FILE,
+            json!({"folder_id": "f-roadmap", "name": "a\nb", "kind": "text", "content": ""}),
+        )
+        .await;
+    assert!(r.text.contains("no line breaks"), "{}", r.text);
 }

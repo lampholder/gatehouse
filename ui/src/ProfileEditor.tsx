@@ -1,8 +1,9 @@
 // The profile editor (spec 9.2). The draft lives here until "Save changes";
 // the core checks and tidies it again on save.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, Badge, Button, ToggleInput } from "@vector-im/compound-web";
 import CloseIcon from "@vector-im/compound-design-tokens/assets/web/icons/close";
+import EditIcon from "@vector-im/compound-design-tokens/assets/web/icons/edit";
 import InfoIcon from "@vector-im/compound-design-tokens/assets/web/icons/info";
 
 import {
@@ -18,21 +19,31 @@ import {
   type Status,
 } from "./api";
 import { DriveTree } from "./DriveTree";
-import { startSignIn } from "./GoogleAccount";
+import { startEditSignIn, startSignIn } from "./GoogleAccount";
 import { LENGTHS, summaryLine } from "./profileText";
 
 interface Draft {
   name: string;
   default_length: SessionLength;
   rules: Rule[];
+  allow_edits: boolean;
+  ask_before_edits: boolean;
 }
 
-const draftOf = (p: Profile): Draft => ({ name: p.name, default_length: p.default_length, rules: p.rules });
+const draftOf = (p: Profile): Draft => ({
+  name: p.name,
+  default_length: p.default_length,
+  rules: p.rules,
+  allow_edits: p.allow_edits,
+  ask_before_edits: p.ask_before_edits,
+});
 
 function sameDraft(a: Draft, b: Draft): boolean {
   return (
     a.name.trim() === b.name.trim() &&
     a.default_length === b.default_length &&
+    a.allow_edits === b.allow_edits &&
+    a.ask_before_edits === b.ask_before_edits &&
     JSON.stringify(a.rules) === JSON.stringify(b.rules)
   );
 }
@@ -42,6 +53,7 @@ export function ProfileEditor({
   status,
   live,
   locked,
+  fresh,
   onDirty,
   onSaved,
   onDuplicated,
@@ -53,6 +65,8 @@ export function ProfileEditor({
   live: boolean;
   /** profiles.json couldn't be read: nothing can be saved. */
   locked: boolean;
+  /** Just created or duplicated: its name is selected, ready to type over. */
+  fresh: boolean;
   onDirty: (dirty: boolean) => void;
   onSaved: (p: Profile) => void;
   onDuplicated: (p: Profile) => void;
@@ -62,6 +76,10 @@ export function ProfileEditor({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const nameRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (fresh) nameRef.current?.select();
+  }, [fresh]);
 
   const dirty = !sameDraft(draft, draftOf(profile));
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
@@ -115,15 +133,20 @@ export function ProfileEditor({
     <>
       <header className="gh-editor-head">
         <div className="gh-editor-title">
-          <input
-            className="gh-name-input"
-            aria-label="Profile name"
-            value={draft.name}
-            maxLength={80}
-            disabled={locked}
-            onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
-          />
-          <p className="gh-secondary">{summaryLine(draft.rules)}</p>
+          <label className="gh-name">
+            <input
+              ref={nameRef}
+              className="gh-name-input"
+              aria-label="Profile name"
+              value={draft.name}
+              maxLength={80}
+              disabled={locked}
+              size={Math.max(draft.name.length, 8)}
+              onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
+            />
+            {!locked && <EditIcon className="gh-name-icon" width={20} height={20} aria-hidden="true" />}
+          </label>
+          <p className="gh-secondary">{summaryLine(draft.rules, draft.allow_edits)}</p>
           {live && (
             <p className="gh-live-line">
               <span className="gh-profile-dot gh-profile-dot--live" aria-hidden="true" />
@@ -195,14 +218,55 @@ export function ProfileEditor({
               <h2 id="acc-h" className="gh-h2">
                 Access
               </h2>
-              <Badge kind="green">Read-only</Badge>
+              {draft.allow_edits ? <Badge kind="blue">Read and edit</Badge> : <Badge kind="green">Read-only</Badge>}
             </div>
             <label className="gh-toggle-row">
-              <ToggleInput disabled checked={false} readOnly />
-              <span>
-                Let Claude edit files in scope <span className="gh-secondary gh-small">· Coming later</span>
-              </span>
+              <ToggleInput
+                checked={draft.allow_edits}
+                disabled={locked}
+                onChange={(e) => {
+                  const on = e.target.checked;
+                  setDraft((d) => ({ ...d, allow_edits: on }));
+                }}
+              />
+              <span>Let Claude edit files in scope</span>
             </label>
+            {draft.allow_edits && (
+              <>
+                <label className="gh-toggle-row gh-toggle-row--sub">
+                  <ToggleInput
+                    checked={draft.ask_before_edits}
+                    disabled={locked}
+                    onChange={(e) => {
+                      const on = e.target.checked;
+                      setDraft((d) => ({ ...d, ask_before_edits: on }));
+                    }}
+                  />
+                  <span>
+                    Ask me before each change
+                    <span className="gh-secondary gh-small gh-block">
+                      {draft.ask_before_edits
+                        ? "Gatehouse shows each change in the menu bar and waits for Allow."
+                        : "Changes go ahead straight away. Every one is in Activity, and Drive's version history can undo it."}
+                    </span>
+                  </span>
+                </label>
+                <p className="gh-secondary gh-small">
+                  Claude can change Docs, Sheets and text files, and create new ones in included folders. It can't
+                  write to anything shared outside your organisation or with anyone who has the link.
+                </p>
+                {status?.google.state === "signed_in" && !status.google_can_edit && (
+                  <Alert type="info" title="Gatehouse needs edit access">
+                    <div className="gh-alert-body">
+                      <span>Google gave Gatehouse read access only. Edits are refused until you give it more.</span>
+                      <Button kind="secondary" size="md" onClick={startEditSignIn}>
+                        Give edit access
+                      </Button>
+                    </div>
+                  </Alert>
+                )}
+              </>
+            )}
             <p className="gh-secondary gh-small">
               Sharing, permissions, moving and deleting are never exposed to Claude, in any profile.
             </p>
@@ -224,7 +288,10 @@ export function ProfileEditor({
                     >
                       {r.effect === "include" ? "+" : "−"}
                     </span>
-                    <span className="gh-rule-path">{r.display_path}</span>
+                    <span className="gh-rule-path">
+                      {r.display_path}
+                      {r.via_shortcut && <span className="gh-secondary"> (through a shortcut)</span>}
+                    </span>
                     <button
                       type="button"
                       className="gh-icon-button"

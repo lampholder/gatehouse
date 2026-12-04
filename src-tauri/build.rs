@@ -51,6 +51,10 @@ fn main() {
             "get_activity",
             "verify_audit",
             "export_audit",
+            "answer_change",
+            "open_change",
+            "inspect_claude_config",
+            "write_claude_config",
         ]),
     ))
     .expect("failed to run tauri-build");

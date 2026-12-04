@@ -48,6 +48,10 @@ pub struct Rule {
     /// when the rule was made. Editor only; see the module docs.
     #[serde(default)]
     pub ancestor_ids: Vec<String>,
+    /// Ticked through a shortcut, so `display_path` is where the shortcut
+    /// is, not where the item is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub via_shortcut: bool,
 }
 
 /// Why something was allowed.
@@ -130,6 +134,9 @@ pub struct EditorNode {
     pub ancestor_ids: Vec<String>,
     pub display_path: String,
     pub drive_id: Option<String>,
+    /// A shortcut's row, or a row below one.
+    #[serde(default)]
+    pub via_shortcut: bool,
 }
 
 /// The rule that applies to a node, and whether it's the node's own.
@@ -256,6 +263,7 @@ pub fn toggle(rules: &[Rule], node: &EditorNode, new_id: impl FnOnce() -> String
             display_path: node.display_path.clone(),
             drive_id: node.drive_id.clone(),
             ancestor_ids: node.ancestor_ids.clone(),
+            via_shortcut: node.via_shortcut,
         });
     };
     match (e.effect, e.own) {
@@ -332,6 +340,7 @@ mod tests {
             drive_id: ancestors.first().cloned().or(Some(id.into())),
             display_path: format!("path of {id}"),
             ancestor_ids: ancestors,
+            via_shortcut: false,
         }
     }
 
@@ -384,6 +393,21 @@ mod tests {
         assert_eq!(rule.target_kind, TargetKind::Folder);
         assert_eq!(rule.ancestor_ids, vec!["d-product".to_owned()]);
         assert_eq!(rule.drive_id.as_deref(), Some("d-product"));
+    }
+
+    #[test]
+    fn a_rule_remembers_it_came_through_a_shortcut() {
+        let mut n = node("f-roadmap");
+        n.via_shortcut = true;
+        let r = toggle(&[], &n, || "r".into());
+        assert!(r[0].via_shortcut);
+        // Stored only when true, and old rules read as false.
+        let plain = clicks(&["f-roadmap"]);
+        let json = serde_json::to_value(&plain[0]).unwrap();
+        assert!(json.get("via_shortcut").is_none());
+        let back: Rule = serde_json::from_value(json).unwrap();
+        assert!(!back.via_shortcut);
+        assert_eq!(serde_json::to_value(&r[0]).unwrap()["via_shortcut"], true);
     }
 
     #[test]
@@ -702,6 +726,7 @@ mod tests {
                             display_path: String::new(),
                             drive_id: n.drive_id,
                             ancestor_ids: n.ancestor_ids,
+                            via_shortcut: false,
                         }
                     })
                     .collect()

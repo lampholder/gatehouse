@@ -87,14 +87,15 @@ fn get_status(state: tauri::State<'_, AppState>) -> Status {
 }
 
 /// Starts Google sign-in in the system browser and returns straight away.
-/// Progress and errors arrive through `status-changed`.
+/// Progress and errors arrive through `status-changed`. With `edit`, asks
+/// Google for edit access too (phase 6).
 #[tauri::command]
-fn sign_in(app: AppHandle, state: tauri::State<'_, AppState>) {
+fn sign_in(app: AppHandle, state: tauri::State<'_, AppState>, edit: Option<bool>) {
     let auth = state.services.auth.clone();
     tauri::async_runtime::spawn(async move {
         let opener = app.clone();
         let result = auth
-            .sign_in(move |url| {
+            .sign_in_with(edit.unwrap_or(false), move |url| {
                 // The system browser, never a webview: Google blocks
                 // embedded sign-in (spec 4.1 step 3).
                 opener
@@ -299,7 +300,7 @@ async fn start_session(
     s.sessions
         .start(&profile, length)
         .map_err(|e| e.to_string())?;
-    s.gate.clear_cache();
+    s.gate.session_changed();
     Ok(())
 }
 
@@ -316,7 +317,66 @@ fn extend_session(state: tauri::State<'_, AppState>) -> Result<(), String> {
 #[tauri::command]
 fn end_session(state: tauri::State<'_, AppState>) {
     state.services.sessions.end();
-    state.services.gate.clear_cache();
+    state.services.gate.session_changed();
+}
+
+/// Opens the Drive page of the item a waiting change is about, in the
+/// browser, so the user can look before answering. Only that change's own
+/// link, from Google: the UI can't pass a URL.
+#[tauri::command]
+fn open_change(app: AppHandle, state: tauri::State<'_, AppState>, id: u64) -> Result<(), String> {
+    let link = state
+        .services
+        .gate
+        .approvals()
+        .waiting()
+        .into_iter()
+        .find(|c| c.id == id)
+        .and_then(|c| c.link)
+        .ok_or("That change has no link.")?;
+    if !link.starts_with("https://") {
+        return Err("That change has no link.".into());
+    }
+    app.opener()
+        .open_url(link, None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+/// Claude Desktop's config: whether Gatehouse is in it, the change writing
+/// would make, and other servers that look like a way into Drive (spec 8).
+/// Reads only.
+#[tauri::command]
+fn inspect_claude_config() -> Result<claude_config::Inspection, String> {
+    let path = claude_config::config_path().ok_or("Gatehouse can't find your home folder.")?;
+    Ok(claude_config::inspect(&path, &sidecar_path()))
+}
+
+/// Makes the change the user reviewed, if the file is still as it was.
+#[tauri::command]
+async fn write_claude_config(
+    state: tauri::State<'_, AppState>,
+    fingerprint: String,
+) -> Result<claude_config::Written, String> {
+    let sidecar = sidecar_path();
+    if !sidecar.is_file() {
+        return Err(format!(
+            "There's no gatehouse-mcp next to this app at {}, so Claude would have nothing to start.",
+            sidecar.display()
+        ));
+    }
+    let path = claude_config::config_path().ok_or("Gatehouse can't find your home folder.")?;
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+    let written = claude_config::write(&path, &sidecar, &fingerprint, &stamp)
+        .await
+        .map_err(|e| e.to_string())?;
+    state.services.claude_config_written();
+    Ok(written)
+}
+
+/// The user's Allow or Decline for a change Claude asked to make.
+#[tauri::command]
+fn answer_change(state: tauri::State<'_, AppState>, id: u64, allow: bool) -> Result<(), String> {
+    state.services.gate.approvals().answer(id, allow)
 }
 
 /// From the tray: open the main window on `page` (`profile:<id>`,
@@ -356,6 +416,12 @@ fn toggle_tray_window(app: &AppHandle) {
     if w.is_visible().unwrap_or(false) {
         let _ = w.hide();
     } else {
+        show_tray_window(app);
+    }
+}
+
+fn show_tray_window(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window(TRAY_WINDOW) {
         let _ = w.move_window(Position::TrayBottomCenter);
         let _ = w.show();
         let _ = w.set_focus();
@@ -363,6 +429,9 @@ fn toggle_tray_window(app: &AppHandle) {
 }
 
 fn tray_tooltip(s: &Snapshot) -> String {
+    if s.approvals.iter().any(|a| a.answer.is_none()) {
+        return "Gatehouse: Claude is waiting for you to allow a change".into();
+    }
     if matches!(s.google, GoogleStatus::NeedsSignIn { .. }) {
         return "Gatehouse: sign in to Google again".into();
     }
@@ -438,10 +507,23 @@ fn start_core(app: &AppHandle) {
     let handle = app.clone();
     let mut rx = app.state::<AppState>().services.core.subscribe();
     tauri::async_runtime::spawn(async move {
+        // A change Claude wants to make opens the tray popover, once.
+        let mut shown_up_to = 0;
         while rx.changed().await.is_ok() {
             let snap = rx.borrow_and_update().clone();
             if let Some(tray) = handle.tray_by_id(TRAY_ID) {
                 let _ = tray.set_tooltip(Some(tray_tooltip(&snap)));
+            }
+            let newest = snap
+                .approvals
+                .iter()
+                .filter(|a| a.answer.is_none())
+                .map(|a| a.id)
+                .max()
+                .unwrap_or(0);
+            if newest > shown_up_to {
+                shown_up_to = newest;
+                show_tray_window(&handle);
             }
             let _ = handle.emit(STATUS_EVENT, status(&handle.state::<AppState>()));
         }
@@ -501,7 +583,11 @@ pub fn run() {
             close_tray,
             get_activity,
             verify_audit,
-            export_audit
+            export_audit,
+            answer_change,
+            open_change,
+            inspect_claude_config,
+            write_claude_config
         ])
         .setup(|app| {
             build_tray(app.handle())?;

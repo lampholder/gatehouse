@@ -390,3 +390,158 @@ written, Claude's calls are now refused until it can.
 - Tests: an audit write that fails and then recovers with the chain intact;
   calls refused while the folder is broken, Drive not asked, then working
   again (158 passing).
+
+## Fixes from using it (2026-12-03)
+
+From Claude Desktop's notes and the user's own use.
+- `get_metadata` no longer gives out ids outside the profile. `parents` is
+  returned only when the file was allowed by a rule above it (so nothing
+  between that rule and the file is excluded), and `driveId` only when the
+  shared drive itself is included. A file included on its own shows
+  neither.
+- Docs come back as the document's text: Drive's Markdown backslash escapes
+  (`Hello\!`, `1\.`) are removed outside code spans and fenced blocks, so
+  Claude can quote exactly and diffs match. The cost is that a literal `*`
+  or `#` reads like Markdown syntax. Byte-order marks (U+FEFF) are removed
+  from every export and download.
+- The profile name was already editable, but only looked like a heading.
+  It now has a pencil icon, and a new or duplicated profile opens with its
+  name selected.
+- The Drive tree has a Refresh button: it forgets what it loaded and
+  reloads the current tab and every open folder.
+- Tests: metadata for a folder-rooted, file-rooted and drive-rooted
+  profile; a Doc with escapes, code and byte-order marks; a plain file
+  keeps its backslashes; Markdown unescaping edge cases (163 passing).
+- Not checked: the Refresh button and the name field haven't run here.
+
+## More fixes from using it (2026-12-04)
+
+From Claude Desktop's notes (on 0.3.0) and the user's.
+- Shortcuts: `list_folder` checks each shortcut's target. If the profile
+  doesn't allow it, the shortcut is marked `resolvable: false` with no
+  target id and no link. Opening it says the target is outside the
+  profile, but only when the shortcut itself is in the profile; otherwise
+  it's the plain refusal, which says nothing about what the item is.
+- Every listed item, search result and `get_metadata` reply carries
+  Drive's `webViewLink`, so Claude can give the user a link that works
+  for any file type.
+- Docs links: the Markdown unescaping from the last fix already turns
+  `https\://…`, `\$` and `\<` back. There's a test now.
+- `read_file` chunks end at a line break, and in Sheets at a row break,
+  so CSV never splits mid-cell. `tab` reads one tab of a Sheet; reading
+  every tab lists the names.
+- `read_file` on a type Gatehouse can't read returned the raw metadata,
+  parents and drive included. It now returns the `get_metadata` view.
+- Rules ticked through a shortcut remember that (`via_shortcut`).
+  `list_roots` adds a note that the path is the shortcut's, and the rules
+  list says "(through a shortcut)". Rules made before this don't have the
+  flag: untick and tick them again to get it. Showing the item's real
+  location would mean naming folders outside the profile, so it's a label
+  instead.
+- The `get_metadata` parent and drive ids in the second report were
+  already fixed by the previous change; that report was on 0.3.0.
+- Activity: the log scrolls in its own box with a sticky header; the page
+  header, filters and detail stay put.
+- Tests: shortcut marking, the refusal text and its audit reason;
+  `webViewLink`; one tab, an unknown tab, a tab on a Doc; chunk ends for
+  text, quoted CSV cells and tab headings; the shortcut flag through the
+  editor, storage and `list_roots` (168 passing).
+- Not checked: the Activity layout hasn't run here.
+
+## Edits (2026-12-04)
+
+The owner chose targeted edits, a per-profile switch with "Ask me before
+each change" on by default, and refusing anything shared outside the
+organisation. Spec 6.3 has the details.
+- Four tools: `edit_doc` (find and replace through the Docs API, so
+  formatting and comments stay; refused if the Doc changed since it was
+  read), `write_sheet` (values stored raw, so `=` never becomes a
+  formula), `replace_text_file`, `create_file` (Markdown to a Doc, CSV to
+  a Sheet, or text).
+- Edit access is a second, incremental sign-in for the `drive` scope.
+  Without it, a profile can have edits on but every write is refused
+  with a note to click "Give edit access".
+- Before each write: the profile, the grant, the scope, then who the
+  item is shared with (fail closed), then the approval.
+- Approvals wait 50 s (Claude Desktop gives up at about a minute), then
+  tell Claude to call again with the same arguments; that call gets the
+  answer. Tied to the exact change, used once, gone after 5 minutes or
+  when the session ends or switches.
+- The tray pops up for each new change with Allow / Decline. Activity has
+  a Changes filter and shows what Claude sent (memory only).
+- Writes aren't retried unless Google can't have acted (429, no
+  connection).
+- Tests: approvals, sharing, Doc indexes (UTF-16, tables, images), the
+  gate's whole edit path against the fake, and the HTTP shapes (RAW,
+  `requiredRevisionId`, multipart, no retry on 5xx) (203 passing).
+- Setup: enable the Google Docs API and add the `drive` scope to the
+  consent screen (release.md).
+- Not checked: nothing has run against real Google or on the Mac yet: the
+  sign-in for edit access, the tray card, the editor switches.
+
+## Scoped search, spec only (2026-12-04)
+
+`gatehouse-scoped-search.md` is folded into spec 5.5 as milestone M4b,
+before M5. Not built yet. Changes from that proposal, agreed with the
+owner:
+- Exclude rules are handled: the folder walk skips excluded folders, and
+  an include under an exclude is a root of its own.
+- Every result still goes through `resolve`. The scoped query only
+  narrows what Google returns.
+- Overlapping roots are allowed and deduplicated, not refused at save,
+  because include-under-exclude needs them.
+- No local name index. Name mode uses the same scoped queries; an index
+  would mean listing whole shared drives.
+- Page tokens are HMAC-signed with a key per session, and tied to the
+  query and the profile's rules.
+- `examined` and `hidden` leave Claude's replies but stay in the audit
+  log for the user.
+- The `modifiedTime` difference is Google's search index lagging, not a
+  Gatehouse cache. Accepted.
+
+## Scoped search built (2026-12-04)
+
+M4b, as spec 5.5.
+- `SearchScope` is a shared drive or a group of at most 50 parent
+  folders. "All drives" is gone, so a query can't go out without a scope;
+  an empty or oversized parents list is refused before a request is made.
+- Folder trees are walked with `subfolders` (folders only, so shortcuts
+  aren't followed), skipping excluded folders, cached per session and
+  rules for 10 minutes, at most 2,000 folders per root. A walk that stops
+  early, at the limit or on a Drive error, adds a note to the reply.
+- Files included on their own are matched by name, and by content for
+  full text, without a search query (at most 20).
+- Page tokens: base64url JSON plus an HMAC-SHA256 tag, with a random key
+  per session (HMAC written out with `sha2`; checked against Python's
+  `hmac`). They're bound to the query, mode, rules and plan.
+- `search` replies drop `examined`; `list_folder` drops `hidden`. Both
+  stay in the audit counts. A shortcut found by search whose target is
+  outside the profile is now listed as unresolvable, as in `list_folder`.
+- Items with two parents are refused as ambiguous (5.2), so they never
+  come back twice; the coverage rule handles the rest.
+- Tests: the 5.5 list except the timing check (manual), plus the
+  parameter shapes and the HMAC (214 passing).
+- Not checked against real Google: the `in parents` groups and paging
+  with real page tokens.
+
+## M5: Claude Desktop config (2026-12-04)
+
+- "Write it to Claude's config…" shows the change as a line diff, then
+  "Write it" reads the file again and refuses if it changed since. The
+  old file is backed up next to it; the new one replaces it atomically.
+  Every other key keeps its place: `serde_json` now has
+  `preserve_order` workspace-wide. Nothing else depended on sorted maps
+  (the audit log's canonical form sorts its own keys; all tests pass).
+- Refuses, with the reason: JSON it can't parse, a non-object, a
+  non-object `mcpServers`, no Claude folder, no helper next to the app.
+  A missing file is created; an empty one counts as `{}`.
+- "Other ways into Drive" lists servers whose name, command, URL or
+  arguments mention Drive or Google, and always shows the note about
+  Claude's built-in connector.
+- New audit event `claude_config_written`.
+- Tests: clean install, key order and backup, a change since the review,
+  three broken files left alone, no Claude folder, an old entry and
+  backup names, the bypass scan, the diff (222 passing).
+- Not checked: the screen hasn't run on a Mac, and the "done when" (a
+  clean Claude Desktop install picking Gatehouse up) needs trying there.
+

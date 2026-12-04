@@ -24,10 +24,14 @@ pub struct Snapshot {
     /// Why the last sign-in attempt failed, in words for the user. Cleared
     /// when a new attempt starts.
     pub google_error: Option<String>,
+    /// Google granted edit access (the `drive` scope).
+    pub google_can_edit: bool,
     /// The live session, if any (spec 7.1).
     pub session: Option<crate::session::SessionView>,
     /// The audit log's chain status (spec 7.2). `None` before it's open.
     pub audit: Option<crate::audit::AuditView>,
+    /// Changes waiting for the user's Allow, oldest first (phase 6).
+    pub approvals: Vec<crate::approvals::ChangeView>,
 }
 
 /// Google sign-in state, as the UI and `gatehouse_status` show it.

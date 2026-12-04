@@ -22,9 +22,12 @@ use serde::Deserialize;
 
 use super::{Account, AuthError, OAuthClient, Secret};
 
-/// The only scope (spec 4.1). Who is signed in comes from Drive's `about`,
-/// so `openid email` isn't needed.
+/// The scope every sign-in asks for (spec 4.1). Who is signed in comes from
+/// Drive's `about`, so `openid email` isn't needed.
 pub const DRIVE_READONLY: &str = "https://www.googleapis.com/auth/drive.readonly";
+/// Asked for too only when the user turns edits on (spec 4.1, phase 6), as
+/// an incremental grant. The Docs and Sheets APIs accept it for writes.
+pub const DRIVE: &str = "https://www.googleapis.com/auth/drive";
 
 /// If Google leaves `expires_in` out, assume its usual hour.
 const DEFAULT_EXPIRY: Duration = Duration::from_secs(3600);
@@ -37,6 +40,9 @@ pub struct Endpoints {
     pub revoke: String,
     pub drive: String,
     pub sheets: String,
+    pub docs: String,
+    /// Drive's upload endpoint, for writing file content.
+    pub upload: String,
 }
 
 impl Default for Endpoints {
@@ -47,6 +53,8 @@ impl Default for Endpoints {
             revoke: "https://oauth2.googleapis.com/revoke".into(),
             drive: "https://www.googleapis.com/drive/v3".into(),
             sheets: "https://sheets.googleapis.com/v4".into(),
+            docs: "https://docs.googleapis.com/v1".into(),
+            upload: "https://www.googleapis.com/upload/drive/v3".into(),
         }
     }
 }
@@ -79,17 +87,24 @@ pub struct AuthorizeRequest {
 }
 
 /// Builds the authorize URL with a fresh PKCE (S256) pair and `state`.
+/// With `edit`, asks for [`DRIVE`] as well.
 pub fn authorize(
     ep: &Endpoints,
     c: &OAuthClient,
     redirect_uri: &str,
+    edit: bool,
 ) -> Result<AuthorizeRequest, AuthError> {
     let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
     let redirect = redirect(redirect_uri)?;
-    let (url, state) = client(ep, c)?
+    let oauth = client(ep, c)?;
+    let mut url = oauth
         .authorize_url(CsrfToken::new_random)
         .set_redirect_uri(Cow::Owned(redirect))
-        .add_scope(Scope::new(DRIVE_READONLY.into()))
+        .add_scope(Scope::new(DRIVE_READONLY.into()));
+    if edit {
+        url = url.add_scope(Scope::new(DRIVE.into()));
+    }
+    let (url, state) = url
         .set_pkce_challenge(challenge)
         .add_extra_param("access_type", "offline")
         .add_extra_param("prompt", "consent")
@@ -118,6 +133,12 @@ impl Tokens {
         self.scopes
             .as_ref()
             .is_none_or(|s| s.iter().any(|s| s == DRIVE_READONLY))
+    }
+
+    /// Whether edits were granted. `None` if Google didn't say, in which
+    /// case the caller knows what it asked for.
+    pub fn has_drive(&self) -> Option<bool> {
+        self.scopes.as_ref().map(|s| s.iter().any(|s| s == DRIVE))
     }
 
     fn from_response(r: impl TokenResponse) -> Self {
@@ -292,6 +313,7 @@ pub async fn fetch_account(
     Ok(Account {
         email: about.user.email_address,
         name: about.user.display_name,
+        can_edit: false,
     })
 }
 
@@ -312,6 +334,7 @@ mod tests {
             &Endpoints::default(),
             &oauth_client(),
             "http://127.0.0.1:5555",
+            false,
         )
         .unwrap();
         let parsed = url::Url::parse(&req.url).unwrap();
@@ -337,9 +360,38 @@ mod tests {
     }
 
     #[test]
+    fn asking_for_edits_adds_the_drive_scope() {
+        let req = authorize(
+            &Endpoints::default(),
+            &oauth_client(),
+            "http://127.0.0.1:1",
+            true,
+        )
+        .unwrap();
+        let q: std::collections::HashMap<_, _> = url::Url::parse(&req.url)
+            .unwrap()
+            .query_pairs()
+            .into_owned()
+            .collect();
+        assert_eq!(q["scope"], format!("{DRIVE_READONLY} {DRIVE}"));
+    }
+
+    #[test]
     fn each_sign_in_gets_a_fresh_state_and_verifier() {
-        let a = authorize(&Endpoints::default(), &oauth_client(), "http://127.0.0.1:1").unwrap();
-        let b = authorize(&Endpoints::default(), &oauth_client(), "http://127.0.0.1:1").unwrap();
+        let a = authorize(
+            &Endpoints::default(),
+            &oauth_client(),
+            "http://127.0.0.1:1",
+            false,
+        )
+        .unwrap();
+        let b = authorize(
+            &Endpoints::default(),
+            &oauth_client(),
+            "http://127.0.0.1:1",
+            false,
+        )
+        .unwrap();
         assert_ne!(a.state, b.state);
         assert_ne!(a.verifier.secret(), b.verifier.secret());
     }
@@ -361,5 +413,8 @@ mod tests {
             ]))
             .has_drive_readonly()
         );
+        assert_eq!(t(Some(&[DRIVE_READONLY])).has_drive(), Some(false));
+        assert_eq!(t(Some(&[DRIVE_READONLY, DRIVE])).has_drive(), Some(true));
+        assert_eq!(t(None).has_drive(), None);
     }
 }

@@ -11,10 +11,10 @@ Design reference: screenshots in `design/screens/` and the source markup in `des
 | Topic | Decision | Why |
 |---|---|---|
 | Identity | Gatehouse acts **as the human user** via OAuth. No service account, no shared identity. | Accountability must sit with the person. |
-| Enforcement | Gatehouse's own policy engine is the only scope control. Google grants full `drive.readonly`. | Google OAuth scopes can't be limited to particular drives or folders. |
+| Enforcement | Gatehouse's own policy engine is the only scope control. Google grants full `drive.readonly`, or `drive` once the user gives edit access (6.3). | Google OAuth scopes can't be limited to particular drives or folders. |
 | Default | **Deny.** Anything not covered by an include rule, or whose ancestry can't be resolved with certainty, is refused. | One bug must not mean full access. |
 | Profiles | Many saved profiles, **one active at a time**, activated for a **time-boxed session**. | Owner's choice. |
-| Access | Read-only in v1. Edit support is a later phase. **Sharing, permissions, move, trash, delete and comments are never exposed to Claude, in any profile, in any phase.** | Lethal trifecta: write and share tools are exfiltration channels. |
+| Access | Read-only unless a profile turns edits on (6.3): Claude can then change Docs, Sheets and text files and create files, inside the profile, and by default only after the user allows each change. **Sharing, permissions, move, trash, delete and comments are never exposed to Claude, in any profile, in any phase.** | Lethal trifecta: write and share tools are exfiltration channels. |
 | Selection model | Include with exclusions. Rules target a drive, folder or file. The nearest rule up the ancestry wins. An exclude can sit under an include, and an include can sit under an exclude. | Owner's choice. |
 | Transport | Claude Desktop launches a small sidecar binary over stdio. The sidecar pipes bytes to the main app over a Unix domain socket. **All logic and tokens live in the main app.** | No HTTP listener, no tokens in the process Claude talks to. Same pattern as the owner's Wigwag app. |
 | App must be open | If the main app isn't running, every call is refused with a clear message. | Mental model: no Gatehouse, no Drive. |
@@ -91,7 +91,7 @@ Gatehouse.app  (Tauri v2)
 6. Store the refresh token in the Keychain (service `io.element.gatehouse`, account = Google account email). Keep the access token in memory only.
 7. Refresh access tokens on demand. On `invalid_grant`, clear the stored token, set state to `needs_sign_in`, show a banner in the UI, and have MCP calls return: `Gatehouse needs the user to sign in to Google again.`
 
-Scope in v1: `https://www.googleapis.com/auth/drive.readonly` only. Who is signed in comes from Drive's `about` call, so `openid email` isn't requested. Request `drive` only when edits arrive (phase 6), as an incremental grant.
+Scope in v1: `https://www.googleapis.com/auth/drive.readonly` only. Who is signed in comes from Drive's `about` call, so `openid email` isn't requested. `drive` is requested only when the user clicks "Give edit access" (6.3), as an incremental grant (`include_granted_scopes=true`). Whether the token has it is remembered as `can_edit` in `account.json` and rechecked from every token refresh.
 
 The client secret ships in the binary. That's expected for desktop clients; PKCE protects the exchange. Load it from a build-time env var or a gitignored config file. **Never commit it.**
 
@@ -163,39 +163,83 @@ resolve(fileId):
 
 | mimeType | Action |
 |---|---|
-| Google Docs | `files.export` as `text/markdown`; if that fails, `text/plain` |
+| Google Docs | `files.export` as `text/markdown`; if that fails, `text/plain`. Drive's backslash escapes (`Hello\!`) are removed outside code, so Claude can quote the text exactly. |
 | Google Sheets | Every tab (Q1), one CSV block per tab, through the Sheets API (`spreadsheets.get` for the tab names, then `values:batchGet`, formatted values). `files.export` to CSV only gives the first tab. The Sheets API accepts the `drive.readonly` scope but must be enabled in the Cloud project. |
 | Google Slides | `files.export` as `text/plain` |
 | `text/*`, `application/json` | `files.get alt=media`, 2 MB cap |
 | Anything else | Metadata only, with the message: `Gatehouse can't read this file type yet.` |
 
-Apply a `max_chars` (default 50,000, at most 200,000) with `offset` paging so large documents come back in chunks. Each chunk says which characters it holds and the offset for the next one (Q3).
+Byte-order marks (U+FEFF) are removed from every export and download.
+
+Apply a `max_chars` (default 50,000, at most 200,000) with `offset` paging so large documents come back in chunks. Each chunk says which characters it holds and the offset for the next one (Q3). A chunk ends at a line break where one fits, so it never stops mid-row; in a Sheet's CSV, a line break inside a quoted cell doesn't count. Only a single line longer than `max_chars` is cut mid-line.
+
+For a Sheet, `tab` reads just that tab. Reading every tab lists the tab names so Claude can ask for one.
 
 ### 5.5 Search
 
-Drive search can't be limited to a folder and everything below it. Strategy:
+Search is scoped at Google's end: every Drive query asks only about places the profile includes. Searching all of Drive and filtering afterwards (how 0.3 worked) leaks what's outside the profile. A count of examined results says how many out-of-scope files match. An empty page with a next-page token does the same, and so does how long the call takes. With `mode=name`, any of these can test whether a file with a given name exists anywhere in the user's Drive.
 
-1. Build `q = fullText contains '<escaped>' and trashed = false` (or `name contains` when `mode=name`).
-2. If every include rule is a whole shared drive and there are no excludes, query each drive with `corpora=drive&driveId=…`. Otherwise query `corpora=allDrives`.
-3. Run every result through `resolve`, keeping only allowed ones. Page until `max_results` allowed items are collected or 5 pages are examined.
-4. Return the allowed results plus `examined` and `returned` counts. **Never return or log the names of dropped results.**
+Constraint: the public Drive API has no recursive "within this folder" search (`'<id>' in parents` matches direct children only). The Drive web UI's location filter uses an internal endpoint. **Never call private or undocumented Google endpoints.**
+
+**Roots.** Each include rule is a root. If an include sits under another include with no exclude between them, it's redundant and is skipped. Includes under an exclude are roots of their own. Overlapping roots are allowed (a folder with two parents, a file included on its own inside an included folder); results are deduplicated by id. Profiles aren't rejected for overlapping roots, because include-under-exclude needs them.
+
+| Root | Query |
+|---|---|
+| Shared drive | `corpora=drive`, `driveId=<id>`, `includeItemsFromAllDrives=true`, `supportsAllDrives=true`. Google searches the whole drive. |
+| Folder | The folder tree (below) split into groups of at most 50 folder ids: `<term> and trashed = false and ('a' in parents or 'b' in parents …)`, `corpora=allDrives` (see `file_list_params` for why not `corpora=drive`). |
+| File | No search query. Its metadata is fetched (fresh, as in 5.2). `mode=name`: Gatehouse matches the name itself, case-insensitively, against the term. `fulltext`: Gatehouse reads the content as `read_file` would (5.4, same caps) and matches the term case-insensitively. At most 20 file roots per search; beyond that, the reply says some files weren't searched and Claude should read them directly. |
+
+`<term>` is `fullText contains '<escaped>'`, or `name contains '<escaped>'` for `mode=name`. Name mode uses the same scoped queries. There's no local index: one would have to list every file in every root, including whole shared drives, and would go stale.
+
+**Folder tree.** Built the first time a session searches, by breadth-first listing of subfolders: `mimeType = 'application/vnd.google-apps.folder' and trashed = false and ('a' in parents or …)`, in groups of 50. It skips any folder with an exclude rule, and everything under it. Shortcuts aren't followed: a shortcut found by search is handled as in `list_folder`. The tree is held in memory and dropped when the session ends or switches, or when the profile is saved. It's rebuilt if it's more than 10 minutes old, so folders made mid-session turn up. Limit 2,000 folders per root. If a walk stops early (the limit, or a Drive error), results come only from the folders it reached, and the reply says the search may be incomplete under that root and Claude should use `list_folder`. It fails closed to fewer results, never to a wider query.
+
+**Excludes inside a shared drive root.** The drive query also returns items under the excluded folders. Gatehouse drops them by the check below and keeps paging. What's left is timing only, and only about the excluded part of a drive the user chose to include. Accepted.
+
+**Every result still goes through `resolve`** (5.2) before it's returned. That's the authority: a scoped query only narrows what Google returns. It catches excluded subfolders, multi-parent items, stale trees and any query-building bug.
+
+**Merging.** Google returns full-text results in relevance order with no scores, so sub-queries can't be merged by relevance. Interleave them round-robin, dropping ids already returned. At most 10 Drive calls per `search` call for results (walks and fetching file roots not counted); if that runs out first, the page may be short, with a token. An item a sub-query earlier in the order also covers (in its drive, or a parent in its group) is left to that one, so it's returned once across pages too. Each sub-query asks for `max_results` items.
+
+**Paging.** `next_page_token` is returned only when at least one sub-query has more. It's an opaque string: base64url of `{each sub-query's Drive pageToken or done, the interleave position, a hash of the query and mode, a fingerprint of the profile's rules}`, then an HMAC-SHA256 tag. The key is 32 random bytes made when the session starts, kept in memory only, and gone when the session ends. A token whose tag doesn't verify, from another session, for a different query, or from before a profile save is refused ("The page token isn't valid any more. Run the search again."). Claude can't edit a token to point a sub-query somewhere else.
+
+**Output.** `{results, returned, next_page_token?}`. No count anywhere may depend on how many out-of-scope items exist. The audit log still records `counts` (`examined`, `returned`) for the user. **Never return or log the names of dropped results.**
+
+**`modifiedTime`.** A Doc showed different `modifiedTime` values in `list_folder` and `search`, a few seconds apart. Both read the same field (`FILE_FIELDS`) straight from Drive, and Gatehouse caches neither. Full-text search answers from Google's search index, which lags behind recent edits. Accepted. `get_metadata` gives the current value.
+
+Tests:
+1. One folder root. A term that matches many files outside it returns only in-scope hits, with no counts that reveal them and no page token once nothing in scope is left.
+2. Name mode sends only scoped queries: every query carries a parents clause or `driveId` (asserted on the fake's requests).
+3. A file three folders deep in a root is found in both modes.
+4. Shared drive root: `corpora=drive` plus `driveId`, and nothing from another drive comes back.
+5. A tree over 50 folders splits the parents clause, and the union comes back with no duplicates.
+6. An excluded subfolder is neither walked nor returned, and an include under it is found.
+7. A token that's tampered with, from another session, for another query or from before a profile save is refused.
+8. Overlapping roots give deduplicated results.
+9. A walk that hits the folder limit says the search may be incomplete.
+10. File roots: matched by name and content without a search query.
+11. Manual: an out-of-scope-heavy term isn't noticeably slower than a term with no hits.
 
 ---
 
 ## 6. MCP surface
 
-### 6.1 Tools (v1, read-only)
+### 6.1 Tools
 
 The tool list is static and doesn't depend on the profile, so switching profiles never needs `tools/list_changed`.
 
 | Tool | Input | Output |
 |---|---|---|
 | `gatehouse_status` | none | Active profile name, access level, session end time, signed-in account. Works with no session (says none is active). |
-| `list_roots` | none | The profile's include rules as entry points: id, name, kind, display path. |
-| `list_folder` | `folder_id`, `page_token?` | Children of an **allowed** folder. Children with their own exclude rule are left out and counted as `hidden`. Partly-included folders can't be listed; use `list_roots`. |
-| `search` | `query`, `mode?` (`fulltext` or `name`), `max_results?` (default 10, max 50; Q3), `page_token?` | Allowed results, plus `examined` and `returned` counts. |
-| `get_metadata` | `file_id` | The standard projection, if allowed. |
-| `read_file` | `file_id`, `offset?`, `max_chars?` (default 50,000, max 200,000; Q3) | Content per 5.4, wrapped as in 6.2. |
+| `list_roots` | none | The profile's include rules as entry points: id, name, kind, display path. A rule ticked through a shortcut (`via_shortcut`) gets a `path_note`: the path is the shortcut's, not the item's. |
+| `list_folder` | `folder_id`, `page_token?` | Children of an **allowed** folder. Children with their own exclude rule are left out, silently: no `hidden` count (5.5). The audit log still counts them. Partly-included folders can't be listed; use `list_roots`. A shortcut whose target the profile doesn't allow is listed with `shortcutDetails: {resolvable: false, note}`: no target id, no link. Every other item carries Drive's `webViewLink`. Opening such a shortcut is refused with "…is a shortcut to something outside the active profile, or to something Gatehouse can't open". A shortcut outside the profile gets the plain refusal. |
+| `search` | `query`, `mode?` (`fulltext` or `name`), `max_results?` (default 10, max 50; Q3), `page_token?` | Allowed results and `returned`, from queries scoped to the profile's roots (5.5). `next_page_token` only when more in-scope results may follow; it's signed and only works in the same session. |
+| `get_metadata` | `file_id` | If allowed: `id`, `name`, `mimeType`, `modifiedTime`, `size`. `parents` only when the parent is in the profile too (the file was allowed by a rule above it), and `driveId` only when the shared drive itself is included. Otherwise their ids would be about items outside the profile. |
+| `read_file` | `file_id`, `offset?`, `max_chars?` (default 50,000, max 200,000; Q3), `tab?` (Sheets only) | Content per 5.4, wrapped as in 6.2. For a type Gatehouse can't read, the same metadata as `get_metadata`. |
+| `edit_doc` | `file_id`, `find?`, `replace` | Replaces one exact passage of a Doc's plain text through `documents.batchUpdate`, so formatting and comments stay. No `find`: appends. The passage must appear exactly once and not cross a table cell or image. `writeControl.requiredRevisionId` is the revision read, so a Doc changed in between is refused (`write_conflict`). |
+| `write_sheet` | `file_id`, `range`, `values` (rows; max 10,000 cells, 50,000 characters each) | `values.update` with `valueInputOption=RAW`: text starting with `=` is stored as text, never run as a formula (an `IMPORTXML`/`HYPERLINK` formula could send data out). |
+| `replace_text_file` | `file_id`, `content` | Replaces a plain text, Markdown, CSV or JSON file's content (media upload). Not for Docs or Sheets. |
+| `create_file` | `folder_id`, `name`, `kind` (`doc`, `sheet` or `text`), `content` | A new file in an allowed folder: Markdown becomes a Doc, CSV a Sheet, or a plain text file (multipart upload). |
+
+The four edit tools are always listed (annotated as not read-only) and refused unless the profile allows edits.
 
 Every tool checks for an active, unexpired session first. No session: `isError: true`, text `[Gatehouse] No active profile. Ask the user to start a session in Gatehouse.` Every denial returns `isError: true` with a short reason and **no** information about the denied item beyond the id Claude already supplied.
 
@@ -223,6 +267,19 @@ File content is always wrapped so it's clearly data:
 
 This doesn't stop prompt injection, but it gives the model a clear boundary and makes the provenance obvious in transcripts.
 
+### 6.3 Edits
+
+Answers Q4: Claude can both edit and create, per profile. Every write goes through these checks, in order, and stops at the first that fails:
+
+1. The profile allows edits (`allow_edits`). Otherwise `edits_off`.
+2. Google has granted `drive`. Otherwise `needs_edit_access`, and the user is told to click "Give edit access".
+3. The file, or for `create_file` the folder, is in the profile (5.2, a fresh chain).
+4. **Sharing.** `permissions.list` on the item (or the folder) must show nobody outside the user's organisation: no `anyone` link, no `domain` permission for another domain, no user or group with another domain. The organisation is the signed-in email's domain; `gmail.com` and `googlemail.com` count as personal, so any other person is outside. If the permissions can't be read, refuse (`sharing_unknown`). Otherwise `shared_externally`, with the exposure (`anyone`, `other_domain`, `outsider`) as `detail`. A file shared outside would carry what Claude writes straight out.
+5. The change makes sense (the passage is found once, the range is valid, sizes are in limits).
+6. **Approval**, if the profile asks first (`ask_before_edits`, on by default). The change shows in the tray and the main window (9.5) with what it takes out and puts in, and Allow / Decline. A call waits up to 50 s, because Claude Desktop gives up after about a minute. With no answer by then, Claude is told the change is waiting and to call again with the same arguments; that call picks up the answer. The answer is tied to the profile, the tool and the exact arguments (a SHA-256 of their canonical JSON), so it can't be used for a different change, and it's used once. Unanswered requests go after 5 minutes, and all of them when the session ends or switches profile.
+
+Writes are never retried after Google may have acted on them: only a 429 or a failed connection is retried. A refusal from Google (400, 403, 409, 412) is returned in Google's words (`write_refused`). The audit log records the decision; the text Claude sent is kept in memory only, for the Activity detail, never in the JSONL.
+
 ---
 
 ## 7. Sessions and audit
@@ -247,11 +304,11 @@ This doesn't stop prompt injection, but it gives the model a clear boundary and 
 ```
 
 - Every key is written on every line, `null` when it doesn't apply. Lines are written in canonical form (below), one `write` each.
-- `event`: `tool_call`, `session_start`, `session_extended`, `session_end`, `session_expired`, `profile_saved` (also for new and duplicated profiles), `profile_deleted`, `auth_signed_in`, `auth_needs_sign_in`, `auth_signed_out`, `app_start`, `app_quit`, `audit_chain_broken`.
+- `event`: `tool_call`, `session_start`, `session_extended`, `session_end`, `session_expired`, `profile_saved` (also for new and duplicated profiles), `profile_deleted`, `auth_signed_in`, `auth_needs_sign_in`, `auth_signed_out`, `claude_config_written`, `app_start`, `app_quit`, `audit_chain_broken`.
 - `detail`: a short code, never names or content: the session length for `session_start` (`30m`, `1h`, `4h`, `until_18`), `+30m` for `session_extended`, why a session ended (`switched`, `ended_by_user`, `profile_deleted`), or where the chain broke.
-- `counts`: `{"examined","returned"}` for `search`, `{"listed","hidden"}` for `list_folder`, `{"returned","hidden"}` for `list_roots`.
-- `decision`: `allow`, `deny`, `filtered`, `refused_no_session`, `error`.
-- `reason` codes: `rule_include`, `excluded_by_rule`, `no_matching_rule`, `ambiguous_ancestry`, `orphan`, `lookup_failed`, `ancestry_too_deep`, `shortcut_unresolvable`, `trashed`, `unsupported_type`, `no_session`, `needs_sign_in`, `audit_unavailable`.
+- `counts`: `{"examined","returned"}` for `search`, `{"listed","hidden"}` for `list_folder`, `{"returned","hidden"}` for `list_roots`. These are for the user only: `examined` and `hidden` never reach Claude (5.5).
+- `decision`: `allow`, `deny`, `filtered`, `refused_no_session`, `error`, `pending` (a change waiting for the user's answer).
+- `reason` codes: `rule_include`, `excluded_by_rule`, `no_matching_rule`, `ambiguous_ancestry`, `orphan`, `lookup_failed`, `ancestry_too_deep`, `shortcut_unresolvable`, `trashed`, `unsupported_type`, `no_session`, `needs_sign_in`, `audit_unavailable`, and for edits (6.3) `edits_off`, `needs_edit_access`, `shared_externally`, `sharing_unknown`, `awaiting_approval`, `approved_by_user`, `denied_by_user`, `write_conflict`, `write_refused`, `write_failed`.
 - **Never log** file content, search terms (log `query_len` only) or names of filtered-out results. File names of *allowed* items may go in the UI's in-memory view, but not in the JSONL.
 - `hash = sha256(prev_hash_bytes || canonical_json(entry_without_hash))`, where `prev_hash_bytes` is the 32 raw bytes decoded from the hex `prev` (not the hex string), and `canonical_json` is RFC 8785 (JCS): sorted keys, no whitespace, JCS number and string escaping, UTF-8. `hash` and `prev` are lowercase hex. The first entry's `prev` is 64 zeros.
 - **No log, no access.** A tool call's result reaches Claude only after its entry is on disk. If a write fails, that call and every later Drive call are refused with "Gatehouse can't write its audit log…" (`reason`: `audit_unavailable`), without calling Drive, until a write works again. A failed write leaves the chain untouched, so it still verifies afterwards. Other events (sessions, profiles, sign-in) still happen if they can't be logged; the UI shows a red banner.
@@ -265,12 +322,16 @@ This doesn't stop prompt injection, but it gives the model a clear boundary and 
 
 - Config path (macOS): `~/Library/Application Support/Claude/claude_desktop_config.json`.
 - "Write it to Claude's config":
-  1. Read and parse the file, then show the user the exact change before writing.
-  2. Write a timestamped backup next to it.
-  3. Set `mcpServers.gatehouse = { "command": "<path to bundled gatehouse-mcp>", "args": ["--stdio"] }`, keeping every other key.
-  4. Write atomically (temp file, then rename).
+  1. Read and parse the file, then show the user the exact change before writing: a line diff, unchanged runs folded to 3 lines of context.
+  2. On "Write it", read the file again and refuse if it changed since the review (SHA-256 of the bytes).
+  3. Write a backup next to it: `claude_desktop_config.json.gatehouse-backup-YYYYMMDD-HHMMSS` (local time; `-2`, `-3`… if taken). None if there was no file.
+  4. Set `mcpServers.gatehouse = { "command": "<path to bundled gatehouse-mcp>", "args": ["--stdio"] }`, keeping every other key **in its order** (`serde_json` with `preserve_order`; the audit log's canonical form sorts its own keys).
+  5. Write atomically (temp file, then rename), mode 0600.
+  6. Log `claude_config_written`.
+- Never write over a file that isn't valid JSON, isn't an object, or whose `mcpServers` isn't an object: say why and offer the snippet. An empty file counts as `{}`. If Claude's folder doesn't exist (never installed or run), say so and don't create it. Don't write if the helper isn't next to the app.
+- States shown: set up, not set up, points at another copy (a `gatehouse` entry with a different command), Claude Desktop not found, can't change.
 - "Copy config" puts the same JSON snippet on the clipboard.
-- Bypass check: scan the other `mcpServers` entries for names, commands or args matching `/drive|gdrive|google/i` and list them as warnings. Also show a permanent note that Gatehouse can't see Claude's built-in Google Drive connector and that it should be turned off.
+- Bypass check: scan the other `mcpServers` entries for names, commands, `url`s or args matching `/drive|gdrive|google/i` and list them as warnings, saying which matched. Also show a permanent note that Gatehouse can't see Claude's built-in Google Drive connector and that it should be turned off.
 
 ---
 
@@ -292,7 +353,6 @@ Screenshots are at 2x. **Treat them as the visual target, and take exact values 
 
 Two places where the screenshots show later phases, not v1:
 - The **Matrix room** toggle on the Connection screen is shown on. In v1 it's disabled, labelled "Coming later".
-- The **edit switch** in the profile editor is shown enabled. In v1 it's disabled (section 9.2).
 
 Use Compound throughout: Inter, a neutral palette, pill buttons, green for the accent and security states only (never as a generic button fill), 8px radii on inputs and cards, 12px on panels, the 4px spacing scale, and Compound icons. British English and sentence case everywhere. Lay out with flex/grid so the window works down to about 800px wide.
 
@@ -305,9 +365,9 @@ Use Compound throughout: Inter, a neutral palette, pill buttons, green for the a
 
 ### 9.2 Profile editor
 
-- Header: a live indicator ("Saved changes reach Claude on its next call"), the profile name, a summary line ("Read-only · 1 drive, 1 folder, 2 files, 1 exclusion"), and "Duplicate" and "Save changes" buttons.
+- Header: a live indicator ("Saved changes reach Claude on its next call"), the profile name (editable in place, with a pencil icon; selected, ready to type over, on a new or duplicated profile), a summary line ("Read-only" or "Read and edit" · "1 drive, 1 folder, 2 files, 1 exclusion"), and "Duplicate" and "Save changes" buttons.
 - **Drive tree**:
-  - Tabs: Shared drives / My Drive / Shared with me. Search box.
+  - Tabs: Shared drives / My Drive / Shared with me. Search box. A Refresh button reloads the tab and every open folder; the tree otherwise keeps what it loaded until the editor closes.
   - Rows load lazily on expand. Each row has an expand chevron, a checkbox, a type icon, the name, a meta line (item count or last edited) and a status label.
   - Checkbox states (the label gives the state; colour alone never does):
     - Included (explicit): solid green box with a white tick.
@@ -320,13 +380,14 @@ Use Compound throughout: Inter, a neutral palette, pill buttons, green for the a
   - Use `role="checkbox"` and `aria-checked` (`true`, `false`, `mixed`) on real buttons. Hit targets at least 44px.
   - Footer: "Browsing as you. Anything not ticked is refused, and so is anything Gatehouse can't place in a folder."
 - **Side panel**:
-  - Access: a read-only badge, plus an edit switch that's disabled in v1 with a "Coming later" note. Fixed text: "Sharing, permissions, moving and deleting are never exposed to Claude, in any profile."
+  - Access: a switch "Let Claude edit and create files", and under it "Ask me before each change" (on by default). With edits on and no `drive` grant, an alert with a "Give edit access" button that signs in again asking for it. Fixed text: "Sharing, permissions, moving and deleting are never exposed to Claude, in any profile."
   - Rules list: a + or − chip, the full path, and a remove button for each rule. Note: "Files added later to an included folder are visible straight away. Exclusions win over the folder above them."
   - Default session length: 30 min / 1 hour / 4 hours / Until 18:00.
 
 ### 9.3 Activity
 
 - Filters: All / Allowed / Blocked and filtered / Sessions. A chain status pill ("Hash chain intact · N entries", or red on failure). Export button.
+- The table scrolls in its own box under a sticky column header; the page header, filters and detail panel stay put. Narrower than side by side, the detail wraps below and the table box is 60% of the window high.
 - Table: time (monospace), call (monospace), target and sub-line, and a decision pill. Blocked rows have a red left edge; filtered rows a blue one.
 - Detail panel for the selected row: decision, target, time, tool, profile, **Why** (the matched rule or the deny reason in plain words), **What Claude received** (the exact text returned, monospace), and the entry hash.
 - File names for display come from an in-memory cache of allowed items. Denied items show their id only.
@@ -335,7 +396,7 @@ Use Compound throughout: Inter, a neutral palette, pill buttons, green for the a
 
 Four cards:
 1. **Google account**: signed-in name, scope granted, "Token stored in macOS Keychain", and an info note that Gatehouse alone enforces profiles. Sign out button.
-2. **Claude Desktop**: status and last call time, the config snippet, and "Copy config" and "Write it to Claude's config" buttons.
+2. **Claude Desktop**: status and last call time, the config file's path and state, the config snippet (folded), and "Copy config" and "Write it to Claude's config…" buttons. The second shows the change (section 8) with "Write it" and "Cancel"; afterwards, where the backup is and that Claude Desktop must be quit and reopened. The file is read again whenever the window gets focus.
 3. **Other ways into Drive**: the result of the config scan, plus the permanent critical note about Claude's built-in connector.
 4. **Audit outputs**: local log (always on, with its path), and a Matrix room toggle (disabled in v1, "Coming later").
 
@@ -348,6 +409,7 @@ Four cards:
 - Info note: "Open chats may still hold file names and text from <current profile>. Start a new chat after switching."
 - Primary button "Switch for <length>" ("Start for <length>" when nothing is live).
 - Links: Open Gatehouse, Activity.
+- Changes waiting for an answer (6.3), above everything else: the action, the file (with "Open in Drive"), what's taken out and put in, and Allow / Decline. The tray window opens by itself for each new one, and the main window shows them too.
 
 ---
 
@@ -369,10 +431,12 @@ Every item needs a test or a code-review note in the PR that closes it.
 - [ ] Default deny. Unresolvable, ambiguous, orphaned or errored lookups are refused.
 - [ ] The target item's metadata is fetched fresh on every `read_file` and `get_metadata`.
 - [ ] No tool, now or later, for permissions, sharing, move, trash, delete or comments.
+- [ ] Edits only in a profile that allows them, only in scope, never on anything shared outside the organisation (fail closed), never as formulas, and by default only after the user allows that exact change.
 - [ ] Tokens are only in the Keychain and core memory. The frontend and sidecar never see them.
 - [ ] The only network listener is the transient OAuth loopback on 127.0.0.1.
 - [ ] Socket directory 0700, socket 0600, peer uid checked.
 - [ ] `q` strings are escaped, with tests covering injection attempts.
+- [ ] Search queries only places the profile includes; nothing Claude sees depends on how many out-of-scope items exist; page tokens are signed per session (5.5).
 - [ ] Size and character caps on all content.
 - [ ] No content, search terms or filtered-out names in logs, including `tracing` output.
 - [ ] Sessions reset to none on launch. There is no unrestricted profile.
@@ -402,8 +466,9 @@ Each milestone ends with a working app and a short demo note in `docs/progress.m
 | M2 | Profiles: editor UI, rules, persistence, and the policy engine with full tests. | Every 9.2 transition works and is covered by tests. |
 | M3 | Sessions plus the read-only MCP tools, stamping, content wrapping and the tray switcher. | Claude can list, search and read in scope. Out-of-scope reads are denied. Expiry refuses calls. |
 | M4 | Audit log, Activity screen and chain verification. | Every M3 call appears with the correct reason. A tampering test fails as expected. |
-| M5 | Connection screen: config writer with diff and backup, bypass scan. | One-click setup works on a clean Claude Desktop install. |
-| M6 | Later: edits (`drive` scope, create and update only), PDF text, Matrix audit sink (matrix-rust-sdk, encrypted room, bot not allowed to redact, chain head posted every 100 entries), Developer ID signing and notarisation (sidecar included), Windows and Linux. | Decided with the owner then. |
+| M4b | Scoped search (5.5): queries per root, folder tree, signed page tokens, no out-of-scope counts in replies. | The 5.5 tests pass. Done. |
+| M5 | Connection screen: config writer with diff and backup, bypass scan. | One-click setup works on a clean Claude Desktop install. Built; not yet tried on a Mac. |
+| M6 | Later: PDF text, Matrix audit sink (matrix-rust-sdk, encrypted room, bot not allowed to redact, chain head posted every 100 entries), Developer ID signing and notarisation (sidecar included), Windows and Linux. | Decided with the owner then. |
 
 ---
 
@@ -412,5 +477,5 @@ Each milestone ends with a working app and a short demo note in `docs/progress.m
 - **Q1 (M3), answered:** Sheets return all tabs, one CSV block each.
 - **Q2 (M3), answered:** Yes. An item with no visible parent is decided on the part of its chain Gatehouse can see, so an explicit rule on it (or on a visible folder above it) counts. With no matching rule it's still denied as `orphan`.
 - **Q3 (M3), answered:** `max_results` default 10, max 50. `max_chars` default 50,000, max 200,000, with `offset` paging so long documents can be read in full over several calls.
-- **Q4 (M6):** For edits, can Claude create new files in included folders, edit existing ones, or both?
+- **Q4 (answered):** Both, per profile, asking first by default; never on anything shared outside the organisation (6.3).
 - **Q5 (M6):** Matrix sink: which homeserver and room, and is a dedicated bot account available?

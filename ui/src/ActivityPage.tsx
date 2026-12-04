@@ -207,6 +207,13 @@ function Detail({ a, profiles }: { a: Activity; profiles: Profile[] }) {
         </>
       )}
 
+      {a.sent !== null && (
+        <>
+          <h3 className="gh-switch-label">What Claude sent</h3>
+          <pre className="gh-code gh-received">{a.sent}</pre>
+        </>
+      )}
+
       {a.event === "tool_call" && (
         <>
           <h3 className="gh-switch-label">What Claude received</h3>

@@ -7,7 +7,9 @@
 //! M2: the policy engine and profiles.
 //! M3: resolving items, sessions and the read-only MCP tools.
 //! M4: the audit log.
+//! Phase 6: edits, the approvals they wait on and the sharing check.
 
+pub mod approvals;
 pub mod audit;
 pub mod auth;
 pub mod claude_config;
@@ -21,6 +23,7 @@ pub mod resolve;
 pub mod secrets;
 pub mod services;
 pub mod session;
+pub mod sharing;
 pub mod socket;
 pub mod state;
 #[cfg(test)]

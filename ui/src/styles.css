@@ -508,6 +508,24 @@ body {
   flex: 1 1 320px;
 }
 
+.gh-name {
+  display: flex;
+  align-items: center;
+  gap: var(--cpd-space-1x);
+  min-width: 0;
+  cursor: text;
+}
+
+.gh-name-icon {
+  flex: none;
+  color: var(--cpd-color-icon-tertiary);
+}
+
+.gh-name:hover .gh-name-icon,
+.gh-name:focus-within .gh-name-icon {
+  color: var(--cpd-color-icon-primary);
+}
+
 .gh-name-input {
   margin: 0 0 0 -6px;
   padding: 2px 6px;
@@ -518,7 +536,7 @@ body {
   font: var(--cpd-font-heading-lg-semibold);
   letter-spacing: var(--cpd-font-letter-spacing-heading-lg);
   min-width: 0;
-  width: 100%;
+  max-width: 100%;
   box-sizing: border-box;
 }
 
@@ -555,6 +573,23 @@ body {
   display: flex;
   align-items: center;
   gap: var(--cpd-space-3x);
+}
+
+.gh-toggle-row--sub {
+  align-items: flex-start;
+  padding-left: var(--cpd-space-4x);
+}
+
+.gh-block {
+  display: block;
+  margin-top: 2px;
+}
+
+.gh-alert-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--cpd-space-2x);
 }
 
 .gh-rules {
@@ -994,6 +1029,48 @@ body {
   overflow: hidden;
 }
 
+/* The log scrolls in its own box; the header, filters and detail stay put.
+   Side by side, the page fills the window exactly. Narrower, the detail
+   wraps below and the log box gets a fixed height. */
+.gh-main--fill .gh-log {
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+@media (min-width: 1180px) {
+  .gh-main--fill {
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  .gh-main--fill .gh-activity {
+    flex: 1 1 auto;
+    min-height: 0;
+    flex-wrap: nowrap;
+    align-items: stretch;
+  }
+
+  .gh-main--fill .gh-log {
+    max-height: none;
+  }
+
+  .gh-main--fill .gh-log-detail {
+    align-self: flex-start;
+    max-height: 100%;
+    box-sizing: border-box;
+    overflow-y: auto;
+  }
+}
+
+.gh-log-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--cpd-color-bg-canvas-default);
+  /* A collapsed border doesn't stick with the cell. */
+  box-shadow: inset 0 -1px 0 var(--cpd-color-separator-primary);
+}
+
 .gh-log-empty {
   padding: var(--cpd-space-6x);
 }
@@ -1132,4 +1209,126 @@ body {
   align-self: stretch;
   padding-top: var(--cpd-space-3x);
   border-top: 1px solid var(--cpd-color-separator-secondary);
+}
+
+/* A change waiting for Allow (phase 6) */
+.gh-changes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cpd-space-3x);
+}
+
+.gh-change {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cpd-space-2x);
+  padding: var(--cpd-space-4x);
+  border: 1px solid var(--cpd-color-border-interactive-primary);
+  border-radius: 12px;
+  background: var(--cpd-color-bg-canvas-default);
+}
+
+.gh-change-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--cpd-space-2x);
+}
+
+.gh-change-action {
+  font: var(--cpd-font-body-md-semibold);
+}
+
+.gh-change-target {
+  margin: 0;
+  font: var(--cpd-font-body-md-regular);
+  overflow-wrap: anywhere;
+}
+
+.gh-change-label {
+  font: var(--cpd-font-body-xs-semibold);
+  text-transform: uppercase;
+  color: var(--cpd-color-text-secondary);
+}
+
+.gh-change-text {
+  margin: 2px 0 0;
+  padding: var(--cpd-space-2x) var(--cpd-space-3x);
+  max-height: 160px;
+  overflow: auto;
+  border-radius: 8px;
+  font: var(--cpd-font-body-sm-regular);
+  font-family: var(--cpd-font-family-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.gh-change-text--out {
+  background: var(--cpd-color-bg-critical-subtle);
+  color: var(--cpd-color-text-critical-primary);
+  text-decoration: line-through;
+}
+
+.gh-change-text--in {
+  background: var(--cpd-color-bg-success-subtle);
+  color: var(--cpd-color-text-primary);
+}
+
+.gh-change-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--cpd-space-2x);
+}
+
+.gh-spacer {
+  flex: 1;
+}
+
+/* Connection: the change to Claude's config (spec 8). */
+.gh-review {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cpd-space-3x);
+}
+
+.gh-diff {
+  max-height: 360px;
+  overflow: auto;
+}
+
+.gh-diff-line {
+  display: block;
+}
+
+.gh-diff-mark {
+  display: inline-block;
+  width: 2ch;
+  user-select: none;
+}
+
+.gh-diff-line--add {
+  background: var(--cpd-color-bg-success-subtle);
+  color: var(--cpd-color-text-success-primary);
+}
+
+.gh-diff-line--remove {
+  background: var(--cpd-color-bg-critical-subtle);
+  color: var(--cpd-color-text-critical-primary);
+}
+
+.gh-diff-line--fold {
+  color: var(--cpd-color-text-secondary);
+  font-style: italic;
+}
+
+.gh-details summary {
+  cursor: pointer;
+  color: var(--cpd-color-text-secondary);
+  font: var(--cpd-font-body-sm-regular);
+  margin-bottom: var(--cpd-space-2x);
+}
+
+.gh-list {
+  margin: var(--cpd-space-1x) 0 var(--cpd-space-2x);
+  padding-left: var(--cpd-space-5x);
 }

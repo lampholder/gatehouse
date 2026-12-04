@@ -2,11 +2,15 @@
 import type { Activity, Profile, SessionLength } from "./api";
 import { LENGTH_PHRASE } from "./session";
 
-export type Filter = "all" | "allowed" | "blocked" | "sessions";
+export type Filter = "all" | "allowed" | "changes" | "blocked" | "sessions";
+
+/** The tools that change Drive (phase 6). */
+export const EDIT_TOOLS = ["edit_doc", "write_sheet", "replace_text_file", "create_file"];
 
 export const FILTERS: { value: Filter; label: string }[] = [
   { value: "all", label: "All" },
   { value: "allowed", label: "Allowed" },
+  { value: "changes", label: "Changes" },
   { value: "blocked", label: "Blocked and filtered" },
   { value: "sessions", label: "Sessions" },
 ];
@@ -17,6 +21,8 @@ export function matches(a: Activity, f: Filter): boolean {
       return true;
     case "allowed":
       return a.event === "tool_call" && a.decision === "allow";
+    case "changes":
+      return a.event === "tool_call" && EDIT_TOOLS.includes(a.tool ?? "");
     case "blocked":
       return a.event === "tool_call" && a.decision !== "allow";
     case "sessions":
@@ -31,7 +37,7 @@ export function tone(a: Activity): Tone {
   if (a.event === "audit_chain_broken") return "block";
   if (a.event !== "tool_call") return "neutral";
   if (a.decision === "allow") return "allow";
-  if (a.decision === "filtered") return "filter";
+  if (a.decision === "filtered" || a.decision === "pending") return "filter";
   return "block";
 }
 
@@ -41,16 +47,23 @@ export function pill(a: Activity): string {
   if (a.event === "tool_call") {
     switch (a.decision) {
       case "allow":
+        if (EDIT_TOOLS.includes(a.tool ?? "")) return a.reason === "approved_by_user" ? "Changed · you allowed" : "Changed";
         return a.tool === "list_folder" && n(a, "hidden") > 0 ? `Allowed · ${n(a, "hidden")} hidden` : "Allowed";
+      case "pending":
+        return "Waiting for you";
       case "filtered":
         return `Filtered · ${n(a, "returned")} of ${n(a, "examined")}`;
       case "deny":
+        if (a.reason === "denied_by_user") return "Declined";
+        if (a.reason === "shared_externally") return "Blocked · shared outside";
+        if (a.reason === "edits_off") return "Blocked · read-only";
         return "Blocked";
       case "refused_no_session":
         return "Refused · no session";
       default:
         if (a.reason === "needs_sign_in") return "Refused · sign-in";
         if (a.reason === "audit_unavailable") return "Refused · no log";
+        if (a.reason === "needs_edit_access") return "Refused · no edit access";
         return "Error";
     }
   }
@@ -106,6 +119,8 @@ export function target(a: Activity): { title: string; sub: string } {
       return { title: "Signed out of Google", sub: "" };
     case "app_start":
       return { title: "Gatehouse started", sub: "No session is live at launch" };
+    case "claude_config_written":
+      return { title: "Added to Claude's config", sub: "The old file was backed up next to it" };
     case "app_quit":
       return { title: "Gatehouse quit", sub: "" };
     case "audit_chain_broken":
@@ -128,7 +143,7 @@ function toolTarget(a: Activity): { title: string; sub: string } {
       return { title: "Top-level folders", sub: refused ?? `${n(a, "returned")} returned` };
     case "search": {
       const title = a.query !== null ? `"${a.query}"` : `A search of ${a.query_len ?? "?"} characters`;
-      const sub = refused ?? (a.counts ? `${n(a, "examined")} matches in your Drive` : "");
+      const sub = refused ?? (a.counts ? `${n(a, "examined")} matches in the profile's places` : "");
       return { title, sub };
     }
     case "list_folder":
@@ -144,7 +159,21 @@ function toolTarget(a: Activity): { title: string; sub: string } {
   }
 }
 
+const EXPOSURE: Record<string, string> = {
+  anyone_with_link: "anyone with the link can see it",
+  other_domain: "it's shared with another organisation",
+  outside_person: "it's shared with someone outside your organisation",
+};
+
 const REASONS: Record<string, string> = {
+  edits_off: "The profile is read-only, so Claude can't change anything in it.",
+  needs_edit_access: "Google hasn't given Gatehouse edit access yet. Give it in the profile's Access settings.",
+  sharing_unknown: "Gatehouse couldn't check who can see this item, so it didn't change it.",
+  denied_by_user: "You declined this change.",
+  awaiting_approval: "The change was waiting for your Allow. Nothing changed; Claude was told to ask again.",
+  write_conflict: "The Doc changed after Gatehouse read it, so nothing was overwritten.",
+  write_refused: "Google refused the change.",
+  write_failed: "Google Drive returned an error, so the change may not have been made.",
   no_matching_rule: "No rule in the profile covers this item or any folder above it, so it's refused.",
   trashed: "The item is in the trash.",
   shortcut_unresolvable: "It's a shortcut, and Gatehouse couldn't open what it points to.",
@@ -175,7 +204,13 @@ export function why(a: Activity, profiles: Profile[]): string {
   }
   if (a.decision === "filtered") {
     const left = n(a, "examined") - n(a, "returned");
-    return `Drive found ${n(a, "examined")}. ${left} ${left === 1 ? "wasn't" : "weren't"} in the profile and ${left === 1 ? "was" : "were"} left out; Claude wasn't told their names.`;
+    return `Gatehouse searched only the profile's drives and folders. Drive found ${n(a, "examined")}; ${left} ${left === 1 ? "was" : "were"} excluded inside them and left out. Claude wasn't told their names or how many.`;
+  }
+  if (a.reason === "shared_externally") {
+    return `Not changed: ${EXPOSURE[a.detail ?? ""] ?? "it's shared outside your organisation"}. Gatehouse only writes where nobody outside your organisation can read.`;
+  }
+  if (a.reason === "approved_by_user") {
+    return rule ? `You allowed it. In the profile through: include ${rule.display_path}.` : "You allowed it.";
   }
   if (a.decision === "allow") {
     if (a.tool === "search") return "Every result was in the profile.";

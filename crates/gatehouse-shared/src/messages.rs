@@ -16,6 +16,7 @@ pub const AUDIT_UNAVAILABLE: &str = "[Gatehouse] Gatehouse can't write its audit
 is refused until it can. Ask the user to check Gatehouse.";
 
 /// Instructions sent in the MCP `initialize` result.
-pub const SERVER_INSTRUCTIONS: &str = "Gatehouse gives read-only access to the parts of the \
-user's Google Drive that their active Gatehouse profile allows, for a limited time. Anything \
-outside the profile is refused. Call gatehouse_status to see what is active.";
+pub const SERVER_INSTRUCTIONS: &str = "Gatehouse gives access to the parts of the user's \
+Google Drive that their active Gatehouse profile allows, for a limited time: read-only, or with \
+edits if the profile allows them. Anything outside the profile is refused. Call \
+gatehouse_status to see what is active.";

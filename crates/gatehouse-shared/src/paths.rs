@@ -22,3 +22,9 @@ pub fn app_support_dir() -> Option<PathBuf> {
 pub fn socket_path() -> Option<PathBuf> {
     app_support_dir().map(|d| d.join(SOCKET_FILE_NAME))
 }
+
+/// The per-user settings directory other apps keep their config in:
+/// `~/Library/Application Support` on macOS, `~/.config` on Linux.
+pub fn config_dir() -> Option<PathBuf> {
+    dirs::config_dir()
+}

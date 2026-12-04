@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/gatehouse-shared", "crates/gatehouse-core", "crates/gatehouse-mcp", "src-tauri"]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 license = "AGPL-3.0-only"
 publish = false
@@ -12,7 +12,7 @@ publish = false
 gatehouse-shared = { path = "crates/gatehouse-shared" }
 gatehouse-core = { path = "crates/gatehouse-core" }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
 thiserror = "2"
 tracing = "0.1"
 tokio = { version = "1", default-features = false }

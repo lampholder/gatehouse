@@ -9,10 +9,13 @@
 mod api;
 #[cfg(test)]
 pub(crate) mod fake;
+pub mod write;
 
 pub use api::{
-    Capped, DriveApi, DriveFuture, FilePage, SearchMode, SearchQuery, SearchScope, SheetTab,
+    Capped, DriveApi, DriveFuture, FilePage, PARENTS_PER_QUERY, SearchMode, SearchQuery,
+    SearchScope, SheetTab,
 };
+pub use write::{DocText, NewFile, Permission, SheetWrite};
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -27,7 +30,7 @@ pub const SHORTCUT_MIME: &str = "application/vnd.google-apps.shortcut";
 
 /// The standard file projection (spec 5.1).
 pub const FILE_FIELDS: &str = "id,name,mimeType,parents,driveId,trashed,size,modifiedTime,\
-shortcutDetails(targetId,targetMimeType)";
+webViewLink,shortcutDetails(targetId,targetMimeType)";
 
 const PAGE_SIZE: &str = "100";
 const MAX_ATTEMPTS: u32 = 3;
@@ -55,6 +58,8 @@ pub struct DriveFile {
     pub trashed: bool,
     pub size: Option<String>,
     pub modified_time: Option<String>,
+    /// Drive's own link to the item, for any file type.
+    pub web_view_link: Option<String>,
     pub shortcut_details: Option<ShortcutDetails>,
 }
 
@@ -221,6 +226,30 @@ pub enum DriveError {
     Http(u16),
     #[error("Couldn't reach Google Drive: {0}")]
     Network(String),
+    /// Google refused a write and said why (a 400, 403 or 409).
+    #[error("Google refused the change: {0}")]
+    Rejected(String),
+}
+
+/// What a call sends.
+pub(crate) enum Body {
+    None,
+    Json(serde_json::Value),
+    Raw {
+        content_type: String,
+        bytes: Vec<u8>,
+    },
+}
+
+/// Google's own words for a refused write, from its error body: short, and
+/// never the request.
+async fn google_message(resp: reqwest::Response) -> String {
+    let v: serde_json::Value = resp.json().await.unwrap_or_default();
+    let msg = v["error"]["message"]
+        .as_str()
+        .unwrap_or("no reason given")
+        .trim();
+    msg.chars().take(300).collect()
 }
 
 /// Query parameters for a files.list call (spec 5.1). Pure, so it's tested
@@ -363,29 +392,69 @@ impl DriveClient {
         })
     }
 
-    /// GET with the access token. Retries 429 and 5xx with jittered backoff,
-    /// three attempts in all (spec 5.1). A 401 refreshes the token once.
+    /// GET with the access token.
     async fn send(
         &self,
         url: &str,
         params: &[(&str, String)],
     ) -> Result<reqwest::Response, DriveError> {
+        self.request(reqwest::Method::GET, url, params, &Body::None)
+            .await
+    }
+
+    /// A write, as JSON in and out.
+    pub(crate) async fn write_json<T: DeserializeOwned>(
+        &self,
+        method: reqwest::Method,
+        url: &str,
+        params: &[(&str, String)],
+        body: Body,
+    ) -> Result<T, DriveError> {
+        self.request(method, url, params, &body)
+            .await?
+            .json()
+            .await
+            .map_err(|e| DriveError::Network(e.without_url().to_string()))
+    }
+
+    /// A call with the access token. A 401 refreshes the token once.
+    /// Reads retry 429 and 5xx with jittered backoff, three attempts in all
+    /// (spec 5.1). Writes retry only what Google can't have acted on (a
+    /// 429, or no connection), so a change is never made twice.
+    async fn request(
+        &self,
+        method: reqwest::Method,
+        url: &str,
+        params: &[(&str, String)],
+        body: &Body,
+    ) -> Result<reqwest::Response, DriveError> {
+        let write = method != reqwest::Method::GET;
         let mut refreshed = false;
         let mut attempt = 0;
         loop {
             attempt += 1;
             let token = self.auth.access_token().await?;
-            let sent = self
+            let mut req = self
                 .auth
                 .http()
-                .get(url)
+                .request(method.clone(), url)
                 .query(params)
-                .bearer_auth(token.expose())
-                .send()
-                .await;
-            let resp = match sent {
+                .bearer_auth(token.expose());
+            req = match body {
+                Body::None => req,
+                Body::Json(v) => req.json(v),
+                Body::Raw {
+                    content_type,
+                    bytes,
+                } => req
+                    .header(reqwest::header::CONTENT_TYPE, content_type)
+                    .body(bytes.clone()),
+            };
+            let resp = match req.send().await {
                 Ok(r) => r,
-                Err(e) if attempt < MAX_ATTEMPTS && (e.is_timeout() || e.is_connect()) => {
+                Err(e)
+                    if attempt < MAX_ATTEMPTS && (e.is_connect() || (!write && e.is_timeout())) =>
+                {
                     self.backoff(attempt).await;
                     continue;
                 }
@@ -399,9 +468,17 @@ impl DriveClient {
                     self.auth.invalidate_access_token().await;
                 }
                 404 => return Err(DriveError::NotFound),
-                429 | 500..=599 if attempt < MAX_ATTEMPTS => {
+                429 if attempt < MAX_ATTEMPTS => {
                     tracing::info!(status, attempt, "Drive call failed; retrying");
                     self.backoff(attempt).await;
+                }
+                500..=599 if !write && attempt < MAX_ATTEMPTS => {
+                    tracing::info!(status, attempt, "Drive call failed; retrying");
+                    self.backoff(attempt).await;
+                }
+                400 | 403 | 409 | 412 if write => {
+                    tracing::info!(status, "Drive write refused");
+                    return Err(DriveError::Rejected(google_message(resp).await));
                 }
                 _ => {
                     tracing::info!(status, "Drive call failed");
@@ -532,6 +609,7 @@ mod tests {
             trashed: false,
             size: Some("12".into()),
             modified_time: None,
+            web_view_link: None,
             shortcut_details: target.map(|t| ShortcutDetails {
                 target_id: Some("t".into()),
                 target_mime_type: Some(t.into()),
@@ -697,5 +775,186 @@ mod tests {
             GoogleStatus::NeedsSignIn { .. }
         ));
         assert!(fake.requests_to("/drive/files").is_empty());
+    }
+
+    // -- Writes (phase 6) -------------------------------------------------
+
+    fn json_body(r: &crate::testutil::Request) -> serde_json::Value {
+        serde_json::from_slice(&r.body).unwrap()
+    }
+
+    #[tokio::test]
+    async fn sheet_writes_are_raw_and_the_range_is_encoded() {
+        let fake = FakeGoogle::start().await;
+        let path = "/sheets/spreadsheets/S1/values/'My%20tab'!A1:B1";
+        fake.behave(|b| {
+            b.drive.insert(
+                path.into(),
+                vec![(
+                    200,
+                    r#"{"updatedRange":"'My tab'!A1:B1","updatedCells":2}"#.into(),
+                )],
+            );
+        });
+        let (_, _, drive) = signed_in(&fake).await;
+        let values = vec![vec!["=IMPORTXML(1)".to_owned(), "x".to_owned()]];
+        let w = drive
+            .sheet_write("S1", "'My tab'!A1:B1", &values)
+            .await
+            .unwrap();
+        assert_eq!(w.updated_cells, 2);
+        let r = &fake.requests_to(path)[0];
+        assert_eq!(r.method, "PUT");
+        assert_eq!(r.query["valueInputOption"], "RAW");
+        assert_eq!(json_body(r)["values"][0][0], "=IMPORTXML(1)");
+    }
+
+    #[tokio::test]
+    async fn doc_updates_name_the_revision_they_read() {
+        let fake = FakeGoogle::start().await;
+        fake.behave(|b| {
+            b.drive.insert(
+                "/docs/documents/D1".into(),
+                vec![(
+                    200,
+                    r#"{"revisionId":"r9","body":{"content":[
+                    {"endIndex":1,"sectionBreak":{}},
+                    {"startIndex":1,"endIndex":4,"paragraph":{"elements":[
+                        {"startIndex":1,"endIndex":4,"textRun":{"content":"Hi\n"}}]}}]}}"#
+                        .into(),
+                )],
+            );
+            b.drive.insert(
+                "/docs/documents/D1:batchUpdate".into(),
+                vec![(200, "{}".into())],
+            );
+        });
+        let (_, _, drive) = signed_in(&fake).await;
+        let d = drive.doc_text("D1").await.unwrap();
+        assert_eq!((d.text().as_str(), d.revision_id.as_str()), ("Hi\n", "r9"));
+        let get = &fake.requests_to("/docs/documents/D1")[0];
+        assert_eq!(get.query["suggestionsViewMode"], "SUGGESTIONS_INLINE");
+        drive
+            .doc_update("D1", "r9", vec![serde_json::json!({"insertText": {}})])
+            .await
+            .unwrap();
+        let r = &fake.requests_to("/docs/documents/D1:batchUpdate")[0];
+        assert_eq!(r.method, "POST");
+        assert_eq!(json_body(r)["writeControl"]["requiredRevisionId"], "r9");
+    }
+
+    #[tokio::test]
+    async fn a_failed_write_is_never_sent_twice() {
+        let fake = FakeGoogle::start().await;
+        let path = "/docs/documents/D1:batchUpdate";
+        fake.behave(|b| {
+            b.drive
+                .insert(path.into(), vec![(503, "{}".into()), (200, "{}".into())]);
+        });
+        let (_, _, drive) = signed_in(&fake).await;
+        let e = drive.doc_update("D1", "r", vec![]).await.unwrap_err();
+        assert!(matches!(e, DriveError::Http(503)), "{e:?}");
+        assert_eq!(fake.requests_to(path).len(), 1);
+        // Google's reason for a refusal comes back, in its words.
+        fake.behave(|b| {
+            b.drive.insert(
+                path.into(),
+                vec![(
+                    400,
+                    r#"{"error":{"message":"The required revision ID does not match."}}"#.into(),
+                )],
+            );
+        });
+        let e = drive.doc_update("D1", "r", vec![]).await.unwrap_err();
+        assert!(
+            matches!(&e, DriveError::Rejected(m) if m.contains("revision ID")),
+            "{e:?}"
+        );
+        // A rate limit was never acted on, so that one is tried again.
+        fake.behave(|b| {
+            b.drive
+                .insert(path.into(), vec![(429, "{}".into()), (200, "{}".into())]);
+        });
+        drive.doc_update("D1", "r", vec![]).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn new_files_go_up_as_one_multipart_upload() {
+        let fake = FakeGoogle::start().await;
+        fake.behave(|b| {
+            b.drive.insert(
+                "/upload/files".into(),
+                vec![(200, r#"{"id":"N1","name":"Plan","mimeType":"application/vnd.google-apps.document"}"#.into())],
+            );
+            b.drive.insert(
+                "/upload/files/T1".into(),
+                vec![(200, r#"{"id":"T1","name":"notes.txt","mimeType":"text/plain"}"#.into())],
+            );
+        });
+        let (_, _, drive) = signed_in(&fake).await;
+        let made = drive
+            .create(&NewFile {
+                folder_id: "F1".into(),
+                name: "Plan".into(),
+                mime_type: "application/vnd.google-apps.document".into(),
+                media_type: "text/markdown".into(),
+                content: "# Plan".into(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(made.id, "N1");
+        let r = &fake.requests_to("/upload/files")[0];
+        assert_eq!(
+            (r.method.as_str(), r.query["uploadType"].as_str()),
+            ("POST", "multipart")
+        );
+        assert_eq!(r.query["supportsAllDrives"], "true");
+        assert!(
+            r.content_type
+                .as_deref()
+                .unwrap()
+                .starts_with("multipart/related; boundary=")
+        );
+        let body = String::from_utf8(r.body.clone()).unwrap();
+        assert!(body.contains(r#""parents":["F1"]"#), "{body}");
+        assert!(
+            body.contains("text/markdown; charset=UTF-8\r\n\r\n# Plan"),
+            "{body}"
+        );
+
+        drive
+            .replace_content("T1", "text/plain", "new")
+            .await
+            .unwrap();
+        let r = &fake.requests_to("/upload/files/T1")[0];
+        assert_eq!(
+            (r.method.as_str(), r.query["uploadType"].as_str()),
+            ("PATCH", "media")
+        );
+        assert_eq!(r.body, b"new");
+        // Nothing that could move it: no parents in the query.
+        assert!(!r.query.contains_key("addParents") && !r.query.contains_key("removeParents"));
+    }
+
+    #[tokio::test]
+    async fn permissions_are_read_page_by_page() {
+        let fake = FakeGoogle::start().await;
+        let path = "/drive/files/F1/permissions";
+        fake.behave(|b| {
+            b.drive.insert(
+                path.into(),
+                vec![
+                    (200, r#"{"permissions":[{"type":"user","emailAddress":"a@x.example"}],"nextPageToken":"p2"}"#.into()),
+                    (200, r#"{"permissions":[{"type":"anyone","role":"reader"}]}"#.into()),
+                ],
+            );
+        });
+        let (_, _, drive) = signed_in(&fake).await;
+        let p = drive.permissions("F1").await.unwrap();
+        assert_eq!(p.len(), 2);
+        assert_eq!(p[1].kind, "anyone");
+        let reqs = fake.requests_to(path);
+        assert_eq!(reqs[1].query["pageToken"], "p2");
+        assert_eq!(reqs[0].query["supportsAllDrives"], "true");
     }
 }

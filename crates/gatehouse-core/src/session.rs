@@ -334,6 +334,7 @@ mod tests {
             id: "p1".into(),
             name: "Research".into(),
             allow_edits: false,
+            ask_before_edits: true,
             default_length: SessionLength::Hour,
             rules: Vec::new(),
             created_at: String::new(),

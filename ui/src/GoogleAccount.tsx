@@ -6,6 +6,8 @@ import { cancelSignIn, signIn, signOut, type GoogleStatus, type Status } from ".
 
 /** Starts sign-in; errors come back through status, so this never throws. */
 export const startSignIn = () => void signIn().catch(() => {});
+/** Signs in again, asking Google for edit access too. */
+export const startEditSignIn = () => void signIn(true).catch(() => {});
 
 function initial(s: { name: string; email: string }): string {
   return (s.name || s.email).trim().charAt(0).toUpperCase() || "?";
@@ -104,7 +106,11 @@ export function GoogleAccountCard({ status }: { status: Status | null }) {
         </li>
         <li>
           <span>Edit permission</span>
-          <span className="gh-secondary">Not asked for</span>
+          {status?.google_can_edit ? (
+            <span className="gh-mono gh-secondary">drive</span>
+          ) : (
+            <span className="gh-secondary">Not given. Asked for when you let a profile edit.</span>
+          )}
         </li>
         <li>
           <span>Token stored in</span>
