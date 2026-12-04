@@ -115,10 +115,12 @@ Spec 4.2, done once:
 2. **Google Auth Platform → Branding / Audience**: user type **External**,
    publishing status **Testing**. Add every person who will sign in as a
    **test user**.
-3. **Data access**: add the scopes `…/auth/drive.readonly` and
-   `…/auth/drive` (edits; asked for only when someone clicks "Give edit
-   access"). Nothing else is needed. (If you added `openid` and `…/auth/userinfo.email` earlier,
-   they're harmless; remove them to keep the consent screen short.)
+3. **Data access**: optional while the app is in Testing. Gatehouse asks
+   for `…/auth/drive.readonly` at sign-in, and `…/auth/drive` only when
+   someone clicks "Give edit access"; test users can grant both without
+   them being listed here (the proof of concept has run that way). List
+   both before submitting the app for verification or making it Internal.
+   If a sign-in is ever refused over a scope, adding it here is the fix.
 4. **Clients → Create client**, type **Desktop app**. Copy the ID and secret.
 5. Put them in the `release` environment as `GOOGLE_CLIENT_ID` and
    `GOOGLE_CLIENT_SECRET`, and in `.env.local` for local builds (copy
