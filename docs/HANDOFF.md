@@ -224,7 +224,7 @@ Tests:
 
 ### 6.1 Tools
 
-The tool list is static and doesn't depend on the profile, so switching profiles never needs `tools/list_changed`.
+The tool list is static and doesn't depend on the profile, so switching profiles never needs `tools/list_changed`. It does change between versions: after the sidecar reconnects to the app (which may have been upgraded meanwhile), it sends `notifications/tools/list_changed`, and both the app and the fallback advertise `listChanged: true`.
 
 | Tool | Input | Output |
 |---|---|---|

@@ -556,6 +556,11 @@ M4b, as spec 5.5.
   tool description tells Claude to send numbers as numbers.
 - Also found in use: after upgrading Gatehouse while Claude Desktop was
   open, Claude kept the 0.3.0 tool list (no edit tools) even though
-  calls reached 0.4.0. Quitting Claude Desktop fixes it.
+  calls reached 0.4.0. The sidecar now sends
+  `notifications/tools/list_changed` after it reconnects, and both
+  servers advertise `listChanged`. Not checked: whether Claude Desktop
+  acts on it. It only helps from the next upgrade on, since the sidecar
+  Claude is running is the old one; quitting Claude Desktop always works.
+- Released as 0.4.1.
 - Tests: the HTTP body keeps the JSON types; the gate takes numbers and
   booleans, shows them in the preview and refuses other values.
