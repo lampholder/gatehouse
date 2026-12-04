@@ -101,7 +101,7 @@ pub fn tool_list() -> Vec<Value> {
             "name": names::LIST_FOLDER,
             "title": "List a folder",
             "description": "Lists the children of a folder or shared drive the active profile \
-                allows. Items the profile excludes are left out and counted as hidden. A folder \
+                allows. Items the profile excludes are left out. A folder \
                 that's only partly included can't be listed; use list_roots instead. A \
                 shortcut whose target is outside the profile is marked resolvable: false. Each \
                 item has Drive's webViewLink, to give the user.",
@@ -119,8 +119,10 @@ pub fn tool_list() -> Vec<Value> {
         json!({
             "name": names::SEARCH,
             "title": "Search Drive",
-            "description": "Searches Drive and returns only results the active profile allows, \
-                with counts of how many were examined and returned.",
+            "description": "Searches the places the active profile includes, and nothing else \
+                in Drive. Results come from each included drive and folder in turn, so they're \
+                not in one relevance order; follow next_page_token for more. notes says if a \
+                part of the profile couldn't be searched fully.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

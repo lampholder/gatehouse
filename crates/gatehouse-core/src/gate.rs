@@ -38,9 +38,6 @@ pub const SLIDES_MIME: &str = "application/vnd.google-apps.presentation";
 pub const DOWNLOAD_CAP: usize = 2 * 1024 * 1024;
 /// Drive won't export more than 10 MB anyway.
 pub const EXPORT_CAP: usize = 10 * 1024 * 1024;
-const SEARCH_PAGE_SIZE: u32 = 50;
-/// Spec 5.5 step 3.
-const SEARCH_MAX_PAGES: usize = 5;
 
 pub const UNSUPPORTED: &str = "Gatehouse can't read this file type yet.";
 pub const REFUSED: &str =
@@ -69,12 +66,15 @@ pub struct Gate {
     resolver: Resolver,
     audit: Arc<AuditLog>,
     approvals: Arc<Approvals>,
+    search: Mutex<Option<search::State>>,
 }
 
 /// A call in progress: the session and profile it runs under.
 struct Ctx {
     profile: Profile,
     stamp: String,
+    /// Which session: the profile and when it started.
+    session: String,
 }
 
 /// How a call went, before it becomes a reply and a record.
@@ -220,6 +220,7 @@ impl Gate {
             profiles,
             resolver: Resolver::new(drive),
             audit,
+            search: Mutex::new(None),
         }
     }
 
@@ -238,6 +239,7 @@ impl Gate {
     pub fn session_changed(&self) {
         self.resolver.clear();
         self.approvals.clear();
+        self.clear_search();
     }
 
     pub fn core(&self) -> &Core {
@@ -349,7 +351,16 @@ impl Gate {
             ));
         }
         c.last_profile = Some(profile.id.clone());
-        Ok(Ctx { profile, stamp })
+        let session = format!(
+            "{}@{}",
+            session.profile_id,
+            session.started_at.timestamp_millis()
+        );
+        Ok(Ctx {
+            profile,
+            stamp,
+            session,
+        })
     }
 
     fn signed_in(&self) -> Result<(), Done> {
@@ -538,151 +549,12 @@ impl Gate {
         let mut out = json!({
             "folder": { "id": folder.id, "name": folder.name },
             "items": items,
-            "hidden": hidden,
         });
         if let Some(t) = page.next_page_token {
             out["next_page_token"] = json!(t);
         }
         let mut d = Done::ok(pretty(&out), &by, vec![folder.id.clone()]).named(&folder.name);
         d.counts = Some((items.len() as u32, hidden));
-        d
-    }
-
-    async fn search(&self, ctx: &Ctx, a: SearchArgs) -> Done {
-        let query = a.query.trim();
-        let query_len = query.chars().count();
-        let max = a.max_results.unwrap_or(limits::SEARCH_DEFAULT);
-        if query.is_empty()
-            || query_len as u64 > limits::QUERY_MAX_CHARS
-            || !(1..=limits::SEARCH_MAX).contains(&max)
-        {
-            let mut d = Done::error(
-                format!(
-                    "[Gatehouse] The query must be 1 to {} characters and max_results 1 to {}.",
-                    limits::QUERY_MAX_CHARS,
-                    limits::SEARCH_MAX
-                ),
-                "error",
-                None,
-            );
-            d.query_len = Some(query_len);
-            return d;
-        }
-        let includes: Vec<&Rule> = ctx
-            .profile
-            .rules
-            .iter()
-            .filter(|r| r.effect == Effect::Include)
-            .collect();
-        // Nothing included: nothing to find, and no need to ask Google.
-        if includes.is_empty() {
-            let mut d = Done::listing(
-                pretty(&json!({"results": [], "examined": 0, "returned": 0})),
-                Vec::new(),
-            );
-            d.reason = None;
-            d.decision = "filtered";
-            d.counts = Some((0, 0));
-            d.query_len = Some(query_len);
-            return d;
-        }
-        // Spec 5.5 step 2, for the one-drive case: page tokens stay simple.
-        let scope = match includes.as_slice() {
-            [only] if only.target_kind == TargetKind::Drive && ctx.profile.rules.len() == 1 => {
-                SearchScope::Drive(only.target_id.clone())
-            }
-            _ => SearchScope::AllDrives,
-        };
-        let q = SearchQuery {
-            text: query.to_owned(),
-            mode: a.mode.unwrap_or(SearchMode::Fulltext),
-            scope,
-            page_size: SEARCH_PAGE_SIZE,
-        };
-        let (mut token, mut skip) = match a.page_token.as_deref().map(Cursor::parse) {
-            None => (None, 0),
-            Some(Some(c)) => (c.token, c.skip),
-            Some(None) => {
-                return Done::error(
-                    "[Gatehouse] That page_token isn't one Gatehouse gave out.",
-                    "error",
-                    None,
-                );
-            }
-        };
-
-        let mut results: Vec<Value> = Vec::new();
-        let mut seen: HashSet<String> = HashSet::new();
-        let mut examined = 0u32;
-        let mut next: Option<Cursor> = None;
-        'pages: for _ in 0..SEARCH_MAX_PAGES {
-            let page = match self.resolver.api().search(&q, token.as_deref()).await {
-                Ok(p) => p,
-                Err(e) => {
-                    let mut d = drive_done(e);
-                    d.query_len = Some(query_len);
-                    return d;
-                }
-            };
-            for (i, f) in page.files.into_iter().enumerate().skip(skip) {
-                if results.len() as u32 >= max {
-                    next = Some(Cursor {
-                        token: token.clone(),
-                        skip: i,
-                    });
-                    break 'pages;
-                }
-                examined += 1;
-                match self.resolver.resolve_meta(&ctx.profile.rules, f).await {
-                    Ok(Outcome::Allowed { file, .. }) => {
-                        if seen.insert(file.id.clone()) {
-                            results.push(item_json(&file));
-                        }
-                    }
-                    Ok(Outcome::Denied(_) | Outcome::ShortcutOutside(_)) => {}
-                    Err(e) => {
-                        let mut d = auth_done(e);
-                        d.query_len = Some(query_len);
-                        return d;
-                    }
-                }
-            }
-            skip = 0;
-            match page.next_page_token {
-                Some(t) => {
-                    token = Some(t.clone());
-                    next = Some(Cursor {
-                        token: Some(t),
-                        skip: 0,
-                    });
-                }
-                None => {
-                    next = None;
-                    break;
-                }
-            }
-            if results.len() as u32 >= max {
-                break;
-            }
-        }
-        let returned = results.len() as u32;
-        let ids: Vec<String> = results
-            .iter()
-            .filter_map(|r| r["id"].as_str().map(str::to_owned))
-            .collect();
-        let mut out = json!({ "results": results, "examined": examined, "returned": returned });
-        if let Some(c) = next {
-            out["next_page_token"] = json!(c.encode());
-        }
-        let mut d = Done::listing(pretty(&out), ids);
-        d.decision = if returned < examined {
-            "filtered"
-        } else {
-            "allow"
-        };
-        d.reason = None;
-        d.counts = Some((examined, returned));
-        d.query_len = Some(query_len);
         d
     }
 
@@ -1019,29 +891,6 @@ struct ReadArgs {
     tab: Option<String>,
 }
 
-/// Where a search left off: Drive's page token and how many results of
-/// that page were already looked at.
-#[derive(Debug, PartialEq, Eq)]
-struct Cursor {
-    token: Option<String>,
-    skip: usize,
-}
-
-impl Cursor {
-    fn encode(&self) -> String {
-        format!("g1:{}:{}", self.skip, self.token.as_deref().unwrap_or(""))
-    }
-
-    fn parse(s: &str) -> Option<Self> {
-        let rest = s.strip_prefix("g1:")?;
-        let (skip, token) = rest.split_once(':')?;
-        Some(Self {
-            skip: skip.parse().ok()?,
-            token: (!token.is_empty()).then(|| token.to_owned()),
-        })
-    }
-}
-
 /// Ids with their own exclude rule: left out of folder listings.
 fn exclusions(rules: &[Rule]) -> HashSet<&str> {
     rules
@@ -1209,6 +1058,7 @@ fn group(n: u64) -> String {
 }
 
 mod markdown;
+mod search;
 mod write;
 
 #[cfg(test)]

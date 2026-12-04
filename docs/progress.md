@@ -499,3 +499,28 @@ owner:
 - The `modifiedTime` difference is Google's search index lagging, not a
   Gatehouse cache. Accepted.
 
+## Scoped search built (2026-12-04)
+
+M4b, as spec 5.5.
+- `SearchScope` is a shared drive or a group of at most 50 parent
+  folders. "All drives" is gone, so a query can't go out without a scope;
+  an empty or oversized parents list is refused before a request is made.
+- Folder trees are walked with `subfolders` (folders only, so shortcuts
+  aren't followed), skipping excluded folders, cached per session and
+  rules for 10 minutes, at most 2,000 folders per root. A walk that stops
+  early, at the limit or on a Drive error, adds a note to the reply.
+- Files included on their own are matched by name, and by content for
+  full text, without a search query (at most 20).
+- Page tokens: base64url JSON plus an HMAC-SHA256 tag, with a random key
+  per session (HMAC written out with `sha2`; checked against Python's
+  `hmac`). They're bound to the query, mode, rules and plan.
+- `search` replies drop `examined`; `list_folder` drops `hidden`. Both
+  stay in the audit counts. A shortcut found by search whose target is
+  outside the profile is now listed as unresolvable, as in `list_folder`.
+- Items with two parents are refused as ambiguous (5.2), so they never
+  come back twice; the coverage rule handles the rest.
+- Tests: the 5.5 list except the timing check (manual), plus the
+  parameter shapes and the HMAC (214 passing).
+- Not checked against real Google: the `in parents` groups and paging
+  with real page tokens.
+

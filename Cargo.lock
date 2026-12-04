@@ -1257,6 +1257,7 @@ dependencies = [
 name = "gatehouse-core"
 version = "0.3.0"
 dependencies = [
+ "base64 0.23.1",
  "chrono",
  "gatehouse-shared",
  "getrandom 0.4.3",

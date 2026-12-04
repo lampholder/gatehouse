@@ -505,8 +505,16 @@ async fn list_folder_hides_exclusions_and_pages() {
         .map(|i| i["name"].as_str().unwrap())
         .collect();
     assert_eq!(names, ["Budget", "Link to spec"]);
-    assert_eq!(b["hidden"], 1);
+    // Left out without a count: a count would say something's there.
+    assert!(b.get("hidden").is_none());
     assert!(!r.text.contains("Pricing"));
+    assert_eq!(
+        t.last().counts,
+        Some(BTreeMap::from([
+            ("listed".to_owned(), 2),
+            ("hidden".to_owned(), 1)
+        ]))
+    );
     // The shortcut's target isn't in Research: it's marked, not named.
     assert_eq!(b["items"][1]["shortcutDetails"]["resolvable"], false);
     let next = b["next_page_token"].as_str().unwrap();
@@ -518,7 +526,6 @@ async fn list_folder_hides_exclusions_and_pages() {
         .await,
     );
     assert_eq!(b["items"][0]["name"], "Q1 themes");
-    assert_eq!(b["hidden"], 0);
     assert!(b.get("next_page_token").is_none());
     assert_eq!(
         t.last().counts,
@@ -544,7 +551,42 @@ async fn partly_included_and_excluded_folders_cant_be_listed() {
     assert!(r.is_error && r.text.contains("isn't a folder"));
 }
 
-// -- search ------------------------------------------------------------------------
+// -- search (spec 5.5) --------------------------------------------------------------
+
+fn names_of(b: &Value) -> Vec<String> {
+    b["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["name"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// Every query Google was sent, as the parents or drive it was limited to.
+fn scopes(t: &T) -> Vec<SearchScope> {
+    t.drive
+        .searches
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|q| q.scope.clone())
+        .collect()
+}
+
+/// Every page of a search, following the tokens.
+async fn search_all(t: &T, mut args: Value) -> Vec<String> {
+    let mut out = Vec::new();
+    loop {
+        let r = t.call(names::SEARCH, args.clone()).await;
+        assert!(!r.is_error, "{}", r.text);
+        let b = body(&r);
+        out.extend(names_of(&b));
+        match b["next_page_token"].as_str() {
+            Some(tk) => args["page_token"] = json!(tk),
+            None => return out,
+        }
+    }
+}
 
 #[tokio::test]
 async fn search_returns_only_allowed_results() {
@@ -556,17 +598,12 @@ async fn search_returns_only_allowed_results() {
         .await;
     assert!(!r.is_error, "{}", r.text);
     let b = body(&r);
-    let names: Vec<_> = b["results"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|i| i["name"].as_str().unwrap())
-        .collect();
-    // The shortcut to Sales spec resolves to a target outside the profile.
-    assert_eq!(names, ["Budget", "Q1 themes"]);
-    let examined = b["examined"].as_u64().unwrap();
-    assert!(examined > 1);
-    assert_eq!(b["returned"], 2);
+    // The shortcut is in Roadmap but its target isn't: marked, not named.
+    assert_eq!(names_of(&b), ["Budget", "Link to spec", "Q1 themes"]);
+    assert_eq!(b["results"][1]["shortcutDetails"]["resolvable"], false);
+    assert_eq!(b["returned"], 3);
+    // Nothing that counts what's outside the profile.
+    assert!(b.get("examined").is_none() && b.get("next_page_token").is_none());
     for hidden in [
         "Secret price",
         "Sales spec",
@@ -576,17 +613,30 @@ async fn search_returns_only_allowed_results() {
     ] {
         assert!(!r.text.contains(hidden), "{hidden} leaked");
     }
+    // Google was only asked about Roadmap, and Pricing was never walked.
+    assert_eq!(scopes(&t), [SearchScope::Parents(vec!["f-roadmap".into()])]);
+    assert_eq!(
+        *t.drive.walks.lock().unwrap(),
+        [vec!["f-roadmap".to_owned()]]
+    );
     let rec = t.last();
-    assert_eq!(rec.decision.as_deref(), Some("filtered"));
+    assert_eq!(rec.decision.as_deref(), Some("allow"));
     assert_eq!(
         rec.counts,
         Some(BTreeMap::from([
-            ("examined".to_owned(), examined as u64),
-            ("returned".to_owned(), 2)
+            ("examined".to_owned(), 3),
+            ("returned".to_owned(), 3)
         ]))
     );
     assert_eq!(rec.query_len, Some(1));
-    assert_eq!(rec.file_ids, vec!["x-budget".to_owned(), "x-q1".to_owned()]);
+    assert_eq!(
+        rec.file_ids,
+        vec![
+            "x-budget".to_owned(),
+            "s-spec".to_owned(),
+            "x-q1".to_owned()
+        ]
+    );
 }
 
 #[tokio::test]
@@ -629,47 +679,316 @@ async fn search_fulltext_finds_content() {
     assert_eq!(b["results"][0]["id"], "x-q1");
 }
 
+/// Inside: Work › A › B › C › "match deep"; Work › "match top".
+/// Outside: 30 "match" docs in My Drive and a "match" doc in another drive.
+fn crowded() -> FakeDrive {
+    let mut d = FakeDrive::new()
+        .drive("d-other", "Other")
+        .folder("f-work", "Work", fake::ROOT)
+        .folder("f-a", "A", "f-work")
+        .folder("f-b", "B", "f-a")
+        .folder("f-c", "C", "f-b")
+        .doc("x-deep", "match deep", "f-c", "needle")
+        .doc("x-top", "match top", "f-work", "needle")
+        .doc("x-far", "match far", "d-other", "needle");
+    for i in 0..30 {
+        d = d.doc(
+            &format!("x-out{i}"),
+            &format!("match out {i}"),
+            fake::ROOT,
+            "needle",
+        );
+    }
+    d
+}
+
+fn work() -> Vec<Rule> {
+    vec![rule(
+        "f-work",
+        TargetKind::Folder,
+        Effect::Include,
+        "Work",
+        &[],
+    )]
+}
+
 #[tokio::test]
-async fn search_pages_with_its_own_token() {
-    let mut d = FakeDrive::new().drive("d", "D");
+async fn search_asks_google_only_about_the_profile() {
+    let t = T::with_drive(crowded()).await;
+    t.start("Work", work()).await;
+    for (mode, query) in [("name", "match"), ("fulltext", "needle")] {
+        let r = t
+            .call(
+                names::SEARCH,
+                json!({"query": query, "mode": mode, "max_results": 5}),
+            )
+            .await;
+        let b = body(&r);
+        let mut got = names_of(&b);
+        got.sort();
+        // Three folders down is found too; nothing outside comes back, and
+        // with nothing more in scope there's no token.
+        assert_eq!(got, ["match deep", "match top"], "{mode}");
+        assert!(b.get("next_page_token").is_none(), "{mode}");
+        assert!(!r.text.contains("out"));
+        // Nothing was dropped, because nothing outside was asked about.
+        assert_eq!(t.last().decision.as_deref(), Some("allow"));
+    }
+    let tree: Vec<String> = ["f-work", "f-a", "f-b", "f-c"].map(String::from).into();
+    for s in scopes(&t) {
+        assert_eq!(s, SearchScope::Parents(tree.clone()));
+    }
+    // The tree was walked once, for both searches.
+    assert_eq!(t.drive.walks.lock().unwrap().len(), 4);
+}
+
+#[tokio::test]
+async fn search_in_a_shared_drive_stays_in_it() {
+    let mut d = FakeDrive::new().drive("d", "D").drive("d-x", "X");
     for i in 0..7 {
         d = d.doc(&format!("x{i}"), &format!("report {i}"), "d", "");
     }
+    d = d.doc("x-other", "report elsewhere", "d-x", "");
     let t = T::with_drive(d).await;
     t.start(
         "All of D",
         vec![rule("d", TargetKind::Drive, Effect::Include, "D", &[])],
     )
     .await;
-    let mut seen = Vec::new();
-    let mut token: Option<String> = None;
-    loop {
-        let mut args = json!({"query": "report", "max_results": 3});
-        if let Some(tk) = &token {
-            args["page_token"] = json!(tk);
-        }
-        let b = body(&t.call(names::SEARCH, args).await);
-        for r in b["results"].as_array().unwrap() {
-            seen.push(r["name"].as_str().unwrap().to_owned());
-        }
-        match b["next_page_token"].as_str() {
-            Some(tk) => token = Some(tk.to_owned()),
-            None => break,
-        }
-    }
+    let seen = search_all(&t, json!({"query": "report", "max_results": 3})).await;
     assert_eq!(
         seen,
         (0..7).map(|i| format!("report {i}")).collect::<Vec<_>>()
     );
-    // One whole shared drive and nothing else: searched within that drive.
     assert!(
-        t.drive
-            .searches
-            .lock()
-            .unwrap()
+        scopes(&t)
             .iter()
-            .all(|q| q.scope == SearchScope::Drive("d".into()))
+            .all(|s| *s == SearchScope::Drive("d".into()))
     );
+    // A whole drive needs no walk.
+    assert!(t.drive.walks.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_big_tree_is_searched_in_groups_without_duplicates() {
+    // 60 folders under Work, each with one match.
+    let mut d = FakeDrive::new().folder("f-work", "Work", fake::ROOT);
+    for i in 0..60 {
+        d = d.folder(&format!("f{i}"), &format!("F{i}"), "f-work").doc(
+            &format!("x{i}"),
+            &format!("hit {i:02}"),
+            &format!("f{i}"),
+            "",
+        );
+    }
+    let t = T::with_drive(d).await;
+    t.start("Work", work()).await;
+    let mut seen = search_all(
+        &t,
+        json!({"query": "hit", "mode": "name", "max_results": 7}),
+    )
+    .await;
+    let n = seen.len();
+    seen.sort();
+    seen.dedup();
+    assert_eq!(seen.len(), n, "duplicates");
+    assert_eq!(n, 60);
+    let groups = scopes(&t);
+    assert!(groups.iter().all(|s| match s {
+        SearchScope::Parents(p) => p.len() <= crate::drive::PARENTS_PER_QUERY,
+        SearchScope::Drive(_) => false,
+    }));
+    let distinct: HashSet<String> = groups.iter().map(|s| format!("{s:?}")).collect();
+    assert_eq!(distinct.len(), 2, "61 folders in two groups");
+}
+
+#[tokio::test]
+async fn exclusions_are_not_searched_but_includes_under_them_are() {
+    let d = crowded()
+        .folder("f-secret", "Secret", "f-work")
+        .doc("x-secret", "match secret", "f-secret", "")
+        .folder("f-ok", "OK", "f-secret")
+        .doc("x-ok", "match ok", "f-ok", "");
+    let t = T::with_drive(d).await;
+    let mut rules = work();
+    rules.push(rule(
+        "f-secret",
+        TargetKind::Folder,
+        Effect::Exclude,
+        "Work › Secret",
+        &["f-work"],
+    ));
+    rules.push(rule(
+        "f-ok",
+        TargetKind::Folder,
+        Effect::Include,
+        "Work › Secret › OK",
+        &["f-work", "f-secret"],
+    ));
+    t.start("Work", rules).await;
+    let mut got = search_all(&t, json!({"query": "match", "mode": "name"})).await;
+    got.sort();
+    assert_eq!(got, ["match deep", "match ok", "match top"]);
+    let asked = format!("{:?}{:?}", scopes(&t), t.drive.walks.lock().unwrap());
+    assert!(!asked.contains("f-secret"), "{asked}");
+}
+
+#[tokio::test]
+async fn page_tokens_only_work_where_they_were_given() {
+    let t = T::with_drive(crowded()).await;
+    let p = t.start("Work", work()).await;
+    let args = json!({"query": "match", "mode": "name", "max_results": 1});
+    let b = body(&t.call(names::SEARCH, args.clone()).await);
+    let token = b["next_page_token"].as_str().unwrap().to_owned();
+    let next = |tk: &str| {
+        let mut a = args.clone();
+        a["page_token"] = json!(tk);
+        a
+    };
+    // It works as given.
+    assert!(!t.call(names::SEARCH, next(&token)).await.is_error);
+    // Not edited.
+    let (body64, tag) = token.split_once('.').unwrap();
+    let mut forged = body64.to_owned();
+    forged.push('A');
+    for bad in [
+        format!("{forged}.{tag}"),
+        "made-up".to_owned(),
+        format!("{body64}.AAAA"),
+    ] {
+        let r = t.call(names::SEARCH, next(&bad)).await;
+        assert!(r.is_error);
+        assert!(r.text.ends_with(search::BAD_TOKEN), "{}", r.text);
+    }
+    // Not for another query.
+    let mut other = next(&token);
+    other["query"] = json!("matc");
+    assert!(t.call(names::SEARCH, other).await.is_error);
+    // Not in another session.
+    let b = body(&t.call(names::SEARCH, args.clone()).await);
+    let token = b["next_page_token"].as_str().unwrap().to_owned();
+    t.sessions.end();
+    t.advance(Duration::seconds(5));
+    let p = t.profiles.get(&p.id).await.unwrap();
+    t.sessions.start(&p, SessionLength::Hour).unwrap();
+    assert!(t.call(names::SEARCH, next(&token)).await.is_error);
+    let b = body(&t.call(names::SEARCH, args.clone()).await);
+    let token = b["next_page_token"].as_str().unwrap().to_owned();
+    // Not after the profile changes.
+    t.profiles
+        .save(ProfileEdit {
+            id: p.id.clone(),
+            name: "Work".into(),
+            default_length: SessionLength::Hour,
+            rules: {
+                let mut r = work();
+                r.push(rule(
+                    "f-c",
+                    TargetKind::Folder,
+                    Effect::Exclude,
+                    "Work › A › B › C",
+                    &["f-work", "f-a", "f-b"],
+                ));
+                r
+            },
+            allow_edits: false,
+            ask_before_edits: true,
+        })
+        .await
+        .unwrap();
+    assert!(t.call(names::SEARCH, next(&token)).await.is_error);
+}
+
+#[tokio::test]
+async fn files_included_on_their_own_are_matched_without_a_query() {
+    let t = T::with_drive(crowded()).await;
+    t.start(
+        "Two files",
+        vec![
+            rule(
+                "x-top",
+                TargetKind::File,
+                Effect::Include,
+                "Work › match top",
+                &[],
+            ),
+            rule(
+                "x-out3",
+                TargetKind::File,
+                Effect::Include,
+                "match out 3",
+                &[],
+            ),
+        ],
+    )
+    .await;
+    let mut got = search_all(&t, json!({"query": "needle"})).await;
+    got.sort();
+    assert_eq!(got, ["match out 3", "match top"]);
+    let got = search_all(&t, json!({"query": "OUT 3", "mode": "name"})).await;
+    assert_eq!(got, ["match out 3"]);
+    assert!(search_all(&t, json!({"query": "nothing"})).await.is_empty());
+    assert!(scopes(&t).is_empty());
+}
+
+#[tokio::test]
+async fn overlapping_roots_give_each_result_once() {
+    let t = T::with_drive(crowded()).await;
+    let mut rules = work();
+    // Inside Work already, with nothing excluded between.
+    rules.push(rule(
+        "f-b",
+        TargetKind::Folder,
+        Effect::Include,
+        "Work › A › B",
+        &[],
+    ));
+    rules.push(rule(
+        "x-deep",
+        TargetKind::File,
+        Effect::Include,
+        "match deep",
+        &[],
+    ));
+    t.start("Work", rules).await;
+    let mut got = search_all(&t, json!({"query": "match", "mode": "name"})).await;
+    got.sort();
+    assert_eq!(got, ["match deep", "match top"]);
+    // B was covered by Work's walk, not walked again.
+    assert_eq!(t.drive.walks.lock().unwrap().len(), 4);
+}
+
+#[tokio::test]
+async fn a_walk_that_stops_early_says_so() {
+    let mut d = FakeDrive::new().folder("f-work", "Work", fake::ROOT);
+    for i in 0..=search::MAX_FOLDERS {
+        d = d.folder(&format!("f{i}"), "F", "f-work");
+    }
+    d = d.doc("x-top", "match top", "f-work", "");
+    let t = T::with_drive(d).await;
+    t.start("Work", work()).await;
+    let b = body(
+        &t.call(names::SEARCH, json!({"query": "match", "mode": "name"}))
+            .await,
+    );
+    assert_eq!(names_of(&b), ["match top"]);
+    assert!(
+        b["notes"][0]
+            .as_str()
+            .unwrap()
+            .contains("incomplete under Work")
+    );
+
+    // A Drive error while walking: fewer results, never a wider query.
+    let t = T::with_drive(crowded()).await;
+    t.drive.failing.lock().unwrap().push("f-a".into());
+    t.start("Work", work()).await;
+    let b = body(
+        &t.call(names::SEARCH, json!({"query": "match", "mode": "name"}))
+            .await,
+    );
+    assert_eq!(names_of(&b), ["match top"]);
+    assert!(b["notes"][0].as_str().unwrap().contains("incomplete"));
 }
 
 #[tokio::test]
@@ -677,7 +996,7 @@ async fn search_with_nothing_included_asks_google_nothing() {
     let t = T::new().await;
     t.start("Empty", vec![]).await;
     let b = body(&t.call(names::SEARCH, json!({"query": "e"})).await);
-    assert_eq!(b, json!({"results": [], "examined": 0, "returned": 0}));
+    assert_eq!(b, json!({"results": [], "returned": 0}));
     assert!(t.drive.searches.lock().unwrap().is_empty());
 }
 
@@ -1021,19 +1340,6 @@ fn small_helpers() {
     assert_eq!(csv_field("a"), "a");
     assert_eq!(csv_field("a,b"), "\"a,b\"");
     assert_eq!(csv_field("line\nbreak"), "\"line\nbreak\"");
-    let c = Cursor {
-        token: Some("ab:c".into()),
-        skip: 4,
-    };
-    assert_eq!(Cursor::parse(&c.encode()), Some(c));
-    assert_eq!(
-        Cursor::parse("g1:0:"),
-        Some(Cursor {
-            token: None,
-            skip: 0
-        })
-    );
-    assert_eq!(Cursor::parse("nope"), None);
     let _ = FOLDER_MIME;
 }
 

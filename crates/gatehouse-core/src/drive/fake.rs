@@ -41,6 +41,8 @@ pub struct FakeDrive {
     gets: Mutex<HashMap<String, usize>>,
     /// Every search query text, to check what was sent.
     pub searches: Mutex<Vec<SearchQuery>>,
+    /// Every subfolder listing's parents.
+    pub walks: Mutex<Vec<Vec<String>>>,
 }
 
 impl FakeDrive {
@@ -328,8 +330,8 @@ impl DriveApi for FakeDrive {
                 .values()
                 .filter(|f| !f.trashed && f.id != ROOT && !f.is_shared_drive_root())
                 .filter(|f| match &query.scope {
-                    SearchScope::AllDrives => true,
                     SearchScope::Drive(d) => f.drive_id.as_deref() == Some(d),
+                    SearchScope::Parents(ps) => f.parents.iter().any(|p| ps.contains(p)),
                 })
                 .filter(|f| {
                     f.name.to_lowercase().contains(&needle)
@@ -341,6 +343,40 @@ impl DriveApi for FakeDrive {
                 .cloned()
                 .collect();
             Ok(paged(hits, query.page_size as usize, page_token))
+        })
+    }
+
+    fn subfolders<'a>(
+        &'a self,
+        parents: &'a [String],
+        page_token: Option<&'a str>,
+    ) -> DriveFuture<'a, FilePage> {
+        Box::pin(async move {
+            assert!(
+                !parents.is_empty() && parents.len() <= super::api::PARENTS_PER_QUERY,
+                "{} parents",
+                parents.len()
+            );
+            self.walks.lock().unwrap().push(parents.to_vec());
+            if parents
+                .iter()
+                .any(|p| self.failing.lock().unwrap().contains(p))
+            {
+                return Err(DriveError::Http(500));
+            }
+            let kids = self
+                .files
+                .lock()
+                .unwrap()
+                .values()
+                .filter(|f| {
+                    !f.trashed
+                        && f.mime_type == FOLDER_MIME
+                        && f.parents.iter().any(|p| parents.contains(p))
+                })
+                .cloned()
+                .collect();
+            Ok(paged(kids, 7, page_token))
         })
     }
 

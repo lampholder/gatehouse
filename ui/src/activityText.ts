@@ -141,7 +141,7 @@ function toolTarget(a: Activity): { title: string; sub: string } {
       return { title: "Top-level folders", sub: refused ?? `${n(a, "returned")} returned` };
     case "search": {
       const title = a.query !== null ? `"${a.query}"` : `A search of ${a.query_len ?? "?"} characters`;
-      const sub = refused ?? (a.counts ? `${n(a, "examined")} matches in your Drive` : "");
+      const sub = refused ?? (a.counts ? `${n(a, "examined")} matches in the profile's places` : "");
       return { title, sub };
     }
     case "list_folder":
@@ -202,7 +202,7 @@ export function why(a: Activity, profiles: Profile[]): string {
   }
   if (a.decision === "filtered") {
     const left = n(a, "examined") - n(a, "returned");
-    return `Drive found ${n(a, "examined")}. ${left} ${left === 1 ? "wasn't" : "weren't"} in the profile and ${left === 1 ? "was" : "were"} left out; Claude wasn't told their names.`;
+    return `Gatehouse searched only the profile's drives and folders. Drive found ${n(a, "examined")}; ${left} ${left === 1 ? "was" : "were"} excluded inside them and left out. Claude wasn't told their names or how many.`;
   }
   if (a.reason === "shared_externally") {
     return `Not changed: ${EXPOSURE[a.detail ?? ""] ?? "it's shared outside your organisation"}. Gatehouse only writes where nobody outside your organisation can read.`;

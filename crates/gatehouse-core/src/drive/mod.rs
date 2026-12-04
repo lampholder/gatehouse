@@ -12,7 +12,8 @@ pub(crate) mod fake;
 pub mod write;
 
 pub use api::{
-    Capped, DriveApi, DriveFuture, FilePage, SearchMode, SearchQuery, SearchScope, SheetTab,
+    Capped, DriveApi, DriveFuture, FilePage, PARENTS_PER_QUERY, SearchMode, SearchQuery,
+    SearchScope, SheetTab,
 };
 pub use write::{DocText, NewFile, Permission, SheetWrite};
 

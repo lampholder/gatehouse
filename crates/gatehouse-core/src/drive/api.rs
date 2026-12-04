@@ -12,8 +12,8 @@ use serde::Deserialize;
 
 use super::write::{DocText, NewFile, Permission, SheetWrite, multipart, parse_doc};
 use super::{
-    Body, DriveClient, DriveError, DriveFile, FILE_FIELDS, FileList, Listing, SharedDrive,
-    escape_q, file_list_params, valid_id,
+    Body, DriveClient, DriveError, DriveFile, FILE_FIELDS, FOLDER_MIME, FileList, Listing,
+    SharedDrive, escape_q, file_list_params, valid_id,
 };
 
 pub type DriveFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, DriveError>> + Send + 'a>>;
@@ -40,11 +40,18 @@ pub enum SearchMode {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SearchScope {
-    /// `corpora=allDrives`.
-    AllDrives,
-    /// `corpora=drive&driveId=…`: only one shared drive.
+    /// `corpora=drive&driveId=…`: one whole shared drive.
     Drive(String),
+    /// Direct children of these folders (spec 5.5: at most
+    /// [`PARENTS_PER_QUERY`]), in any drive. Never all of Drive: there's no
+    /// way to ask for that.
+    Parents(Vec<String>),
 }
+
+/// Folder ids in one `in parents` clause, to keep the query short.
+pub const PARENTS_PER_QUERY: usize = 50;
+/// Page size for listing subfolders.
+const SUBFOLDER_PAGE: u32 = 1000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchQuery {
@@ -78,6 +85,14 @@ pub trait DriveApi: Send + Sync {
     fn search<'a>(
         &'a self,
         query: &'a SearchQuery,
+        page_token: Option<&'a str>,
+    ) -> DriveFuture<'a, FilePage>;
+    /// One page of the folders directly inside any of `parents` (at most
+    /// [`PARENTS_PER_QUERY`]), trashed ones left out. Shortcuts aren't
+    /// folders, so they aren't followed.
+    fn subfolders<'a>(
+        &'a self,
+        parents: &'a [String],
         page_token: Option<&'a str>,
     ) -> DriveFuture<'a, FilePage>;
     /// The first page of shared drives the user is a member of.
@@ -134,21 +149,24 @@ pub fn search_params(q: &SearchQuery, page_token: Option<&str>) -> Vec<(&'static
         SearchMode::Fulltext => "fullText",
         SearchMode::Name => "name",
     };
+    let mut text = format!(
+        "{field} contains '{}' and trashed = false",
+        escape_q(&q.text)
+    );
+    if let SearchScope::Parents(ids) = &q.scope {
+        text.push_str(&format!(" and {}", parents_clause(ids)));
+    }
     let mut p = vec![
-        (
-            "q",
-            format!(
-                "{field} contains '{}' and trashed = false",
-                escape_q(&q.text)
-            ),
-        ),
+        ("q", text),
         ("supportsAllDrives", "true".to_owned()),
         ("includeItemsFromAllDrives", "true".to_owned()),
         ("pageSize", q.page_size.to_string()),
         ("fields", format!("nextPageToken,files({FILE_FIELDS})")),
     ];
     match &q.scope {
-        SearchScope::AllDrives => p.push(("corpora", "allDrives".to_owned())),
+        // `corpora=drive` would need membership of the folder's drive; see
+        // `file_list_params`. The parents clause is what limits it.
+        SearchScope::Parents(_) => p.push(("corpora", "allDrives".to_owned())),
         SearchScope::Drive(id) => {
             p.push(("corpora", "drive".to_owned()));
             p.push(("driveId", id.clone()));
@@ -158,6 +176,49 @@ pub fn search_params(q: &SearchQuery, page_token: Option<&str>) -> Vec<(&'static
         p.push(("pageToken", t.to_owned()));
     }
     p
+}
+
+/// `('a' in parents or 'b' in parents)`.
+fn parents_clause(ids: &[String]) -> String {
+    let each: Vec<String> = ids
+        .iter()
+        .map(|id| format!("'{}' in parents", escape_q(id)))
+        .collect();
+    format!("({})", each.join(" or "))
+}
+
+/// Query parameters for listing subfolders (spec 5.5, the folder tree). Pure.
+pub fn subfolder_params(
+    parents: &[String],
+    page_token: Option<&str>,
+) -> Vec<(&'static str, String)> {
+    let mut p = vec![
+        (
+            "q",
+            format!(
+                "mimeType = '{FOLDER_MIME}' and trashed = false and {}",
+                parents_clause(parents)
+            ),
+        ),
+        ("corpora", "allDrives".to_owned()),
+        ("supportsAllDrives", "true".to_owned()),
+        ("includeItemsFromAllDrives", "true".to_owned()),
+        ("pageSize", SUBFOLDER_PAGE.to_string()),
+        ("fields", format!("nextPageToken,files({FILE_FIELDS})")),
+    ];
+    if let Some(t) = page_token {
+        p.push(("pageToken", t.to_owned()));
+    }
+    p
+}
+
+/// An empty or oversized parents list, or a bad id, never makes a query:
+/// with no parents clause it would search all of Drive.
+fn check_parents(ids: &[String]) -> Result<(), DriveError> {
+    if ids.is_empty() || ids.len() > PARENTS_PER_QUERY {
+        return Err(DriveError::BadId);
+    }
+    ids.iter().try_for_each(|id| check(id))
 }
 
 /// A sheet name as an A1 range: quoted, with quotes doubled.
@@ -258,11 +319,29 @@ impl DriveApi for DriveClient {
         page_token: Option<&'a str>,
     ) -> DriveFuture<'a, FilePage> {
         Box::pin(async move {
-            if let SearchScope::Drive(id) = &query.scope {
-                check(id)?;
+            match &query.scope {
+                SearchScope::Drive(id) => check(id)?,
+                SearchScope::Parents(ids) => check_parents(ids)?,
             }
             let list: FileList = self
                 .get_json("files", &search_params(query, page_token))
+                .await?;
+            Ok(FilePage {
+                files: list.files,
+                next_page_token: list.next_page_token,
+            })
+        })
+    }
+
+    fn subfolders<'a>(
+        &'a self,
+        parents: &'a [String],
+        page_token: Option<&'a str>,
+    ) -> DriveFuture<'a, FilePage> {
+        Box::pin(async move {
+            check_parents(parents)?;
+            let list: FileList = self
+                .get_json("files", &subfolder_params(parents, page_token))
                 .await?;
             Ok(FilePage {
                 files: list.files,
@@ -580,13 +659,13 @@ mod tests {
             &q(
                 "x' or name contains '",
                 SearchMode::Fulltext,
-                SearchScope::AllDrives,
+                SearchScope::Parents(vec!["f1".into(), "f'2".into()]),
             ),
             Some("tok"),
         ));
         assert_eq!(
             p["q"],
-            r"fullText contains 'x\' or name contains \'' and trashed = false"
+            r"fullText contains 'x\' or name contains \'' and trashed = false and ('f1' in parents or 'f\'2' in parents)"
         );
         assert_eq!(p["corpora"], "allDrives");
         assert_eq!(p["supportsAllDrives"], "true");
@@ -594,6 +673,27 @@ mod tests {
         assert_eq!(p["pageToken"], "tok");
         assert!(p["fields"].contains("parents"));
         assert!(!p.contains_key("driveId"));
+    }
+
+    #[test]
+    fn subfolders_are_listed_by_parent_and_never_follow_shortcuts() {
+        let p = map(subfolder_params(&["a".into(), "b".into()], None));
+        assert_eq!(
+            p["q"],
+            "mimeType = 'application/vnd.google-apps.folder' and trashed = false \
+             and ('a' in parents or 'b' in parents)"
+        );
+        assert_eq!(p["corpora"], "allDrives");
+        assert!(!p.contains_key("pageToken"));
+    }
+
+    #[test]
+    fn a_query_never_goes_out_without_its_scope() {
+        assert!(check_parents(&[]).is_err());
+        let many: Vec<String> = (0..=PARENTS_PER_QUERY).map(|i| format!("f{i}")).collect();
+        assert!(check_parents(&many).is_err());
+        assert!(check_parents(&["ok".into(), "no way".into()]).is_err());
+        assert!(check_parents(&["ok".into()]).is_ok());
     }
 
     #[test]

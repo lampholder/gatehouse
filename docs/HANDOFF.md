@@ -197,7 +197,7 @@ Constraint: the public Drive API has no recursive "within this folder" search (`
 
 **Every result still goes through `resolve`** (5.2) before it's returned. That's the authority: a scoped query only narrows what Google returns. It catches excluded subfolders, multi-parent items, stale trees and any query-building bug.
 
-**Merging.** Google returns full-text results in relevance order with no scores, so sub-queries can't be merged by relevance. Interleave them round-robin, dropping ids already returned. At most 10 Drive calls per `search` call (walk calls not counted). Each sub-query asks for `max_results` items.
+**Merging.** Google returns full-text results in relevance order with no scores, so sub-queries can't be merged by relevance. Interleave them round-robin, dropping ids already returned. At most 10 Drive calls per `search` call for results (walks and fetching file roots not counted); if that runs out first, the page may be short, with a token. An item a sub-query earlier in the order also covers (in its drive, or a parent in its group) is left to that one, so it's returned once across pages too. Each sub-query asks for `max_results` items.
 
 **Paging.** `next_page_token` is returned only when at least one sub-query has more. It's an opaque string: base64url of `{each sub-query's Drive pageToken or done, the interleave position, a hash of the query and mode, a fingerprint of the profile's rules}`, then an HMAC-SHA256 tag. The key is 32 random bytes made when the session starts, kept in memory only, and gone when the session ends. A token whose tag doesn't verify, from another session, for a different query, or from before a profile save is refused ("The page token isn't valid any more. Run the search again."). Claude can't edit a token to point a sub-query somewhere else.
 
@@ -462,7 +462,7 @@ Each milestone ends with a working app and a short demo note in `docs/progress.m
 | M2 | Profiles: editor UI, rules, persistence, and the policy engine with full tests. | Every 9.2 transition works and is covered by tests. |
 | M3 | Sessions plus the read-only MCP tools, stamping, content wrapping and the tray switcher. | Claude can list, search and read in scope. Out-of-scope reads are denied. Expiry refuses calls. |
 | M4 | Audit log, Activity screen and chain verification. | Every M3 call appears with the correct reason. A tampering test fails as expected. |
-| M4b | Scoped search (5.5): queries per root, folder tree, signed page tokens, no out-of-scope counts in replies. | The 5.5 tests pass. |
+| M4b | Scoped search (5.5): queries per root, folder tree, signed page tokens, no out-of-scope counts in replies. | The 5.5 tests pass. Done. |
 | M5 | Connection screen: config writer with diff and backup, bypass scan. | One-click setup works on a clean Claude Desktop install. |
 | M6 | Later: PDF text, Matrix audit sink (matrix-rust-sdk, encrypted room, bot not allowed to redact, chain head posted every 100 entries), Developer ID signing and notarisation (sidecar included), Windows and Linux. | Decided with the owner then. |
 
