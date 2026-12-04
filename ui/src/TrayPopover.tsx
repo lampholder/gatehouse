@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import LockSolidIcon from "@vector-im/compound-design-tokens/assets/web/icons/lock-solid";
 
 import { closeTray, getStatus, listProfiles, onProfilesChanged, onStatus, openMain, type Profile, type Status } from "./api";
+import { Changes } from "./ChangeCard";
 import { Switcher } from "./Switcher";
 
 export function TrayPopover() {
@@ -47,6 +48,7 @@ export function TrayPopover() {
         </span>
       </header>
 
+      {status && <Changes changes={status.approvals} />}
       {error && <p className="gh-note gh-note--critical gh-small">{error}</p>}
       {status?.google.state !== "signed_in" && status && (
         <p className="gh-note gh-note--info gh-small">

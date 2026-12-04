@@ -263,6 +263,7 @@ fn memory_only_details_stay_in_memory() {
             target_name: Some("Secret plan".into()),
             query: Some("pricing 2027".into()),
             received: Some(long),
+            sent: None,
         },
     )
     .unwrap();

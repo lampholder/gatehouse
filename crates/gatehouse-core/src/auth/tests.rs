@@ -325,3 +325,49 @@ fn secrets_never_print() {
     };
     assert!(!format!("{c:?}").contains("shh"));
 }
+
+#[tokio::test]
+async fn edit_access_is_remembered_and_follows_google() {
+    use super::google::{DRIVE, DRIVE_READONLY};
+    let s = Setup::new().await;
+    let auth = s.auth().await;
+    s.fake
+        .behave(|b| b.granted_scope = format!("{DRIVE_READONLY} {DRIVE}"));
+    let fake = s.fake.clone();
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let seen = asked.clone();
+    let open = move |url: &str| {
+        let q: HashMap<String, String> = url::Url::parse(url)
+            .unwrap()
+            .query_pairs()
+            .into_owned()
+            .collect();
+        *seen.lock().unwrap() = q["scope"].clone();
+        browser(&fake, "good-code")(url)
+    };
+    let account = auth.sign_in_with(true, open).await.unwrap();
+    assert!(account.can_edit);
+    assert_eq!(*asked.lock().unwrap(), format!("{DRIVE_READONLY} {DRIVE}"));
+    assert!(s.core.snapshot().google_can_edit);
+
+    // A restart remembers it.
+    let auth = s.auth().await;
+    assert!(s.core.snapshot().google_can_edit);
+    // Taken back in the Google account: the next refresh says so.
+    s.fake.behave(|b| b.granted_scope = DRIVE_READONLY.into());
+    auth.access_token().await.unwrap();
+    assert!(!s.core.snapshot().google_can_edit);
+    let auth = s.auth().await;
+    assert!(!s.core.snapshot().google_can_edit);
+    // Signing out forgets it.
+    auth.sign_out().await.unwrap();
+    assert!(!s.core.snapshot().google_can_edit);
+}
+
+#[tokio::test]
+async fn a_plain_sign_in_grants_no_edits() {
+    let s = Setup::new().await;
+    let auth = s.auth().await;
+    auth.sign_in(browser(&s.fake, "good-code")).await.unwrap();
+    assert!(!s.core.snapshot().google_can_edit);
+}

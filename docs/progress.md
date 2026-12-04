@@ -447,3 +447,35 @@ From Claude Desktop's notes (on 0.3.0) and the user's.
   text, quoted CSV cells and tab headings; the shortcut flag through the
   editor, storage and `list_roots` (168 passing).
 - Not checked: the Activity layout hasn't run here.
+
+## Edits (2026-12-04)
+
+The owner chose targeted edits, a per-profile switch with "Ask me before
+each change" on by default, and refusing anything shared outside the
+organisation. Spec 6.3 has the details.
+- Four tools: `edit_doc` (find and replace through the Docs API, so
+  formatting and comments stay; refused if the Doc changed since it was
+  read), `write_sheet` (values stored raw, so `=` never becomes a
+  formula), `replace_text_file`, `create_file` (Markdown to a Doc, CSV to
+  a Sheet, or text).
+- Edit access is a second, incremental sign-in for the `drive` scope.
+  Without it, a profile can have edits on but every write is refused
+  with a note to click "Give edit access".
+- Before each write: the profile, the grant, the scope, then who the
+  item is shared with (fail closed), then the approval.
+- Approvals wait 50 s (Claude Desktop gives up at about a minute), then
+  tell Claude to call again with the same arguments; that call gets the
+  answer. Tied to the exact change, used once, gone after 5 minutes or
+  when the session ends or switches.
+- The tray pops up for each new change with Allow / Decline. Activity has
+  a Changes filter and shows what Claude sent (memory only).
+- Writes aren't retried unless Google can't have acted (429, no
+  connection).
+- Tests: approvals, sharing, Doc indexes (UTF-16, tables, images), the
+  gate's whole edit path against the fake, and the HTTP shapes (RAW,
+  `requiredRevisionId`, multipart, no retry on 5xx) (203 passing).
+- Setup: enable the Google Docs API and add the `drive` scope to the
+  consent screen (release.md).
+- Not checked: nothing has run against real Google or on the Mac yet: the
+  sign-in for edit access, the tray card, the editor switches.
+

@@ -16,6 +16,7 @@ import { Sidebar, type Page } from "./Sidebar";
 import { ConnectionPage } from "./ConnectionPage";
 import { ActivityPage } from "./ActivityPage";
 import { NotYetPage } from "./NotYetPage";
+import { Changes } from "./ChangeCard";
 import { ProfileEditor } from "./ProfileEditor";
 import { ReauthBanner } from "./GoogleAccount";
 
@@ -128,6 +129,7 @@ export function App() {
             </div>
           </Alert>
         )}
+        {status && <Changes changes={status.approvals} />}
         {status?.audit?.write_error && (
           <Alert type="critical" title="Gatehouse can't write its audit log">
             {status.audit.write_error}. Every call from Claude is refused until it can. Check there's space on the disk

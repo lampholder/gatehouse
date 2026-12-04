@@ -1,6 +1,7 @@
-//! The read-only tools (spec 6): the session check, stamping, the policy
-//! check on every item, and content wrapping. Independent of rmcp, so it's
-//! tested directly against the fake Drive.
+//! The tools (spec 6): the session check, stamping, the policy check on
+//! every item, and content wrapping. The edit tools (phase 6) are in
+//! [`write`]. Independent of rmcp, so it's tested directly against the fake
+//! Drive.
 //!
 //! Every call is written to the audit log (spec 7.2). The log on disk never
 //! holds content, search terms or names; the item's name (when allowed),
@@ -18,6 +19,7 @@ use gatehouse_shared::{messages, tools::limits, tools::names};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::approvals::Approvals;
 use crate::audit::{AuditLog, Entry, Extras};
 use crate::auth::AuthError;
 use crate::drive::{
@@ -66,6 +68,7 @@ pub struct Gate {
     profiles: Arc<ProfileStore>,
     resolver: Resolver,
     audit: Arc<AuditLog>,
+    approvals: Arc<Approvals>,
 }
 
 /// A call in progress: the session and profile it runs under.
@@ -87,6 +90,10 @@ struct Done {
     /// Memory only: an allowed item's name, and the search text.
     name: Option<String>,
     query: Option<String>,
+    /// Memory only: what an edit asked to write.
+    sent: Option<String>,
+    /// More about the decision, for the log: a stable code.
+    detail: Option<&'static str>,
 }
 
 impl Done {
@@ -113,6 +120,8 @@ impl Done {
             query_len: None,
             name: None,
             query: None,
+            sent: None,
+            detail: None,
         }
     }
 
@@ -132,6 +141,8 @@ impl Done {
             query_len: None,
             name: None,
             query: None,
+            sent: None,
+            detail: None,
         }
     }
 
@@ -203,12 +214,30 @@ impl Gate {
         audit: Arc<AuditLog>,
     ) -> Self {
         Self {
+            approvals: Arc::new(Approvals::new(core.clone())),
             core,
             sessions,
             profiles,
             resolver: Resolver::new(drive),
             audit,
         }
+    }
+
+    /// Replaces the approvals queue (tests use short waits).
+    pub fn with_approvals(mut self, approvals: Arc<Approvals>) -> Self {
+        self.approvals = approvals;
+        self
+    }
+
+    pub fn approvals(&self) -> &Arc<Approvals> {
+        &self.approvals
+    }
+
+    /// The session started, ended or switched: forget cached folders, and
+    /// refuse every change still waiting for an answer.
+    pub fn session_changed(&self) {
+        self.resolver.clear();
+        self.approvals.clear();
     }
 
     pub fn core(&self) -> &Core {
@@ -241,6 +270,7 @@ impl Gate {
             names::READ_FILE,
         ]
         .contains(&tool)
+            && !names::EDITS.contains(&tool)
         {
             return None;
         }
@@ -305,8 +335,9 @@ impl Gate {
             ));
         };
         let mut stamp = format!(
-            "[Gatehouse] profile: {} · read-only · ends {}",
+            "[Gatehouse] profile: {} · {} · ends {}",
             profile.name,
+            access(&profile),
             local_hhmm(session.ends_at)
         );
         let mut c = conn.lock().unwrap_or_else(|e| e.into_inner());
@@ -335,6 +366,7 @@ impl Gate {
 
     async fn run(&self, ctx: &Ctx, tool: &str, args: Value) -> Done {
         let args = if args.is_null() { json!({}) } else { args };
+        let raw = args.clone();
         macro_rules! parse {
             ($t:ty) => {
                 match serde_json::from_value::<$t>(args) {
@@ -369,6 +401,22 @@ impl Gate {
             names::READ_FILE => {
                 let a = parse!(ReadArgs);
                 self.read_file(ctx, a).await
+            }
+            names::EDIT_DOC => {
+                let a = parse!(write::EditDocArgs);
+                self.edit_doc(ctx, a, &raw).await
+            }
+            names::WRITE_SHEET => {
+                let a = parse!(write::WriteSheetArgs);
+                self.write_sheet(ctx, a, &raw).await
+            }
+            names::REPLACE_TEXT_FILE => {
+                let a = parse!(write::ReplaceArgs);
+                self.replace_text_file(ctx, a, &raw).await
+            }
+            names::CREATE_FILE => {
+                let a = parse!(write::CreateArgs);
+                self.create_file(ctx, a, &raw).await
             }
             _ => unreachable!("checked in call"),
         }
@@ -838,6 +886,7 @@ impl Gate {
             file_ids: d.file_ids.clone(),
             counts,
             query_len: d.query_len.map(|n| n as u64),
+            detail: d.detail.map(str::to_owned),
             ..Entry::event("tool_call")
         };
         if let Some(c) = ctx {
@@ -855,6 +904,7 @@ impl Gate {
                     },
                     query: d.query.clone(),
                     received: Some(text.to_owned()),
+                    sent: d.sent.clone(),
                 },
             )
             .map(|_| ())
@@ -886,10 +936,25 @@ impl Gate {
             Some((s, p)) => vec![
                 format!("[Gatehouse] Active profile: {}", p.name),
                 format!("Session: ends {}", local_hhmm(s.ends_at)),
-                "Access: read-only".to_owned(),
+                format!(
+                    "Access: {}{}",
+                    access(&p),
+                    match (p.allow_edits, p.ask_before_edits) {
+                        (true, true) => " (each change waits for the user to allow it)",
+                        (true, false) => " (changes go ahead without asking)",
+                        _ => "",
+                    }
+                ),
             ],
         };
         lines.push(format!("Google account: {account}"));
+        if live_edits(&self.sessions, &self.profiles).await && !self.core.snapshot().google_can_edit
+        {
+            lines.push(
+                "Edits: Gatehouse doesn't have edit access to Google yet; the user can give it in Gatehouse."
+                    .to_owned(),
+            );
+        }
         if !self.audit.healthy() {
             lines.push(
                 "Audit log: can't be written, so every Drive call is refused. Ask the user to check Gatehouse."
@@ -897,6 +962,25 @@ impl Gate {
             );
         }
         lines.join("\n")
+    }
+}
+
+/// "read-only" or "read and edit", for stamps and status.
+fn access(p: &Profile) -> &'static str {
+    if p.allow_edits {
+        "read and edit"
+    } else {
+        "read-only"
+    }
+}
+
+async fn live_edits(sessions: &Sessions, profiles: &ProfileStore) -> bool {
+    match sessions.current() {
+        Some(s) => profiles
+            .get(&s.profile_id)
+            .await
+            .is_some_and(|p| p.allow_edits),
+        None => false,
     }
 }
 
@@ -1125,6 +1209,7 @@ fn group(n: u64) -> String {
 }
 
 mod markdown;
+mod write;
 
 #[cfg(test)]
 mod tests;

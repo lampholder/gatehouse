@@ -575,6 +575,23 @@ body {
   gap: var(--cpd-space-3x);
 }
 
+.gh-toggle-row--sub {
+  align-items: flex-start;
+  padding-left: var(--cpd-space-4x);
+}
+
+.gh-block {
+  display: block;
+  margin-top: 2px;
+}
+
+.gh-alert-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--cpd-space-2x);
+}
+
 .gh-rules {
   list-style: none;
   margin: 0;
@@ -1192,4 +1209,77 @@ body {
   align-self: stretch;
   padding-top: var(--cpd-space-3x);
   border-top: 1px solid var(--cpd-color-separator-secondary);
+}
+
+/* A change waiting for Allow (phase 6) */
+.gh-changes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cpd-space-3x);
+}
+
+.gh-change {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cpd-space-2x);
+  padding: var(--cpd-space-4x);
+  border: 1px solid var(--cpd-color-border-interactive-primary);
+  border-radius: 12px;
+  background: var(--cpd-color-bg-canvas-default);
+}
+
+.gh-change-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--cpd-space-2x);
+}
+
+.gh-change-action {
+  font: var(--cpd-font-body-md-semibold);
+}
+
+.gh-change-target {
+  margin: 0;
+  font: var(--cpd-font-body-md-regular);
+  overflow-wrap: anywhere;
+}
+
+.gh-change-label {
+  font: var(--cpd-font-body-xs-semibold);
+  text-transform: uppercase;
+  color: var(--cpd-color-text-secondary);
+}
+
+.gh-change-text {
+  margin: 2px 0 0;
+  padding: var(--cpd-space-2x) var(--cpd-space-3x);
+  max-height: 160px;
+  overflow: auto;
+  border-radius: 8px;
+  font: var(--cpd-font-body-sm-regular);
+  font-family: var(--cpd-font-family-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.gh-change-text--out {
+  background: var(--cpd-color-bg-critical-subtle);
+  color: var(--cpd-color-text-critical-primary);
+  text-decoration: line-through;
+}
+
+.gh-change-text--in {
+  background: var(--cpd-color-bg-success-subtle);
+  color: var(--cpd-color-text-primary);
+}
+
+.gh-change-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--cpd-space-2x);
+}
+
+.gh-spacer {
+  flex: 1;
 }

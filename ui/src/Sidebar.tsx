@@ -8,7 +8,7 @@ import CloseIcon from "@vector-im/compound-design-tokens/assets/web/icons/close"
 import { useEffect, useRef, useState, type ComponentType, type SVGAttributes } from "react";
 
 import type { Profile, Status } from "./api";
-import { sidebarLine } from "./profileText";
+import { access, sidebarLine } from "./profileText";
 import { LiveCard, Switcher } from "./Switcher";
 
 export type Page = { kind: "profile"; id: string } | { kind: "activity" } | { kind: "connection" } | { kind: "settings" };
@@ -99,7 +99,7 @@ export function Sidebar({
             <span className="gh-profile-text">
               <span className="gh-profile-name">{p.name}</span>
               <span className="gh-profile-sub">
-                {p.id === liveId ? "Live · read-only" : sidebarLine(p)}
+                {p.id === liveId ? `Live · ${access(p.allow_edits)}` : sidebarLine(p)}
               </span>
             </span>
           </button>

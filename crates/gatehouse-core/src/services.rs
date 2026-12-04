@@ -73,6 +73,7 @@ impl Services {
         tokio::spawn(self.sessions.clone().run_timer());
         self.auth.load().await;
         tokio::spawn(audit_sign_ins(self.core.clone(), self.audit.clone()));
+        tokio::spawn(watch_sessions(self.core.clone(), self.gate.clone()));
     }
 
     /// Logs `profile_saved` (spec 7.1), also for new and copied profiles.
@@ -88,6 +89,25 @@ impl Services {
 
     pub fn quitting(&self) {
         self.audit.note(Entry::event("app_quit"));
+    }
+}
+
+/// Whenever the live session ends, expires or switches profile, changes
+/// still waiting for an answer are refused (they were asked for under it).
+async fn watch_sessions(core: Core, gate: Arc<Gate>) {
+    let key = |s: &crate::state::Snapshot| {
+        s.session
+            .as_ref()
+            .map(|v| (v.profile_id.clone(), v.started_at_ms))
+    };
+    let mut rx = core.subscribe();
+    let mut last = key(&core.snapshot());
+    while rx.changed().await.is_ok() {
+        let now = key(&rx.borrow_and_update());
+        if now != last {
+            gate.session_changed();
+            last = now;
+        }
     }
 }
 

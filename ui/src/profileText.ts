@@ -18,16 +18,20 @@ function counts(rules: Rule[], withExclusions: boolean): string[] {
   return bits;
 }
 
+/** "read-only" or "read and edit". */
+export const access = (edits: boolean): string => (edits ? "read and edit" : "read-only");
+
 /** The editor's summary line (spec 9.2). */
-export function summaryLine(rules: Rule[]): string {
+export function summaryLine(rules: Rule[], edits: boolean): string {
   const bits = counts(rules, true);
-  return `Read-only · ${bits.length ? bits.join(", ") : "Nothing selected"}`;
+  const a = access(edits);
+  return `${a[0].toUpperCase()}${a.slice(1)} · ${bits.length ? bits.join(", ") : "Nothing selected"}`;
 }
 
 /** The sidebar's one-liner (spec 9.1). */
 export function sidebarLine(p: Profile): string {
   const bits = counts(p.rules, false);
-  return `${bits.length ? bits.join(", ") : "Nothing selected"} · read-only`;
+  return `${bits.length ? bits.join(", ") : "Nothing selected"} · ${access(p.allow_edits)}`;
 }
 
 export const LENGTHS: { value: SessionLength; label: string }[] = [

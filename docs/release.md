@@ -108,14 +108,16 @@ Spec 4.2, done once:
 
 1. In [Google Cloud Console](https://console.cloud.google.com), create a
    project (e.g. "Gatehouse PoC") and enable the **Google Drive API** and
-   the **Google Sheets API**. `read_file` reads every tab of a Sheet through
-   the Sheets API (Drive's CSV export only gives the first tab). No extra
-   scope is needed: `drive.readonly` covers it.
+   the **Google Sheets API** and the **Google Docs API**. `read_file` reads
+   every tab of a Sheet through the Sheets API (Drive's CSV export only
+   gives the first tab); `edit_doc` uses the Docs API. Neither needs a
+   scope of its own.
 2. **Google Auth Platform → Branding / Audience**: user type **External**,
    publishing status **Testing**. Add every person who will sign in as a
    **test user**.
-3. **Data access**: add the scope `…/auth/drive.readonly`. Nothing else is
-   needed. (If you added `openid` and `…/auth/userinfo.email` earlier,
+3. **Data access**: add the scopes `…/auth/drive.readonly` and
+   `…/auth/drive` (edits; asked for only when someone clicks "Give edit
+   access"). Nothing else is needed. (If you added `openid` and `…/auth/userinfo.email` earlier,
    they're harmless; remove them to keep the consent screen short.)
 4. **Clients → Create client**, type **Desktop app**. Copy the ID and secret.
 5. Put them in the `release` environment as `GOOGLE_CLIENT_ID` and

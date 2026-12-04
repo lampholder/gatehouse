@@ -17,6 +17,8 @@ pub struct Request {
     pub query: HashMap<String, String>,
     pub form: HashMap<String, String>,
     pub authorization: Option<String>,
+    pub content_type: Option<String>,
+    pub body: Vec<u8>,
 }
 
 /// What the fake answers. Tests change it between calls.
@@ -65,6 +67,8 @@ impl FakeGoogle {
                 revoke: format!("{base}/revoke").replace("http://", "https://"),
                 drive: format!("{base}/drive"),
                 sheets: format!("{base}/sheets"),
+                docs: format!("{base}/docs"),
+                upload: format!("{base}/upload"),
             },
             behaviour: Default::default(),
             requests: Default::default(),
@@ -185,11 +189,13 @@ async fn read_request(stream: &mut tokio::net::TcpStream) -> Option<Request> {
     let target = first.next()?.to_owned();
     let mut content_length = 0;
     let mut authorization = None;
+    let mut content_type = None;
     for line in lines {
         if let Some((k, v)) = line.split_once(':') {
             match k.trim().to_ascii_lowercase().as_str() {
                 "content-length" => content_length = v.trim().parse().unwrap_or(0),
                 "authorization" => authorization = Some(v.trim().to_owned()),
+                "content-type" => content_type = Some(v.trim().to_owned()),
                 _ => {}
             }
         }
@@ -202,14 +208,15 @@ async fn read_request(stream: &mut tokio::net::TcpStream) -> Option<Request> {
         buf.extend_from_slice(&chunk[..n]);
     }
     let url = url::Url::parse(&format!("http://x{target}")).ok()?;
-    let form = url::form_urlencoded::parse(&buf[head_end..])
-        .into_owned()
-        .collect();
+    let body = buf[head_end..].to_vec();
+    let form = url::form_urlencoded::parse(&body).into_owned().collect();
     Some(Request {
         method,
         path: url.path().to_owned(),
         query: url.query_pairs().into_owned().collect(),
         form,
         authorization,
+        content_type,
+        body,
     })
 }

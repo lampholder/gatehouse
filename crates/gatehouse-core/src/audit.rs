@@ -99,6 +99,8 @@ pub struct Extras {
     pub query: Option<String>,
     /// The exact text Claude got back.
     pub received: Option<String>,
+    /// For an edit: what Claude asked to write.
+    pub sent: Option<String>,
 }
 
 /// A row on the Activity screen.
@@ -110,6 +112,7 @@ pub struct Activity {
     pub query: Option<String>,
     pub received: Option<String>,
     pub received_truncated: bool,
+    pub sent: Option<String>,
 }
 
 /// The chain's state, for the UI.
@@ -177,6 +180,7 @@ impl AuditLog {
                         query: None,
                         received: None,
                         received_truncated: false,
+                        sent: None,
                     })
                     .collect(),
                 view: AuditView {
@@ -253,6 +257,7 @@ impl AuditLog {
             query: extras.query,
             received,
             received_truncated,
+            sent: extras.sent.map(|t| cap_chars(&t)),
         });
         while i.recent.len() > KEEP_RECENT {
             i.recent.pop_front();
@@ -488,6 +493,11 @@ fn write_line(dir: &Path, now: &DateTime<Utc>, entry: &Entry) -> std::io::Result
 /// no whitespace, strings escaped as ECMAScript's `JSON.stringify` does.
 /// Numbers are written as serde_json writes them, which matches JCS for
 /// integers; entries never hold any other kind of number.
+/// At most [`RECEIVED_MAX_CHARS`] characters.
+fn cap_chars(t: &str) -> String {
+    t.chars().take(RECEIVED_MAX_CHARS).collect()
+}
+
 pub fn canonical(v: &Value) -> String {
     let mut out = String::new();
     write_value(&mut out, v);

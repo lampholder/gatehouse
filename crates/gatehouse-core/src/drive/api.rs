@@ -10,9 +10,10 @@ use std::pin::Pin;
 
 use serde::Deserialize;
 
+use super::write::{DocText, NewFile, Permission, SheetWrite, multipart, parse_doc};
 use super::{
-    DriveClient, DriveError, DriveFile, FILE_FIELDS, FileList, Listing, SharedDrive, escape_q,
-    file_list_params, valid_id,
+    Body, DriveClient, DriveError, DriveFile, FILE_FIELDS, FileList, Listing, SharedDrive,
+    escape_q, file_list_params, valid_id,
 };
 
 pub type DriveFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, DriveError>> + Send + 'a>>;
@@ -87,6 +88,36 @@ pub trait DriveApi: Send + Sync {
     fn download<'a>(&'a self, id: &'a str, cap: usize) -> DriveFuture<'a, Capped>;
     /// Every tab of a Google Sheet.
     fn sheet_tabs<'a>(&'a self, id: &'a str) -> DriveFuture<'a, Vec<SheetTab>>;
+
+    // -- Edits (phase 6). Never sharing, moving, trashing or deleting. -------
+
+    /// Who can see an item, inherited access included.
+    fn permissions<'a>(&'a self, id: &'a str) -> DriveFuture<'a, Vec<Permission>>;
+    /// A Google Doc's body text with its indexes, and its revision.
+    fn doc_text<'a>(&'a self, id: &'a str) -> DriveFuture<'a, DocText>;
+    /// `documents.batchUpdate`, refused by Google if the Doc is no longer at
+    /// `revision`.
+    fn doc_update<'a>(
+        &'a self,
+        id: &'a str,
+        revision: &'a str,
+        requests: Vec<serde_json::Value>,
+    ) -> DriveFuture<'a, ()>;
+    /// Writes `values` into `range` as they are: never parsed as formulas.
+    fn sheet_write<'a>(
+        &'a self,
+        id: &'a str,
+        range: &'a str,
+        values: &'a [Vec<String>],
+    ) -> DriveFuture<'a, SheetWrite>;
+    /// Replaces a file's content. Its name, place and sharing stay.
+    fn replace_content<'a>(
+        &'a self,
+        id: &'a str,
+        mime: &'a str,
+        content: &'a str,
+    ) -> DriveFuture<'a, DriveFile>;
+    fn create<'a>(&'a self, file: &'a NewFile) -> DriveFuture<'a, DriveFile>;
 }
 
 fn check(id: &str) -> Result<(), DriveError> {
@@ -321,6 +352,208 @@ impl DriveApi for DriveClient {
                 })
                 .collect())
         })
+    }
+
+    fn permissions<'a>(&'a self, id: &'a str) -> DriveFuture<'a, Vec<Permission>> {
+        Box::pin(self.permissions_impl(id))
+    }
+
+    fn doc_text<'a>(&'a self, id: &'a str) -> DriveFuture<'a, DocText> {
+        Box::pin(async move {
+            check(id)?;
+            let url = url_with(&self.ep().docs, &["documents", id])?;
+            let doc: serde_json::Value = self
+                .get_url_json(
+                    &url,
+                    &[
+                        ("suggestionsViewMode", "SUGGESTIONS_INLINE".to_owned()),
+                        ("fields", "revisionId,body(content)".to_owned()),
+                    ],
+                )
+                .await?;
+            Ok(parse_doc(&doc))
+        })
+    }
+
+    fn doc_update<'a>(
+        &'a self,
+        id: &'a str,
+        revision: &'a str,
+        requests: Vec<serde_json::Value>,
+    ) -> DriveFuture<'a, ()> {
+        Box::pin(async move {
+            check(id)?;
+            let url = url_with(
+                &self.ep().docs,
+                &["documents", &format!("{id}:batchUpdate")],
+            )?;
+            let _: serde_json::Value = self
+                .write_json(
+                    reqwest::Method::POST,
+                    &url,
+                    &[],
+                    Body::Json(serde_json::json!({
+                        "requests": requests,
+                        "writeControl": { "requiredRevisionId": revision },
+                    })),
+                )
+                .await?;
+            Ok(())
+        })
+    }
+
+    fn sheet_write<'a>(
+        &'a self,
+        id: &'a str,
+        range: &'a str,
+        values: &'a [Vec<String>],
+    ) -> DriveFuture<'a, SheetWrite> {
+        Box::pin(async move {
+            check(id)?;
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Updated {
+                #[serde(default)]
+                updated_range: String,
+                #[serde(default)]
+                updated_cells: u64,
+            }
+            let url = url_with(&self.ep().sheets, &["spreadsheets", id, "values", range])?;
+            let r: Updated = self
+                .write_json(
+                    reqwest::Method::PUT,
+                    &url,
+                    // RAW: "=IMPORTXML(…)" stays text, so a formula can't
+                    // send the sheet's data anywhere.
+                    &[("valueInputOption", "RAW".to_owned())],
+                    Body::Json(serde_json::json!({
+                        "range": range,
+                        "majorDimension": "ROWS",
+                        "values": values,
+                    })),
+                )
+                .await?;
+            Ok(SheetWrite {
+                updated_range: r.updated_range,
+                updated_cells: r.updated_cells,
+            })
+        })
+    }
+
+    fn replace_content<'a>(
+        &'a self,
+        id: &'a str,
+        mime: &'a str,
+        content: &'a str,
+    ) -> DriveFuture<'a, DriveFile> {
+        Box::pin(async move {
+            check(id)?;
+            let url = url_with(&self.ep().upload, &["files", id])?;
+            self.write_json(
+                reqwest::Method::PATCH,
+                &url,
+                &[
+                    ("uploadType", "media".to_owned()),
+                    ("supportsAllDrives", "true".to_owned()),
+                    ("fields", FILE_FIELDS.to_owned()),
+                ],
+                Body::Raw {
+                    content_type: format!("{mime}; charset=UTF-8"),
+                    bytes: content.as_bytes().to_vec(),
+                },
+            )
+            .await
+        })
+    }
+
+    fn create<'a>(&'a self, file: &'a NewFile) -> DriveFuture<'a, DriveFile> {
+        Box::pin(async move {
+            check(&file.folder_id)?;
+            let meta = serde_json::json!({
+                "name": file.name,
+                "mimeType": file.mime_type,
+                "parents": [file.folder_id],
+            });
+            let (content_type, bytes) = multipart(
+                &meta,
+                &format!("{}; charset=UTF-8", file.media_type),
+                file.content.as_bytes(),
+            );
+            let url = url_with(&self.ep().upload, &["files"])?;
+            self.write_json(
+                reqwest::Method::POST,
+                &url,
+                &[
+                    ("uploadType", "multipart".to_owned()),
+                    ("supportsAllDrives", "true".to_owned()),
+                    ("fields", FILE_FIELDS.to_owned()),
+                ],
+                Body::Raw {
+                    content_type,
+                    bytes,
+                },
+            )
+            .await
+        })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PermissionList {
+    #[serde(default)]
+    permissions: Vec<Permission>,
+    next_page_token: Option<String>,
+}
+
+/// Enough pages for any real file; past this, Gatehouse can't be sure, and
+/// the caller refuses.
+const MAX_PERMISSION_PAGES: usize = 10;
+
+/// `base` with `segments` appended to its path, each percent-encoded.
+fn url_with(base: &str, segments: &[&str]) -> Result<String, DriveError> {
+    let mut url = url::Url::parse(base).map_err(|e| DriveError::Network(e.to_string()))?;
+    url.path_segments_mut()
+        .map_err(|_| DriveError::Network("bad endpoint".into()))?
+        .extend(segments);
+    Ok(url.into())
+}
+
+impl DriveClient {
+    fn ep(&self) -> &crate::auth::google::Endpoints {
+        self.auth.endpoints()
+    }
+}
+
+impl DriveClient {
+    async fn permissions_impl(&self, id: &str) -> Result<Vec<Permission>, DriveError> {
+        check(id)?;
+        let mut out = Vec::new();
+        let mut token: Option<String> = None;
+        for _ in 0..MAX_PERMISSION_PAGES {
+            let mut params = vec![
+                ("supportsAllDrives", "true".to_owned()),
+                ("pageSize", "100".to_owned()),
+                (
+                    "fields",
+                    "nextPageToken,permissions(type,role,emailAddress,domain,deleted)".to_owned(),
+                ),
+            ];
+            if let Some(t) = &token {
+                params.push(("pageToken", t.clone()));
+            }
+            let page: PermissionList = self
+                .get_json(&format!("files/{id}/permissions"), &params)
+                .await?;
+            out.extend(page.permissions);
+            match page.next_page_token {
+                Some(t) => token = Some(t),
+                None => return Ok(out),
+            }
+        }
+        Err(DriveError::Rejected(
+            "this item is shared with too many people to check".into(),
+        ))
     }
 }
 
