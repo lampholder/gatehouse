@@ -1283,3 +1283,52 @@ body {
 .gh-spacer {
   flex: 1;
 }
+
+/* Connection: the change to Claude's config (spec 8). */
+.gh-review {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cpd-space-3x);
+}
+
+.gh-diff {
+  max-height: 360px;
+  overflow: auto;
+}
+
+.gh-diff-line {
+  display: block;
+}
+
+.gh-diff-mark {
+  display: inline-block;
+  width: 2ch;
+  user-select: none;
+}
+
+.gh-diff-line--add {
+  background: var(--cpd-color-bg-success-subtle);
+  color: var(--cpd-color-text-success-primary);
+}
+
+.gh-diff-line--remove {
+  background: var(--cpd-color-bg-critical-subtle);
+  color: var(--cpd-color-text-critical-primary);
+}
+
+.gh-diff-line--fold {
+  color: var(--cpd-color-text-secondary);
+  font-style: italic;
+}
+
+.gh-details summary {
+  cursor: pointer;
+  color: var(--cpd-color-text-secondary);
+  font: var(--cpd-font-body-sm-regular);
+  margin-bottom: var(--cpd-space-2x);
+}
+
+.gh-list {
+  margin: var(--cpd-space-1x) 0 var(--cpd-space-2x);
+  padding-left: var(--cpd-space-5x);
+}

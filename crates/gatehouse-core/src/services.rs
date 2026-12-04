@@ -87,6 +87,11 @@ impl Services {
             .note(Entry::event("profile_deleted").profile(&p.id, &p.name));
     }
 
+    /// Gatehouse added itself to Claude Desktop's config.
+    pub fn claude_config_written(&self) {
+        self.audit.note(Entry::event("claude_config_written"));
+    }
+
     pub fn quitting(&self) {
         self.audit.note(Entry::event("app_quit"));
     }

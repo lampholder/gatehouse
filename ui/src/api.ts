@@ -66,6 +66,20 @@ export const answerChange = (id: number, allow: boolean): Promise<void> => invok
 /** Opens the change's file (or folder) in Drive, in the browser. */
 export const openChange = (id: number): Promise<void> => invoke("open_change", { id });
 export const cancelSignIn = (): Promise<void> => invoke("cancel_sign_in");
+
+/** Claude Desktop's config, read without changing it (spec 8). */
+export interface ConfigInspection {
+  path: string;
+  state: "up_to_date" | "not_set_up" | "outdated" | "no_claude" | "unusable";
+  problem: string | null;
+  /** `+` added, `-` removed, ` ` unchanged, `…` unchanged lines folded. */
+  diff: { kind: string; text: string }[];
+  fingerprint: string;
+  bypasses: { name: string; matched: "name" | "command" | "args" }[];
+}
+export const inspectClaudeConfig = (): Promise<ConfigInspection> => invoke("inspect_claude_config");
+export const writeClaudeConfig = (fingerprint: string): Promise<{ backup: string | null }> =>
+  invoke("write_claude_config", { fingerprint });
 export const signOut = (): Promise<void> => invoke("sign_out");
 
 export type Listing =

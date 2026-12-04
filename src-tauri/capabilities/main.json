@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The main window may read status, start and cancel Google sign-in, sign out, browse Drive, read and change profiles, start, extend and end sessions, read, check and export the audit log, and allow or decline a change Claude asked to make. Nothing else; it never sees a token.",
+  "description": "The main window may read status, start and cancel Google sign-in, sign out, browse Drive, read and change profiles, start, extend and end sessions, read, check and export the audit log, allow or decline a change Claude asked to make, and add Gatehouse to Claude Desktop's config after showing the change. Nothing else; it never sees a token.",
   "windows": [
     "main"
   ],
@@ -28,6 +28,8 @@
     "allow-verify-audit",
     "allow-export-audit",
     "allow-answer-change",
-    "allow-open-change"
+    "allow-open-change",
+    "allow-inspect-claude-config",
+    "allow-write-claude-config"
   ]
 }

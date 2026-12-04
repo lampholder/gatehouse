@@ -342,6 +342,37 @@ fn open_change(app: AppHandle, state: tauri::State<'_, AppState>, id: u64) -> Re
         .map_err(|e| e.to_string())
 }
 
+/// Claude Desktop's config: whether Gatehouse is in it, the change writing
+/// would make, and other servers that look like a way into Drive (spec 8).
+/// Reads only.
+#[tauri::command]
+fn inspect_claude_config() -> Result<claude_config::Inspection, String> {
+    let path = claude_config::config_path().ok_or("Gatehouse can't find your home folder.")?;
+    Ok(claude_config::inspect(&path, &sidecar_path()))
+}
+
+/// Makes the change the user reviewed, if the file is still as it was.
+#[tauri::command]
+async fn write_claude_config(
+    state: tauri::State<'_, AppState>,
+    fingerprint: String,
+) -> Result<claude_config::Written, String> {
+    let sidecar = sidecar_path();
+    if !sidecar.is_file() {
+        return Err(format!(
+            "There's no gatehouse-mcp next to this app at {}, so Claude would have nothing to start.",
+            sidecar.display()
+        ));
+    }
+    let path = claude_config::config_path().ok_or("Gatehouse can't find your home folder.")?;
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+    let written = claude_config::write(&path, &sidecar, &fingerprint, &stamp)
+        .await
+        .map_err(|e| e.to_string())?;
+    state.services.claude_config_written();
+    Ok(written)
+}
+
 /// The user's Allow or Decline for a change Claude asked to make.
 #[tauri::command]
 fn answer_change(state: tauri::State<'_, AppState>, id: u64, allow: bool) -> Result<(), String> {
@@ -554,7 +585,9 @@ pub fn run() {
             verify_audit,
             export_audit,
             answer_change,
-            open_change
+            open_change,
+            inspect_claude_config,
+            write_claude_config
         ])
         .setup(|app| {
             build_tray(app.handle())?;

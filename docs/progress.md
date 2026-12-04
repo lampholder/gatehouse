@@ -524,3 +524,24 @@ M4b, as spec 5.5.
 - Not checked against real Google: the `in parents` groups and paging
   with real page tokens.
 
+## M5: Claude Desktop config (2026-12-04)
+
+- "Write it to Claude's config…" shows the change as a line diff, then
+  "Write it" reads the file again and refuses if it changed since. The
+  old file is backed up next to it; the new one replaces it atomically.
+  Every other key keeps its place: `serde_json` now has
+  `preserve_order` workspace-wide. Nothing else depended on sorted maps
+  (the audit log's canonical form sorts its own keys; all tests pass).
+- Refuses, with the reason: JSON it can't parse, a non-object, a
+  non-object `mcpServers`, no Claude folder, no helper next to the app.
+  A missing file is created; an empty one counts as `{}`.
+- "Other ways into Drive" lists servers whose name, command, URL or
+  arguments mention Drive or Google, and always shows the note about
+  Claude's built-in connector.
+- New audit event `claude_config_written`.
+- Tests: clean install, key order and backup, a change since the review,
+  three broken files left alone, no Claude folder, an old entry and
+  backup names, the bypass scan, the diff (222 passing).
+- Not checked: the screen hasn't run on a Mac, and the "done when" (a
+  clean Claude Desktop install picking Gatehouse up) needs trying there.
+

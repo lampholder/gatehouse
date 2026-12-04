@@ -12,7 +12,7 @@ publish = false
 gatehouse-shared = { path = "crates/gatehouse-shared" }
 gatehouse-core = { path = "crates/gatehouse-core" }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
 thiserror = "2"
 tracing = "0.1"
 tokio = { version = "1", default-features = false }

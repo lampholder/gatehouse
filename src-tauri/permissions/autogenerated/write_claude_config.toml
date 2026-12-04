@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-write-claude-config"
+description = "Enables the write_claude_config command without any pre-configured scope."
+commands.allow = ["write_claude_config"]
+
+[[permission]]
+identifier = "deny-write-claude-config"
+description = "Denies the write_claude_config command without any pre-configured scope."
+commands.deny = ["write_claude_config"]

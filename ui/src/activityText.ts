@@ -119,6 +119,8 @@ export function target(a: Activity): { title: string; sub: string } {
       return { title: "Signed out of Google", sub: "" };
     case "app_start":
       return { title: "Gatehouse started", sub: "No session is live at launch" };
+    case "claude_config_written":
+      return { title: "Added to Claude's config", sub: "The old file was backed up next to it" };
     case "app_quit":
       return { title: "Gatehouse quit", sub: "" };
     case "audit_chain_broken":

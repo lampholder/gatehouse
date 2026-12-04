@@ -304,7 +304,7 @@ Writes are never retried after Google may have acted on them: only a 429 or a fa
 ```
 
 - Every key is written on every line, `null` when it doesn't apply. Lines are written in canonical form (below), one `write` each.
-- `event`: `tool_call`, `session_start`, `session_extended`, `session_end`, `session_expired`, `profile_saved` (also for new and duplicated profiles), `profile_deleted`, `auth_signed_in`, `auth_needs_sign_in`, `auth_signed_out`, `app_start`, `app_quit`, `audit_chain_broken`.
+- `event`: `tool_call`, `session_start`, `session_extended`, `session_end`, `session_expired`, `profile_saved` (also for new and duplicated profiles), `profile_deleted`, `auth_signed_in`, `auth_needs_sign_in`, `auth_signed_out`, `claude_config_written`, `app_start`, `app_quit`, `audit_chain_broken`.
 - `detail`: a short code, never names or content: the session length for `session_start` (`30m`, `1h`, `4h`, `until_18`), `+30m` for `session_extended`, why a session ended (`switched`, `ended_by_user`, `profile_deleted`), or where the chain broke.
 - `counts`: `{"examined","returned"}` for `search`, `{"listed","hidden"}` for `list_folder`, `{"returned","hidden"}` for `list_roots`. These are for the user only: `examined` and `hidden` never reach Claude (5.5).
 - `decision`: `allow`, `deny`, `filtered`, `refused_no_session`, `error`, `pending` (a change waiting for the user's answer).
@@ -322,12 +322,16 @@ Writes are never retried after Google may have acted on them: only a 429 or a fa
 
 - Config path (macOS): `~/Library/Application Support/Claude/claude_desktop_config.json`.
 - "Write it to Claude's config":
-  1. Read and parse the file, then show the user the exact change before writing.
-  2. Write a timestamped backup next to it.
-  3. Set `mcpServers.gatehouse = { "command": "<path to bundled gatehouse-mcp>", "args": ["--stdio"] }`, keeping every other key.
-  4. Write atomically (temp file, then rename).
+  1. Read and parse the file, then show the user the exact change before writing: a line diff, unchanged runs folded to 3 lines of context.
+  2. On "Write it", read the file again and refuse if it changed since the review (SHA-256 of the bytes).
+  3. Write a backup next to it: `claude_desktop_config.json.gatehouse-backup-YYYYMMDD-HHMMSS` (local time; `-2`, `-3`… if taken). None if there was no file.
+  4. Set `mcpServers.gatehouse = { "command": "<path to bundled gatehouse-mcp>", "args": ["--stdio"] }`, keeping every other key **in its order** (`serde_json` with `preserve_order`; the audit log's canonical form sorts its own keys).
+  5. Write atomically (temp file, then rename), mode 0600.
+  6. Log `claude_config_written`.
+- Never write over a file that isn't valid JSON, isn't an object, or whose `mcpServers` isn't an object: say why and offer the snippet. An empty file counts as `{}`. If Claude's folder doesn't exist (never installed or run), say so and don't create it. Don't write if the helper isn't next to the app.
+- States shown: set up, not set up, points at another copy (a `gatehouse` entry with a different command), Claude Desktop not found, can't change.
 - "Copy config" puts the same JSON snippet on the clipboard.
-- Bypass check: scan the other `mcpServers` entries for names, commands or args matching `/drive|gdrive|google/i` and list them as warnings. Also show a permanent note that Gatehouse can't see Claude's built-in Google Drive connector and that it should be turned off.
+- Bypass check: scan the other `mcpServers` entries for names, commands, `url`s or args matching `/drive|gdrive|google/i` and list them as warnings, saying which matched. Also show a permanent note that Gatehouse can't see Claude's built-in Google Drive connector and that it should be turned off.
 
 ---
 
@@ -392,7 +396,7 @@ Use Compound throughout: Inter, a neutral palette, pill buttons, green for the a
 
 Four cards:
 1. **Google account**: signed-in name, scope granted, "Token stored in macOS Keychain", and an info note that Gatehouse alone enforces profiles. Sign out button.
-2. **Claude Desktop**: status and last call time, the config snippet, and "Copy config" and "Write it to Claude's config" buttons.
+2. **Claude Desktop**: status and last call time, the config file's path and state, the config snippet (folded), and "Copy config" and "Write it to Claude's config…" buttons. The second shows the change (section 8) with "Write it" and "Cancel"; afterwards, where the backup is and that Claude Desktop must be quit and reopened. The file is read again whenever the window gets focus.
 3. **Other ways into Drive**: the result of the config scan, plus the permanent critical note about Claude's built-in connector.
 4. **Audit outputs**: local log (always on, with its path), and a Matrix room toggle (disabled in v1, "Coming later").
 
@@ -463,7 +467,7 @@ Each milestone ends with a working app and a short demo note in `docs/progress.m
 | M3 | Sessions plus the read-only MCP tools, stamping, content wrapping and the tray switcher. | Claude can list, search and read in scope. Out-of-scope reads are denied. Expiry refuses calls. |
 | M4 | Audit log, Activity screen and chain verification. | Every M3 call appears with the correct reason. A tampering test fails as expected. |
 | M4b | Scoped search (5.5): queries per root, folder tree, signed page tokens, no out-of-scope counts in replies. | The 5.5 tests pass. Done. |
-| M5 | Connection screen: config writer with diff and backup, bypass scan. | One-click setup works on a clean Claude Desktop install. |
+| M5 | Connection screen: config writer with diff and backup, bypass scan. | One-click setup works on a clean Claude Desktop install. Built; not yet tried on a Mac. |
 | M6 | Later: PDF text, Matrix audit sink (matrix-rust-sdk, encrypted room, bot not allowed to redact, chain head posted every 100 entries), Developer ID signing and notarisation (sidecar included), Windows and Linux. | Decided with the owner then. |
 
 ---
