@@ -591,3 +591,4 @@ M4b, as spec 5.5.
   back, settings load and survive a broken file.
 - Not checked on a Mac: the folder picker, "Show in Finder", the move
   of a real log, and the tray layout with a long change.
+- Part of 0.4.1, with the sheet numbers and the README fixes.
