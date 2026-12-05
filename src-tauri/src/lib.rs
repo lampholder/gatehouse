@@ -182,16 +182,37 @@ async fn save_profile(
     state: tauri::State<'_, AppState>,
     profile: ProfileEdit,
 ) -> Result<Profile, String> {
-    let s = &state.services;
-    let saved = s.profiles.save(profile).await.map_err(|e| e.to_string())?;
-    s.profile_saved(&saved);
-    if s.sessions
-        .current()
-        .is_some_and(|live| live.profile_id == saved.id)
-    {
-        s.sessions.profile_saved(&saved);
-        s.gate.clear_cache();
-    }
+    let saved = state
+        .services
+        .save_profile(profile)
+        .await
+        .map_err(|e| e.to_string())?;
+    profiles_changed(&app);
+    Ok(saved)
+}
+
+/// Every saved version of a profile, newest first.
+#[tauri::command]
+async fn profile_history(
+    state: tauri::State<'_, AppState>,
+    id: String,
+) -> Result<Vec<Profile>, String> {
+    Ok(state.services.profiles.history(&id).await)
+}
+
+/// Saves an old version's content as the profile's next version.
+#[tauri::command]
+async fn restore_profile(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+    id: String,
+    version: u32,
+) -> Result<Profile, String> {
+    let saved = state
+        .services
+        .restore_profile(&id, version)
+        .await
+        .map_err(|e| e.to_string())?;
     profiles_changed(&app);
     Ok(saved)
 }
@@ -755,6 +776,8 @@ pub fn run() {
             list_profiles,
             create_profile,
             save_profile,
+            profile_history,
+            restore_profile,
             duplicate_profile,
             delete_profile,
             editor_rows,

@@ -289,7 +289,8 @@ Writes are never retried after Google may have acted on them: only a 429 or a fa
 - States: `none`, `active { profile_id, started_at, ends_at }`.
 - Start (from the UI or tray), extend (+30 min), end now. Expiry is checked on every call and also by a timer that updates the UI.
 - **Sessions don't survive a restart.** Launching the app always starts in `none`. Fail closed.
-- Saving changes to the active profile applies on the next call; log a `profile_saved` event.
+- Saving changes to the active profile applies on the next call; log a `profile_saved` event with the new version. A save that changes nothing makes no version and logs nothing.
+- **Profile versions.** Every profile has a version, 1 when made, one more for each save that changes it. Every version is kept in `profile-history.jsonl` (10), including after the profile is deleted. Restoring an old version saves its content as the next version (`profile_saved` with `detail` `restored_vN`); nothing is ever rewritten or removed from the history.
 
 ### 7.2 Audit log
 
@@ -298,11 +299,12 @@ Writes are never retried after Google may have acted on them: only a 429 or a fa
 
 ```json
 {"seq":1284,"ts":"2026-12-01T14:27:40Z","event":"tool_call","tool":"read_file",
- "profile_id":"…","profile_name":"Product research","decision":"deny",
+ "profile_id":"…","profile_name":"Product research","profile_version":4,"decision":"deny",
  "reason":"excluded_by_rule","rule_id":"…","file_ids":["1aF3…"],
  "counts":null,"query_len":null,"detail":null,"prev":"<hex>","hash":"<hex>"}
 ```
 
+- `profile_version` is the version that decided a tool call, or the version saved, deleted or live for profile and session events. Lines written before versions existed don't have the key; they still verify, because the hash is checked over the line as written.
 - Every key is written on every line, `null` when it doesn't apply. Lines are written in canonical form (below), one `write` each.
 - `event`: `tool_call`, `session_start`, `session_extended`, `session_end`, `session_expired`, `profile_saved` (also for new and duplicated profiles), `profile_deleted`, `auth_signed_in`, `auth_needs_sign_in`, `auth_signed_out`, `claude_config_written`, `app_start`, `app_quit`, `audit_chain_broken`.
 - `detail`: a short code, never names or content: the session length for `session_start` (`30m`, `1h`, `4h`, `until_18`), `+30m` for `session_extended`, why a session ended (`switched`, `ended_by_user`, `profile_deleted`), or where the chain broke.
@@ -365,7 +367,9 @@ Use Compound throughout: Inter, a neutral palette, pill buttons, green for the a
 
 ### 9.2 Profile editor
 
-- Header: a live indicator ("Saved changes reach Claude on its next call"), the profile name (editable in place, with a pencil icon; selected, ready to type over, on a new or duplicated profile), a summary line ("Read-only" or "Read and edit" · "1 drive, 1 folder, 2 files, 1 exclusion"), and "Duplicate" and "Save changes" buttons.
+- Layout: in a wide window the page fits the window. The header (name, summary, Duplicate / Save changes) and the right-hand column stay in place; only the tree's list scrolls, between its tabs and footer, and the right-hand column scrolls on its own if it's taller than the window.
+- Header: a "Live now" indicator when it's the active profile, the profile name (editable in place, with a pencil icon; selected, ready to type over, on a new or duplicated profile), a summary line ("Read-only" or "Read and edit" · "1 drive, 1 folder, 2 files, 1 exclusion" · "Version 4", plus "(unsaved changes)" when the draft differs), and "Duplicate" and "Save changes" buttons.
+- **History** card (right-hand column, last): the current version, and "Show versions" for the list, newest first. Each row: "Version N", "Current" on the live one, when it was saved, and what changed from the version before ("Added Roadmap; Edits on"). Opening a row shows that version's name, access, default length and rules, read-only, and "Restore version N", which saves it as the next version. Restore is disabled while the editor has unsaved changes.
 - **Drive tree**:
   - Tabs: Shared drives / My Drive / Shared with me. Search box. A Refresh button reloads the tab and every open folder; the tree otherwise keeps what it loaded until the editor closes.
   - Rows load lazily on expand. Each row has an expand chevron, a checkbox, a type icon, the name, a meta line (item count or last edited) and a status label.
@@ -378,7 +382,7 @@ Use Compound throughout: Inter, a neutral palette, pill buttons, green for the a
     - Off: grey outline.
   - Clicking cycles state: off → include; included (explicit) → remove the rule; inherited → exclude; excluded (explicit) → remove the rule; excluded with parent → include. After each change, remove redundant rules (a rule matching what it would inherit anyway, or an exclude with nothing included above it).
   - Use `role="checkbox"` and `aria-checked` (`true`, `false`, `mixed`) on real buttons. Hit targets at least 44px.
-  - Footer: "Browsing as you. Anything not ticked is refused, and so is anything Gatehouse can't place in a folder."
+  - Footer: "Browsing as you. Anything not ticked is refused."
 - **Side panel**:
   - Access: a switch "Let Claude edit and create files", and under it "Ask me before each change" (on by default). With edits on and no `drive` grant, an alert with a "Give edit access" button that signs in again asking for it. Fixed text: "Sharing, permissions, moving and deleting are never exposed to Claude, in any profile."
   - Rules list: a + or − chip, the full path, and a remove button for each rule. Note: "Files added later to an included folder are visible straight away. Exclusions win over the folder above them."
@@ -395,7 +399,7 @@ Use Compound throughout: Inter, a neutral palette, pill buttons, green for the a
 ### 9.4 Connection
 
 Four cards (the audit log's folder is in Settings, 9.6):
-1. **Google account**: signed-in name, scope granted, "Token stored in macOS Keychain", and an info note that Gatehouse alone enforces profiles. Sign out button.
+1. **Google account**: signed-in name; "Read Drive: Granted" and "Change Drive: Granted" (with "Gatehouse can change any file you can. Your profiles decide what Claude may change.") or "Not granted. Asked for when you let a profile edit.", each with Google's scope name in small grey text; "Token stored in macOS Keychain", and an info note that Gatehouse alone enforces profiles. Sign out button.
 2. **Claude Desktop**: status and last call time, the config file's path and state, the config snippet (folded), and "Copy config" and "Write it to Claude's config…" buttons. The second shows the change (section 8) with "Write it" and "Cancel"; afterwards, where the backup is and that Claude Desktop must be quit and reopened. The file is read again whenever the window gets focus.
 3. **Other ways into Drive**: the result of the config scan, plus the permanent critical note about Claude's built-in connector.
 4. **Local socket**: its path, and that only processes running as the user can connect.
@@ -419,7 +423,8 @@ Four cards (the audit log's folder is in Settings, 9.6):
 ## 10. Storage
 
 `~/Library/Application Support/Gatehouse/` (directory mode 0700):
-- `profiles.json`: `{ "version": 1, "profiles": [ { "id", "name", "allow_edits": false, "default_length": "30m|1h|4h|until_18", "rules": [ { "id", "target_id", "target_kind": "drive|folder|file", "effect": "include|exclude", "display_path", "drive_id", "ancestor_ids": [] } ], "created_at", "updated_at" } ] }`. `ancestor_ids` is where the target sat in the editor's tree when it was ticked (outermost first); the editor uses it for the tri-state display and tidying, and enforcement never does (5.2 always uses a fresh chain). A rule on a shortcut targets the shortcut's target. Mode 0600. If the file can't be read, Gatehouse refuses to write it rather than replace it.
+- `profiles.json`: `{ "version": 1, "profiles": [ { "id", "version", "name", "allow_edits": false, "default_length": "30m|1h|4h|until_18", "rules": [ { "id", "target_id", "target_kind": "drive|folder|file", "effect": "include|exclude", "display_path", "drive_id", "ancestor_ids": [] } ], "created_at", "updated_at" } ] }`. `ancestor_ids` is where the target sat in the editor's tree when it was ticked (outermost first); the editor uses it for the tri-state display and tidying, and enforcement never does (5.2 always uses a fresh chain). A rule on a shortcut targets the shortcut's target. Mode 0600. If the file can't be read, Gatehouse refuses to write it rather than replace it. A profile's `version` is missing in files from before versions and counts as 1.
+- `profile-history.jsonl` (mode 0600): one line per profile version, the whole profile as in `profiles.json`. Only ever appended to. Written after `profiles.json`; a version that couldn't be appended is appended at the next save or start, and version numbers are never reused.
 - `settings.json` (mode 0600): `{ "audit_dir" }` when the user chose an audit folder. Nothing else yet.
 - `mcp.sock`
 - The audit log is in `~/Library/Logs/Gatehouse/` unless chosen otherwise (7.2).

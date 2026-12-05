@@ -332,7 +332,10 @@ async fn saved_changes_apply_on_the_next_call() {
             .await
             .is_error
     );
-    t.profiles
+    // Each call's entry names the version that decided it.
+    assert_eq!(t.last().profile_version, Some(p.version));
+    let saved = t
+        .profiles
         .save(ProfileEdit {
             id: p.id,
             name: "Research".into(),
@@ -343,11 +346,13 @@ async fn saved_changes_apply_on_the_next_call() {
         })
         .await
         .unwrap();
+    assert_eq!(saved.version, p.version + 1);
     assert!(
         t.call(names::READ_FILE, json!({"file_id": "x-q1"}))
             .await
             .is_error
     );
+    assert_eq!(t.last().profile_version, Some(saved.version));
 }
 
 #[tokio::test]

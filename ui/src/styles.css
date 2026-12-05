@@ -33,10 +33,13 @@ body {
 }
 
 /* Side by side (260px + 520px bases), the sidebar stays put while the page
-   scrolls, so the nav is always at the bottom left of the window. Narrower,
-   it wraps above the page and scrolls with it. */
+   scrolls, so the nav is always at the bottom left of the window, and it's
+   the same width on every page. Narrower, it wraps above the page and
+   scrolls with it. */
 @media (min-width: 780px) {
   .gh-sidebar {
+    flex: 0 0 280px;
+    max-width: none;
     position: sticky;
     top: 0;
     align-self: flex-start;
@@ -271,6 +274,16 @@ body {
 
 .gh-facts li:last-child {
   border-bottom: 0;
+}
+
+/* A fact's value, with any explanation and Google's scope name under it. */
+.gh-fact-value {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  text-align: right;
+  gap: 2px;
+  max-width: 65%;
 }
 
 .gh-note {
@@ -1087,6 +1100,40 @@ body {
     box-sizing: border-box;
     overflow-y: auto;
   }
+
+  /* Profile editor: the header and its buttons stay put; the tree's list
+     scrolls between its tabs and footer, and the right-hand column
+     scrolls on its own. */
+  .gh-main--fill .gh-editor {
+    flex: 1 1 auto;
+    min-height: 0;
+    flex-wrap: nowrap;
+    align-items: stretch;
+  }
+
+  .gh-main--fill .gh-editor-tree {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .gh-main--fill .gh-editor-tree .gh-tree {
+    flex: 0 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .gh-main--fill .gh-tree-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .gh-main--fill .gh-editor-side {
+    min-height: 0;
+    overflow-y: auto;
+  }
 }
 
 .gh-log-table thead th {
@@ -1358,4 +1405,55 @@ body {
 .gh-list {
   margin: var(--cpd-space-1x) 0 var(--cpd-space-2x);
   padding-left: var(--cpd-space-5x);
+}
+
+/* Profile history (spec 9.2). */
+.gh-versions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.gh-version {
+  border-top: 1px solid var(--cpd-color-separator-secondary);
+}
+
+.gh-version-row {
+  all: unset;
+  box-sizing: border-box;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--cpd-space-2x) 0;
+  cursor: pointer;
+}
+
+.gh-version-row:focus-visible {
+  outline: 2px solid var(--cpd-color-border-focused);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.gh-version-head {
+  display: flex;
+  align-items: center;
+  gap: var(--cpd-space-2x);
+}
+
+.gh-version-name {
+  font: var(--cpd-font-body-md-semibold);
+}
+
+.gh-version-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cpd-space-2x);
+  padding: 0 0 var(--cpd-space-3x);
+}
+
+.gh-version-detail p {
+  margin: 0;
 }

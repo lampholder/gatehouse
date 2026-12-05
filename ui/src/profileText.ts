@@ -40,3 +40,35 @@ export const LENGTHS: { value: SessionLength; label: string }[] = [
   { value: "4h", label: "4 hours" },
   { value: "until_18", label: "Until 18:00" },
 ];
+
+/** The last part of a rule's path: "Product › Roadmap" → "Roadmap". */
+const leaf = (r: Rule): string => r.display_path.split("›").pop()?.trim() || r.display_path;
+
+/** What changed from `before` to `after`, for the history list. */
+export function changesFrom(before: Profile | undefined, after: Profile): string {
+  if (!before) return "Created";
+  const out: string[] = [];
+  if (before.name !== after.name) out.push(`Renamed to "${after.name}"`);
+  const key = (r: Rule) => `${r.effect}:${r.target_id}`;
+  const had = new Set(before.rules.map(key));
+  const has = new Set(after.rules.map(key));
+  const added = after.rules.filter((r) => !had.has(key(r)));
+  const removed = before.rules.filter((r) => !has.has(key(r)));
+  const words = (rs: Rule[], include: string, exclude: string) => {
+    const ins = rs.filter((r) => r.effect === "include").map(leaf);
+    const outs = rs.filter((r) => r.effect === "exclude").map(leaf);
+    const list = (names: string[]) => (names.length > 3 ? plural(names.length, "item") : names.join(", "));
+    if (ins.length) out.push(`${include} ${list(ins)}`);
+    if (outs.length) out.push(`${exclude} ${list(outs)}`);
+  };
+  words(added, "Added", "Excluded");
+  words(removed, "Removed", "Stopped excluding");
+  if (before.allow_edits !== after.allow_edits) out.push(after.allow_edits ? "Edits on" : "Edits off");
+  else if (after.allow_edits && before.ask_before_edits !== after.ask_before_edits)
+    out.push(after.ask_before_edits ? "Asks before each edit" : "Edits go ahead without asking");
+  if (before.default_length !== after.default_length) {
+    const label = LENGTHS.find((l) => l.value === after.default_length)?.label ?? after.default_length;
+    out.push(`Default length ${label}`);
+  }
+  return out.length ? out.join("; ") : "No visible change";
+}

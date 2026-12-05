@@ -647,3 +647,37 @@ M4b, as spec 5.5.
   bar at 60 fps and step through it; if any frame shows a black icon,
   ship without the animation), Reduce Motion, and the tray sizing.
 - Released as 0.4.2.
+
+## Plain permission labels (2026-12-05)
+
+- Connection showed Google's scope names as "Permission: drive.readonly"
+  and "Edit permission: drive", which read as read-only even when
+  writing worked. Now "Read Drive: Granted" and "Change Drive: Granted"
+  (or "Not granted"), saying that Gatehouse can change any file you can
+  and profiles decide what Claude may; the scope names stay, small.
+- Released as 0.4.3.
+
+## Profile versions, and layout fixes (2026-12-05)
+
+- Profiles have versions. A save that changes anything makes the next
+  version; one that changes nothing doesn't (and isn't logged). Every
+  version is appended to `profile-history.jsonl`, which is never
+  rewritten, so old versions survive later saves and deletion. Saving
+  the live profile still applies on Claude's next call (the owner's
+  choice); the audit log's new `profile_version` key says which version
+  decided each call, and is on profile and session events too.
+- History card in the editor: versions newest first with what changed,
+  each viewable, and "Restore version N", which saves it as a new
+  version (logged as `profile_saved`, `restored_vN`).
+- Audit: old lines without `profile_version` still verify (the hash is
+  over the line as written). The fixed test hash was recomputed in
+  Python, which reproduced the old value first.
+- Profiles from before versions load as version 1 and are added to the
+  history at startup.
+- Layout: the editor's header and buttons stay put while the tree list
+  scrolls; the right-hand column scrolls on its own. The sidebar is
+  280px on every page.
+- Tests: versions, no-op saves, history after delete and restart,
+  restore, migration, a failed history append recovered without reusing
+  a number, logging and the live session, old audit lines.
+- Not checked on a Mac: the layout, and the History card.

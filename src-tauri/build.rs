@@ -38,6 +38,8 @@ fn main() {
             "list_profiles",
             "create_profile",
             "save_profile",
+            "profile_history",
+            "restore_profile",
             "duplicate_profile",
             "delete_profile",
             "editor_rows",

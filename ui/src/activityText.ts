@@ -107,8 +107,14 @@ export function target(a: Activity): { title: string; sub: string } {
       return { title: "Session ended", sub: `${profile}: ${ENDED[a.detail ?? ""] ?? "ended"}` };
     case "session_expired":
       return { title: "Session expired", sub: profile };
-    case "profile_saved":
-      return { title: "Profile saved", sub: profile };
+    case "profile_saved": {
+      const v = a.profile_version ? `, version ${a.profile_version}` : "";
+      const restored = a.detail?.match(/^restored_v(\d+)$/);
+      return {
+        title: restored ? "Profile restored" : "Profile saved",
+        sub: restored ? `${profile}${v}, from version ${restored[1]}` : `${profile}${v}`,
+      };
+    }
     case "profile_deleted":
       return { title: "Profile deleted", sub: profile };
     case "auth_signed_in":
