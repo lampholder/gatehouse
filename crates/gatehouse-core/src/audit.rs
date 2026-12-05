@@ -10,8 +10,11 @@
 //! **What the chain doesn't prove.** Anyone who can write these files can
 //! also rewrite the whole chain from the first broken entry onwards, and it
 //! will verify again. The chain catches accidental damage and careless
-//! edits, not a local attacker. Posting the chain head somewhere else (the
-//! Matrix sink, phase 6) is what closes that gap.
+//! edits, not a local attacker. Shipping the log somewhere else as it's
+//! written is what closes that gap.
+//!
+//! The folder is the user's choice (Settings); [`AuditLog::move_to`]
+//! moves the files there and carries on the same chain.
 //!
 //! **What's never written:** file content, search terms (only their
 //! length), and the names of anything Claude was refused or that was
@@ -33,6 +36,8 @@ use sha2::{Digest, Sha256};
 
 use crate::state::Core;
 
+/// The folder's name inside the app directory, used before the folder
+/// could be chosen (and still the default off macOS).
 pub const DIR_NAME: &str = "audit";
 /// Entries the Activity screen can show, newest kept.
 pub const KEEP_RECENT: usize = 500;
@@ -139,6 +144,8 @@ pub struct Verified {
 }
 
 struct Inner {
+    /// `None` keeps everything in memory (tests, and no home directory).
+    dir: Option<PathBuf>,
     seq: u64,
     prev: String,
     recent: VecDeque<Activity>,
@@ -148,8 +155,6 @@ struct Inner {
 }
 
 pub struct AuditLog {
-    /// `None` keeps everything in memory (tests, and no app directory).
-    dir: Option<PathBuf>,
     core: Core,
     clock: Clock,
     inner: Mutex<Inner>,
@@ -158,7 +163,11 @@ pub struct AuditLog {
 impl AuditLog {
     /// Opens the log in `app_dir/audit`, checks the chain and continues it.
     pub fn open(core: Core, app_dir: Option<&Path>, clock: Clock) -> Self {
-        let dir = app_dir.map(|d| d.join(DIR_NAME));
+        Self::open_at(core, app_dir.map(|d| d.join(DIR_NAME)), clock)
+    }
+
+    /// Opens the log in `dir` itself, checks the chain and continues it.
+    pub fn open_at(core: Core, dir: Option<PathBuf>, clock: Clock) -> Self {
         let found = match &dir {
             Some(d) => verify_dir(d),
             None => Verified::default(),
@@ -168,6 +177,7 @@ impl AuditLog {
             core,
             clock,
             inner: Mutex::new(Inner {
+                dir: dir.clone(),
                 seq,
                 prev,
                 recent: found
@@ -192,7 +202,6 @@ impl AuditLog {
                 },
                 reported: None,
             }),
-            dir,
         };
         log.publish();
         log.report(found.problem);
@@ -231,7 +240,7 @@ impl AuditLog {
         entry.prev = i.prev.clone();
         entry.hash = String::new();
         entry.hash = hash_entry(&entry);
-        if let Some(Err(e)) = self.dir.as_ref().map(|d| write_line(d, &now, &entry)) {
+        if let Some(Err(e)) = i.dir.as_ref().map(|d| write_line(d, &now, &entry)) {
             let msg = format!("Couldn't write the audit log: {e}");
             tracing::error!(error = %e, "audit write failed");
             i.view.write_error = Some(msg.clone());
@@ -275,13 +284,13 @@ impl AuditLog {
 
     /// Checks the whole chain again (spec 7.2, "on demand").
     pub fn verify(&self) -> AuditView {
-        let Some(dir) = &self.dir else {
-            return self.lock().view.clone();
-        };
         let found = {
             // Hold the lock so nothing is appended mid-check.
             let mut i = self.lock();
-            let found = verify_dir(dir);
+            let Some(dir) = i.dir.clone() else {
+                return i.view.clone();
+            };
+            let found = verify_dir(&dir);
             i.view.intact = found.problem.is_none();
             i.view.entries = found.entries;
             i.view.problem = found.problem.clone();
@@ -299,23 +308,103 @@ impl AuditLog {
     /// Copies every log file, oldest first, into one file at `to` (0600).
     /// Returns the number of lines.
     pub fn export(&self, to: &Path) -> std::io::Result<u64> {
-        let Some(dir) = &self.dir else {
+        let hold = self.lock();
+        let Some(dir) = hold.dir.clone() else {
             return Err(std::io::Error::other("there's no audit log on disk"));
         };
-        let _hold = self.lock();
         let mut out = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(0o600)
             .open(to)?;
         let mut lines = 0;
-        for f in log_files(dir)? {
+        for f in log_files(&dir)? {
             let bytes = std::fs::read(&f)?;
             lines += bytes.iter().filter(|b| **b == b'\n').count() as u64;
             out.write_all(&bytes)?;
         }
         out.sync_all()?;
         Ok(lines)
+    }
+
+    /// The folder the log is written to.
+    pub fn dir(&self) -> Option<PathBuf> {
+        self.lock().dir.clone()
+    }
+
+    /// Moves the log to `to` and writes there from now on: copies every
+    /// file, checks the copy carries the same chain, then removes the old
+    /// files. `to` must have no log files of its own. If anything fails,
+    /// the copies are removed and the log stays where it was.
+    pub fn move_to(&self, to: &Path) -> Result<(), String> {
+        let mut i = self.lock();
+        let Some(from) = i.dir.clone() else {
+            return Err("There's no audit log on disk to move.".into());
+        };
+        if same_dir(&from, to) {
+            return Ok(());
+        }
+        match log_files(to) {
+            Ok(f) if !f.is_empty() => {
+                return Err("That folder already has audit log files in it. \
+                    Choose another folder, or move those files away first."
+                    .into());
+            }
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                return Err(format!("Can't use that folder: {e}"));
+            }
+            _ => {}
+        }
+        let files = match log_files(&from) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(e) => return Err(format!("Can't read the audit log: {e}")),
+        };
+        let before = verify_dir(&from);
+        let mut copied = Vec::new();
+        let copy = (|| -> std::io::Result<()> {
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(to)?;
+            for f in &files {
+                let dest = to.join(f.file_name().unwrap_or_default());
+                let mut out = std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .mode(0o600)
+                    .open(&dest)?;
+                copied.push(dest);
+                out.write_all(&std::fs::read(f)?)?;
+                out.sync_all()?;
+            }
+            Ok(())
+        })();
+        let after = verify_dir(to);
+        let same = after.tail == before.tail && after.entries == before.entries;
+        if let Err(e) = copy.as_ref().map_err(|e| e.to_string()).and_then(|_| {
+            if same {
+                Ok(())
+            } else {
+                Err("the copy didn't match".into())
+            }
+        }) {
+            for c in &copied {
+                let _ = std::fs::remove_file(c);
+            }
+            return Err(format!("Couldn't move the audit log: {e}"));
+        }
+        i.dir = Some(to.to_owned());
+        i.view.path = Some(to.display().to_string());
+        drop(i);
+        for f in &files {
+            let _ = std::fs::remove_file(f);
+        }
+        // Only if it's empty now; anything else there stays.
+        let _ = std::fs::remove_dir(&from);
+        self.publish();
+        self.note(Entry::event("audit_log_moved"));
+        Ok(())
     }
 
     fn publish(&self) {
@@ -340,6 +429,14 @@ impl AuditLog {
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
+}
+
+fn same_dir(a: &Path, b: &Path) -> bool {
+    a == b
+        || matches!(
+            (std::fs::canonicalize(a), std::fs::canonicalize(b)),
+            (Ok(x), Ok(y)) if x == y
+        )
 }
 
 // -- The chain ----------------------------------------------------------------

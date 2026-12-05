@@ -89,7 +89,7 @@ impl Client {
 
 /// The app's gate, with no Google client and nothing on disk.
 async fn gate() -> Arc<Gate> {
-    Services::new(None, Arc::new(MemoryStore::default()), None)
+    Services::new(None, Arc::new(MemoryStore::default()), None, None)
         .await
         .gate
 }

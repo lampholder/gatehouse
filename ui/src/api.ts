@@ -258,3 +258,15 @@ export const getActivity = (): Promise<Activity[]> => invoke("get_activity");
 export const verifyAudit = (): Promise<AuditView> => invoke("verify_audit");
 /** Writes the whole log to Downloads; returns the file's path. */
 export const exportAudit = (): Promise<string> => invoke("export_audit");
+
+/** Where the audit log is written (Settings). */
+export interface AuditFolder {
+  path: string | null;
+  default_path: string | null;
+  is_default: boolean;
+}
+export const auditFolder = (): Promise<AuditFolder> => invoke("audit_folder");
+/** Opens the system folder picker and moves the log there; `null` if cancelled. */
+export const chooseAuditFolder = (): Promise<AuditFolder | null> => invoke("choose_audit_folder");
+export const resetAuditFolder = (): Promise<AuditFolder> => invoke("reset_audit_folder");
+export const showAuditFolder = (): Promise<void> => invoke("show_audit_folder");

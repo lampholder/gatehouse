@@ -922,6 +922,28 @@ body {
   border-radius: 16px;
 }
 
+/* Asking about a change: the card fills the window and its text boxes
+   shrink to fit, so Allow and Decline are always in view. */
+.gh-tray--asking {
+  height: 100vh;
+  min-height: 0;
+}
+
+.gh-tray--asking .gh-change {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+.gh-tray--asking .gh-change > div:not(.gh-change-actions) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.gh-tray--asking .gh-change-text {
+  min-height: 48px;
+}
+
 .gh-tray-head {
   display: flex;
   align-items: center;

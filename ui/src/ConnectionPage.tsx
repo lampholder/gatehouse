@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Badge, Button, ToggleInput } from "@vector-im/compound-web";
+import { Alert, Badge, Button } from "@vector-im/compound-web";
 import CopyIcon from "@vector-im/compound-design-tokens/assets/web/icons/copy";
 
 import { inspectClaudeConfig, writeClaudeConfig, type ConfigInspection, type Status } from "./api";
@@ -62,25 +62,6 @@ export function ConnectionPage({ status, error }: { status: Status | null; error
       </section>
 
       <OtherWays />
-
-      <section className="gh-card" aria-labelledby="audit-h">
-        <h2 id="audit-h" className="gh-h2">Audit outputs</h2>
-        <div className="gh-card-head">
-          <span>Local log</span>
-          <Badge kind="green">Always on</Badge>
-        </div>
-        <p className="gh-secondary gh-small">
-          One JSON line per event, hash-chained, one file a day. A log shipper can collect it from here. File content
-          and search terms are never written.
-        </p>
-        <code className="gh-mono">{status?.audit?.path ?? "Not available"}</code>
-        <label className="gh-toggle-row">
-          <ToggleInput disabled checked={false} readOnly />
-          <span>
-            Post to a Matrix room <span className="gh-secondary gh-small">· Coming later</span>
-          </span>
-        </label>
-      </section>
 
       <section className="gh-card" aria-labelledby="sock-h">
         <h2 id="sock-h" className="gh-h2">Local socket</h2>

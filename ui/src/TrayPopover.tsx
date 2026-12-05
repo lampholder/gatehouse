@@ -1,9 +1,10 @@
-// The tray window (spec 9.5): status, live card, switcher, links.
+// The tray window (spec 9.5): status, live card, switcher, links. While
+// Claude is waiting for a change to be allowed, it shows only that change.
 import { useEffect, useState } from "react";
 import LockSolidIcon from "@vector-im/compound-design-tokens/assets/web/icons/lock-solid";
 
 import { closeTray, getStatus, listProfiles, onProfilesChanged, onStatus, openMain, type Profile, type Status } from "./api";
-import { Changes } from "./ChangeCard";
+import { ChangeCard, Changes } from "./ChangeCard";
 import { Switcher } from "./Switcher";
 
 export function TrayPopover() {
@@ -32,6 +33,21 @@ export function TrayPopover() {
   }, []);
 
   const connected = (status?.claude_connections ?? 0) > 0;
+  const waiting = (status?.approvals ?? []).filter((c) => c.answer === null);
+
+  if (waiting.length > 0) {
+    // Oldest first, one at a time: just the change and Allow or Decline.
+    const [c, ...more] = waiting;
+    return (
+      <div className="gh-tray gh-tray--asking">
+        <header className="gh-tray-head">
+          <span className="gh-brand-name">Claude wants to make a change</span>
+          {more.length > 0 && <span className="gh-secondary gh-small">{more.length} more waiting</span>}
+        </header>
+        <ChangeCard key={c.id} c={c} onAnswered={() => more.length === 0 && void closeTray()} />
+      </div>
+    );
+  }
 
   return (
     <div className="gh-tray">

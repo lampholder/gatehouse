@@ -18,7 +18,7 @@ Design reference: screenshots in `design/screens/` and the source markup in `des
 | Selection model | Include with exclusions. Rules target a drive, folder or file. The nearest rule up the ancestry wins. An exclude can sit under an include, and an include can sit under an exclude. | Owner's choice. |
 | Transport | Claude Desktop launches a small sidecar binary over stdio. The sidecar pipes bytes to the main app over a Unix domain socket. **All logic and tokens live in the main app.** | No HTTP listener, no tokens in the process Claude talks to. Same pattern as the owner's Wigwag app. |
 | App must be open | If the main app isn't running, every call is refused with a clear message. | Mental model: no Gatehouse, no Drive. |
-| Audit | Local append-only JSONL, hash-chained. Matrix room sink later. Never log file content or search terms. | See section 7. |
+| Audit | Local append-only JSONL, hash-chained, in a folder the user can choose. Matrix room sink later (M6). Never log file content or search terms. | See section 7. |
 | Platform | macOS first. Keep platform-specific code behind traits so Windows and Linux can follow. | |
 | Dev auth | Personal Google Cloud project, consent screen **External**, publishing status **Testing**. | Proof of concept before IT sets up an Internal client. |
 
@@ -293,7 +293,7 @@ Writes are never retried after Google may have acted on them: only a 429 or a fa
 
 ### 7.2 Audit log
 
-- Location: `~/Library/Application Support/Gatehouse/audit/YYYY-MM-DD.jsonl` (UTC dates; directory 0700, files 0600), with the chain continuing across files.
+- Location: `YYYY-MM-DD.jsonl` files (UTC dates; directory 0700, files 0600) in `~/Library/Logs/Gatehouse/` by default, which is where macOS apps keep logs and where Console and log shippers look. The chain continues across files. The folder can be changed in Settings (9.6): Gatehouse copies every file there, checks the copy carries the same chain, writes there from then on, removes the old files and logs `audit_log_moved`. A folder that already has log files is refused. The choice is kept in `settings.json`. A log in the old place (`~/Library/Application Support/Gatehouse/audit/`, from before the folder could be chosen) is moved to the default once, at startup.
 - One line per event:
 
 ```json
@@ -313,7 +313,7 @@ Writes are never retried after Google may have acted on them: only a 429 or a fa
 - `hash = sha256(prev_hash_bytes || canonical_json(entry_without_hash))`, where `prev_hash_bytes` is the 32 raw bytes decoded from the hex `prev` (not the hex string), and `canonical_json` is RFC 8785 (JCS): sorted keys, no whitespace, JCS number and string escaping, UTF-8. `hash` and `prev` are lowercase hex. The first entry's `prev` is 64 zeros.
 - **No log, no access.** A tool call's result reaches Claude only after its entry is on disk. If a write fails, that call and every later Drive call are refused with "Gatehouse can't write its audit log…" (`reason`: `audit_unavailable`), without calling Drive, until a write works again. A failed write leaves the chain untouched, so it still verifies afterwards. Other events (sessions, profiles, sign-in) still happen if they can't be logged; the UI shows a red banner.
 - Verify the chain on startup and on demand. Any mismatch shows a red banner in the UI and is logged as an event.
-- Caveat to document in the code: a local attacker can rewrite the whole chain. The Matrix sink (phase 6) closes that gap by posting the chain head regularly.
+- Caveat to document in the code: a local attacker can rewrite the whole chain. Shipping the log elsewhere as it's written closes that gap; so would the Matrix sink (M6), by posting the chain head regularly.
 - The JSONL itself is the SIEM output: an endpoint log shipper can collect it.
 
 ---
@@ -352,7 +352,7 @@ Writes are never retried after Google may have acted on them: only a 429 or a fa
 Screenshots are at 2x. **Treat them as the visual target, and take exact values from the source.** `design/source/*.dc.html` holds the markup each screenshot was rendered from. It's a design-tool format: plain HTML and inline CSS, plus `{{holes}}`, `<sc-for>`, `<sc-if>` for loops and conditions, and `<x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Button">` for Compound components (map these to `@vector-im/compound-web`). Every colour, font and radius in it is a Compound token (`var(--cpd-…)`), so copy the token names, not hex values. The script at the bottom of `Main.dc.html` is a working reference for the tri-state tree logic (`effOf`, `descHas`, `normalise`); port it to the Rust policy module and its tests.
 
 Two places where the screenshots show later phases, not v1:
-- The **Matrix room** toggle on the Connection screen is shown on. In v1 it's disabled, labelled "Coming later".
+- The **Matrix room** toggle on the Connection screen. Leave it out until the sink exists (M6); v1 shows nothing for it.
 
 Use Compound throughout: Inter, a neutral palette, pill buttons, green for the accent and security states only (never as a generic button fill), 8px radii on inputs and cards, 12px on panels, the 4px spacing scale, and Compound icons. British English and sentence case everywhere. Lay out with flex/grid so the window works down to about 800px wide.
 
@@ -394,11 +394,11 @@ Use Compound throughout: Inter, a neutral palette, pill buttons, green for the a
 
 ### 9.4 Connection
 
-Four cards:
+Four cards (the audit log's folder is in Settings, 9.6):
 1. **Google account**: signed-in name, scope granted, "Token stored in macOS Keychain", and an info note that Gatehouse alone enforces profiles. Sign out button.
 2. **Claude Desktop**: status and last call time, the config file's path and state, the config snippet (folded), and "Copy config" and "Write it to Claude's config…" buttons. The second shows the change (section 8) with "Write it" and "Cancel"; afterwards, where the backup is and that Claude Desktop must be quit and reopened. The file is read again whenever the window gets focus.
 3. **Other ways into Drive**: the result of the config scan, plus the permanent critical note about Claude's built-in connector.
-4. **Audit outputs**: local log (always on, with its path), and a Matrix room toggle (disabled in v1, "Coming later").
+4. **Local socket**: its path, and that only processes running as the user can connect.
 
 ### 9.5 Tray popover (about 400px wide)
 
@@ -409,7 +409,11 @@ Four cards:
 - Info note: "Open chats may still hold file names and text from <current profile>. Start a new chat after switching."
 - Primary button "Switch for <length>" ("Start for <length>" when nothing is live).
 - Links: Open Gatehouse, Activity.
-- Changes waiting for an answer (6.3), above everything else: the action, the file (with "Open in Drive"), what's taken out and put in, and Allow / Decline. The tray window opens by itself for each new one, and the main window shows them too.
+- Changes waiting for an answer (6.3) replace everything else: while one is waiting, the popover shows only "Claude wants to make a change", the oldest waiting change (the action, the file with "Open in Drive", what's taken out and put in) and Allow / Decline, plus how many more are waiting. No switcher, live card or links, so it never needs scrolling; long text scrolls inside its own box. The tray window opens by itself for each new one and closes after the last answer. The main window shows them too.
+
+### 9.6 Settings
+
+- **Audit log folder**: the path, what's written there and that a log shipper can collect it, "Change…" (the system folder picker; Gatehouse moves the log, see 7.2), "Use the default" when it isn't, and "Show in Finder". The picker runs in Rust; the UI never passes a path.
 
 ---
 
@@ -417,8 +421,9 @@ Four cards:
 
 `~/Library/Application Support/Gatehouse/` (directory mode 0700):
 - `profiles.json`: `{ "version": 1, "profiles": [ { "id", "name", "allow_edits": false, "default_length": "30m|1h|4h|until_18", "rules": [ { "id", "target_id", "target_kind": "drive|folder|file", "effect": "include|exclude", "display_path", "drive_id", "ancestor_ids": [] } ], "created_at", "updated_at" } ] }`. `ancestor_ids` is where the target sat in the editor's tree when it was ticked (outermost first); the editor uses it for the tri-state display and tidying, and enforcement never does (5.2 always uses a fresh chain). A rule on a shortcut targets the shortcut's target. Mode 0600. If the file can't be read, Gatehouse refuses to write it rather than replace it.
-- `audit/*.jsonl`
+- `settings.json` (mode 0600): `{ "audit_dir" }` when the user chose an audit folder. Nothing else yet.
 - `mcp.sock`
+- The audit log is in `~/Library/Logs/Gatehouse/` unless chosen otherwise (7.2).
 - `account.json` (mode 0600): `{ "email", "name" }` of the signed-in Google account, so the Keychain item (keyed by email) can be found after a restart. Nothing secret.
 - Tokens are **only** in the Keychain.
 

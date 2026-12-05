@@ -6,14 +6,17 @@ import { Button } from "@vector-im/compound-web";
 import { answerChange, openChange, type ChangeView } from "./api";
 import { clock } from "./activityText";
 
-export function ChangeCard({ c }: { c: ChangeView }) {
+export function ChangeCard({ c, onAnswered }: { c: ChangeView; onAnswered?: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const answer = (allow: boolean) => {
     setBusy(true);
     setError(null);
     answerChange(c.id, allow).then(
-      () => setBusy(false),
+      () => {
+        setBusy(false);
+        onAnswered?.();
+      },
       (e) => {
         setBusy(false);
         setError(String(e));

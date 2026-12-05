@@ -23,6 +23,20 @@ pub fn socket_path() -> Option<PathBuf> {
     app_support_dir().map(|d| d.join(SOCKET_FILE_NAME))
 }
 
+/// Where the audit log goes unless the user picks another folder:
+/// `~/Library/Logs/Gatehouse` on macOS, where Console and log shippers
+/// look for an app's logs; `<app_support_dir>/audit` elsewhere.
+pub fn default_audit_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        dirs::home_dir().map(|h| h.join("Library").join("Logs").join("Gatehouse"))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        app_support_dir().map(|d| d.join("audit"))
+    }
+}
+
 /// The per-user settings directory other apps keep their config in:
 /// `~/Library/Application Support` on macOS, `~/.config` on Linux.
 pub fn config_dir() -> Option<PathBuf> {

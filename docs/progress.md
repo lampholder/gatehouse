@@ -564,3 +564,30 @@ M4b, as spec 5.5.
 - Released as 0.4.1.
 - Tests: the HTTP body keeps the JSON types; the gate takes numbers and
   booleans, shows them in the preview and refuses other values.
+
+## Tightening up (2026-12-05)
+
+- Stubs gone: the Matrix toggle ("Coming later") and the empty
+  Settings page. The Matrix sink stays an M6 item in the spec.
+- Audit log folder: now a setting (Settings › Audit log folder), not a
+  line on the Activity page or a card on Connection. The default moved
+  to `~/Library/Logs/Gatehouse/`, the macOS place for logs (Console and
+  log shippers look there). "Change…" opens the system picker from Rust
+  (`tauri-plugin-dialog`, no permissions granted to the UI), then
+  `AuditLog::move_to` copies the files, checks the copy ends on the same
+  chain head with the same count, switches, removes the old files and
+  logs `audit_log_moved`. A folder with log files already in it is
+  refused; any failure removes the copies and leaves the log where it
+  was. The choice lives in `settings.json`. An existing log in
+  `Application Support/Gatehouse/audit` moves to the default once, at
+  startup.
+- Tray: while a change is waiting, the popover shows only that change
+  (oldest first, "N more waiting") with Allow / Decline, and closes
+  after the last answer. No switcher or live card, so nothing to scroll
+  past; long text scrolls in its own box.
+- Tests: moving keeps the chain and permissions, a folder with its own
+  log is refused, a failed move leaves no copies, the one-time move at
+  startup, a chosen folder is remembered and "Use the default" moves it
+  back, settings load and survive a broken file.
+- Not checked on a Mac: the folder picker, "Show in Finder", the move
+  of a real log, and the tray layout with a long change.
