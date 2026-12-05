@@ -150,7 +150,7 @@ export function ProfileEditor({
           {live && (
             <p className="gh-live-line">
               <span className="gh-profile-dot gh-profile-dot--live" aria-hidden="true" />
-              Live now. Saved changes reach Claude on its next call.
+              Live now
             </p>
           )}
         </div>

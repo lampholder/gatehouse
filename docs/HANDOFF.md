@@ -365,7 +365,7 @@ Use Compound throughout: Inter, a neutral palette, pill buttons, green for the a
 
 ### 9.2 Profile editor
 
-- Header: a live indicator ("Saved changes reach Claude on its next call"), the profile name (editable in place, with a pencil icon; selected, ready to type over, on a new or duplicated profile), a summary line ("Read-only" or "Read and edit" · "1 drive, 1 folder, 2 files, 1 exclusion"), and "Duplicate" and "Save changes" buttons.
+- Header: a "Live now" indicator when it's the active profile, the profile name (editable in place, with a pencil icon; selected, ready to type over, on a new or duplicated profile), a summary line ("Read-only" or "Read and edit" · "1 drive, 1 folder, 2 files, 1 exclusion"), and "Duplicate" and "Save changes" buttons.
 - **Drive tree**:
   - Tabs: Shared drives / My Drive / Shared with me. Search box. A Refresh button reloads the tab and every open folder; the tree otherwise keeps what it loaded until the editor closes.
   - Rows load lazily on expand. Each row has an expand chevron, a checkbox, a type icon, the name, a meta line (item count or last edited) and a status label.
