@@ -358,7 +358,7 @@ Use Compound throughout: Inter, a neutral palette, pill buttons, green for the a
 
 ### 9.1 Main window: left sidebar
 
-- App name and mark.
+- App name and mark: the gatehouse glyph with its door open, white on a 32px accent tile (`docs/design/icon/ICON-HANDOFF.md`).
 - **Live session card** (subtle green gradient): profile name, end time, time left, a progress bar that fills up as the session runs (green over grey; full when it ends), and "Extend" and "End now" buttons. With no session, show "Nothing live" and a "Start session" button.
 - **Profiles list**: name and a one-line summary. The active one has a green dot. A "+" button creates a profile. On first run there are no profiles.
 - Navigation: Profiles, Activity, Connection, Settings.
@@ -401,6 +401,9 @@ Four cards (the audit log's folder is in Settings, 9.6):
 4. **Local socket**: its path, and that only processes running as the user can connect.
 
 ### 9.5 Tray popover (about 400px wide)
+
+- Menu bar icon: the gatehouse glyph as a template image, in three shapes (`docs/design/icon/ICON-HANDOFF.md`). **Needs you** (door shut, a dot) when a change is waiting, Google needs signing in again, the audit log can't be written or its chain is broken, or Gatehouse isn't listening for Claude; otherwise **Live** (door open) while a session is live; otherwise **No session** (door shut). It changes only when the state does. Tooltip: "Gatehouse: no session", "Gatehouse: <profile>, <N> min left" (brought up to date when the popover opens), or "Gatehouse: <reason>".
+- Header: the mark on a 28px tile and the name.
 
 - Status: "Claude connected" when the sidecar is connected.
 - Live card: profile, time left, the same filling progress bar, "Add 30 min" and "End now".

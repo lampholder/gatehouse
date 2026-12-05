@@ -63,6 +63,12 @@ body {
   justify-content: center;
 }
 
+.gh-mark--small {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+}
+
 .gh-brand-name {
   font: var(--cpd-font-body-lg-semibold);
   letter-spacing: var(--cpd-font-letter-spacing-body-lg);

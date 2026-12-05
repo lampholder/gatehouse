@@ -595,3 +595,23 @@ M4b, as spec 5.5.
 - Session bar: the green now fills the grey bar as the session runs,
   instead of shrinking; it's full when the session ends. Screen readers
   hear the time left.
+
+## New icon (2026-12-05)
+
+- The gatehouse glyph from Claude Design replaces the padlock: app icon
+  (generated with `tauri icon` from the 1024 PNG; only the sizes the
+  bundle uses are kept), the sidebar and tray popover marks (inline SVG,
+  `ui/src/Mark.tsx`), and the menu bar.
+- Menu bar: three template images (`src-tauri/src/tray.rs`), set only when
+  the shape changes, with `set_icon_templated` so the image and template
+  flag change together. Tooltips as in the handoff; the time left is
+  refreshed when the popover opens.
+- Differences from the handoff: "Needs you" also covers a change
+  waiting for Allow (the most common reason), a failed audit write and
+  the socket not listening. It doesn't cover "Drive calls failing":
+  Gatehouse doesn't track a run of failures yet.
+- Tests: the shape and tooltip for each state, and the priorities.
+- Not checked on a Mac: the icons in light and dark menu bars, with
+  Reduce transparency, and the "No session" door gap on a non-Retina
+  display (the handoff says to flag it, not redraw it).
+- Part of 0.4.1.

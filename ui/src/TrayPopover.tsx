@@ -1,11 +1,11 @@
 // The tray window (spec 9.5): status, live card, switcher, links. While
 // Claude is waiting for a change to be allowed, it shows only that change.
 import { useEffect, useState } from "react";
-import LockSolidIcon from "@vector-im/compound-design-tokens/assets/web/icons/lock-solid";
 
 import { closeTray, getStatus, listProfiles, onProfilesChanged, onStatus, openMain, type Profile, type Status } from "./api";
 import { ChangeCard, Changes } from "./ChangeCard";
 import { Switcher } from "./Switcher";
+import { Mark } from "./Mark";
 
 export function TrayPopover() {
   const [status, setStatus] = useState<Status | null>(null);
@@ -53,8 +53,8 @@ export function TrayPopover() {
     <div className="gh-tray">
       <header className="gh-tray-head">
         <div className="gh-brand">
-          <span className="gh-mark" aria-hidden="true">
-            <LockSolidIcon width={18} height={18} />
+          <span className="gh-mark gh-mark--small" aria-hidden="true">
+            <Mark size={18} />
           </span>
           <span className="gh-brand-name">Gatehouse</span>
         </div>
