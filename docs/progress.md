@@ -646,3 +646,4 @@ M4b, as spec 5.5.
 - Not checked on a Mac: the flicker test (screen-record a dark menu
   bar at 60 fps and step through it; if any frame shows a black icon,
   ship without the animation), Reduce Motion, and the tray sizing.
+- Released as 0.4.2.
