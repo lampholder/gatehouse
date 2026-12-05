@@ -97,7 +97,7 @@ The client secret ships in the binary. That's expected for desktop clients; PKCE
 
 ### 4.2 Dev setup (owner does this once)
 
-1. Create a personal Google Cloud project and enable the **Google Drive API**.
+1. Create a personal Google Cloud project and enable the **Google Drive API**, the **Google Sheets API** (`read_file` reads every tab through it) and the **Google Docs API** (`edit_doc`). See `docs/release.md` step 5.
 2. Set the OAuth consent screen to **External**, publishing status **Testing**, and add test users.
 3. Create an OAuth client of type **Desktop app** and put the ID and secret in `.env.local` (gitignored).
 4. Known limits in Testing: refresh tokens expire after **7 days** (handled by 4.1 step 7), and only listed test users can sign in. The "unverified app" screen is expected.
