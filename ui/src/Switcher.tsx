@@ -1,5 +1,5 @@
-// The session switcher (spec 9.5): the tray popover's body, and the dialog
-// behind the sidebar's "Start session".
+// The session switcher: the dialog behind the sidebar's "Start session".
+// The live card is also in the sidebar and, with End now only, the tray.
 import { useEffect, useState } from "react";
 import { Button } from "@vector-im/compound-web";
 import InfoIcon from "@vector-im/compound-design-tokens/assets/web/icons/info";
@@ -14,15 +14,17 @@ function lengthChoices(now: number) {
   return LENGTHS.map((l) => ({ ...l, disabled: l.value === "until_18" && pastSix(now) }));
 }
 
-/** The live card: profile, time left, progress, Add 30 min, End now. */
+/** The live card: profile, time left, progress, Add 30 min (unless `endOnly`), End now. */
 export function LiveCard({
   status,
   profiles,
   onError,
+  endOnly = false,
 }: {
   status: Status;
   profiles: Profile[];
   onError: (e: string | null) => void;
+  endOnly?: boolean;
 }) {
   const now = useNow();
   const s = status.session;
@@ -51,9 +53,11 @@ export function LiveCard({
         <span style={{ width: `${progress(s, now) * 100}%` }} />
       </div>
       <div className="gh-live-actions">
-        <Button kind="secondary" size="md" onClick={() => run(extendSession)}>
-          Add 30 min
-        </Button>
+        {!endOnly && (
+          <Button kind="secondary" size="md" onClick={() => run(extendSession)}>
+            Add 30 min
+          </Button>
+        )}
         <button type="button" className="gh-link gh-link--critical" onClick={() => run(endSession)}>
           End now
         </button>

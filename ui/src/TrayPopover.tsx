@@ -1,10 +1,11 @@
-// The tray window (spec 9.5): status, live card, switcher, links. While
-// Claude is waiting for a change to be allowed, it shows only that change.
-import { useEffect, useState } from "react";
+// The tray window (spec 9.5): status, the live card with End now, links.
+// Starting or switching sessions happens in the main window. While Claude
+// is waiting for a change to be allowed, it shows only that change.
+import { useEffect, useRef, useState } from "react";
 
-import { closeTray, getStatus, listProfiles, onProfilesChanged, onStatus, openMain, type Profile, type Status } from "./api";
+import { closeTray, sizeTray, getStatus, listProfiles, onProfilesChanged, onStatus, openMain, type Profile, type Status } from "./api";
 import { ChangeCard, Changes } from "./ChangeCard";
-import { Switcher } from "./Switcher";
+import { LiveCard } from "./Switcher";
 import { Mark } from "./Mark";
 
 export function TrayPopover() {
@@ -34,6 +35,23 @@ export function TrayPopover() {
 
   const connected = (status?.claude_connections ?? 0) > 0;
   const waiting = (status?.approvals ?? []).filter((c) => c.answer === null);
+  const asking = waiting.length > 0;
+
+  // The window fits what it shows; a waiting change gets the full height.
+  const body = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (asking) {
+      void sizeTray(10_000);
+      return;
+    }
+    const el = body.current;
+    if (!el) return;
+    const fit = () => void sizeTray(el.getBoundingClientRect().height);
+    const watch = new ResizeObserver(fit);
+    watch.observe(el);
+    fit();
+    return () => watch.disconnect();
+  }, [asking]);
 
   if (waiting.length > 0) {
     // Oldest first, one at a time: just the change and Allow or Decline.
@@ -50,7 +68,7 @@ export function TrayPopover() {
   }
 
   return (
-    <div className="gh-tray">
+    <div className="gh-tray" ref={body}>
       <header className="gh-tray-head">
         <div className="gh-brand">
           <span className="gh-mark gh-mark--small" aria-hidden="true">
@@ -71,7 +89,16 @@ export function TrayPopover() {
           Sign in to Google in Gatehouse before Claude can read anything.
         </p>
       )}
-      {status && <Switcher status={status} profiles={profiles} onStarted={() => void closeTray()} />}
+      {status?.session ? (
+        <LiveCard status={status} profiles={profiles} onError={setError} endOnly />
+      ) : (
+        status && (
+          <section className="gh-live" aria-label="No session">
+            <div className="gh-live-title">Nothing live</div>
+            <p className="gh-secondary gh-small">Claude can't reach Drive. Start a session in Gatehouse.</p>
+          </section>
+        )
+      )}
 
       <footer className="gh-tray-links">
         <button type="button" className="gh-link" onClick={() => void openMain("connection")}>

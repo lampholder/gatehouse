@@ -1241,6 +1241,7 @@ dependencies = [
  "chrono",
  "gatehouse-core",
  "gatehouse-shared",
+ "objc2-app-kit",
  "serde",
  "serde_json",
  "tauri",

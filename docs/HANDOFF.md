@@ -400,19 +400,15 @@ Four cards (the audit log's folder is in Settings, 9.6):
 3. **Other ways into Drive**: the result of the config scan, plus the permanent critical note about Claude's built-in connector.
 4. **Local socket**: its path, and that only processes running as the user can connect.
 
-### 9.5 Tray popover (about 400px wide)
+### 9.5 Tray popover (400px wide, as tall as its content)
 
-- Menu bar icon: the gatehouse glyph as a template image, in three shapes (`docs/design/icon/ICON-HANDOFF.md`). **Needs you** (door shut, a dot) when a change is waiting, Google needs signing in again, the audit log can't be written or its chain is broken, or Gatehouse isn't listening for Claude; otherwise **Live** (door open) while a session is live; otherwise **No session** (door shut). It changes only when the state does. Tooltip: "Gatehouse: no session", "Gatehouse: <profile>, <N> min left" (brought up to date when the popover opens), or "Gatehouse: <reason>".
-- Header: the mark on a 28px tile and the name.
-
-- Status: "Claude connected" when the sidecar is connected.
-- Live card: profile, time left, the same filling progress bar, "Add 30 min" and "End now".
-- "Switch to": radio list of the other profiles.
-- "For": length chips. "Until 18:00" is disabled after 18:00.
-- Info note: "Open chats may still hold file names and text from <current profile>. Start a new chat after switching."
-- Primary button "Switch for <length>" ("Start for <length>" when nothing is live).
+- Menu bar icon: the gatehouse glyph as a template image (`docs/design/icon/ICON-HANDOFF.md`). **Needs you** (a dot) when a change is waiting, Google needs signing in again, the audit log can't be written or its chain is broken, or Gatehouse isn't listening for Claude; the door behind the dot is open while a session is live and shut otherwise. Without those: **Live** (door open) while a session is live, else **No session** (door shut). It changes only when the state does. Tooltip: "Gatehouse: no session", "Gatehouse: <profile>, <N> min left" (brought up to date when the popover opens), or "Gatehouse: <reason>".
+- Door animation (handoff 3.4): the door lifts over 300 ms when a session starts and drops over 200 ms when it ends, one frame every 50 ms, always finishing on the static icon. Anything involving the dot just swaps. Interrupted, it reverses from the nearest frame in the new direction. Nothing plays with Reduce Motion on.
+- Header: the mark on a 28px tile, the name, and "Claude connected" when the sidecar is connected.
+- Live card: profile, time left, the filling progress bar and "End now". Nothing else: starting, switching and extending sessions happen in the main window, and the tray isn't allowed to.
+- With nothing live: "Nothing live", and that a session is started in Gatehouse.
 - Links: Open Gatehouse, Activity.
-- Changes waiting for an answer (6.3) replace everything else: while one is waiting, the popover shows only "Claude wants to make a change", the oldest waiting change (the action, the file with "Open in Drive", what's taken out and put in) and Allow / Decline, plus how many more are waiting. No switcher, live card or links, so it never needs scrolling; long text scrolls inside its own box. The tray window opens by itself for each new one and closes after the last answer. The main window shows them too.
+- Changes waiting for an answer (6.3) replace everything else: while one is waiting, the popover shows only "Claude wants to make a change", the oldest waiting change (the action, the file with "Open in Drive", what's taken out and put in) and Allow / Decline, plus how many more are waiting. It takes its full height (640px), never needs scrolling, and long text scrolls inside its own box. The tray window opens by itself for each new one and closes after the last answer. The main window shows them too.
 
 ### 9.6 Settings
 
