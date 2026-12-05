@@ -762,7 +762,9 @@ impl Gate {
             ..Entry::event("tool_call")
         };
         if let Some(c) = ctx {
-            entry = entry.profile(&c.profile.id, &c.profile.name);
+            entry = entry
+                .profile(&c.profile.id, &c.profile.name)
+                .version(c.profile.version);
         }
         self.audit
             .append_with(

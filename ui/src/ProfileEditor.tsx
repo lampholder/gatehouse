@@ -19,6 +19,7 @@ import {
   type Status,
 } from "./api";
 import { DriveTree } from "./DriveTree";
+import { ProfileHistory } from "./ProfileHistory";
 import { startEditSignIn, startSignIn } from "./GoogleAccount";
 import { LENGTHS, summaryLine } from "./profileText";
 
@@ -146,7 +147,10 @@ export function ProfileEditor({
             />
             {!locked && <EditIcon className="gh-name-icon" width={20} height={20} aria-hidden="true" />}
           </label>
-          <p className="gh-secondary">{summaryLine(draft.rules, draft.allow_edits)}</p>
+          <p className="gh-secondary">
+            {summaryLine(draft.rules, draft.allow_edits)} · Version {profile.version}
+            {dirty && " (unsaved changes)"}
+          </p>
           {live && (
             <p className="gh-live-line">
               <span className="gh-profile-dot gh-profile-dot--live" aria-hidden="true" />
@@ -336,6 +340,15 @@ export function ProfileEditor({
               When time runs out, Claude's calls are refused with a message saying the session ended.
             </p>
           </section>
+          <ProfileHistory
+            profile={profile}
+            dirty={dirty}
+            locked={locked}
+            onRestored={(p) => {
+              setDraft(draftOf(p));
+              onSaved(p);
+            }}
+          />
         </aside>
       </div>
     </>

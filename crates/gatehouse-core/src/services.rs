@@ -130,15 +130,69 @@ impl Services {
         tokio::spawn(watch_sessions(self.core.clone(), self.gate.clone()));
     }
 
+    /// Saves a profile. If that made a new version, logs it and applies it
+    /// to the live session, which uses it from Claude's next call.
+    pub async fn save_profile(
+        &self,
+        edit: crate::profiles::ProfileEdit,
+    ) -> Result<crate::profiles::Profile, crate::profiles::ProfileError> {
+        let before = self.profiles.get(&edit.id).await.map(|p| p.version);
+        let saved = self.profiles.save(edit).await?;
+        self.apply_saved(before, &saved, None);
+        Ok(saved)
+    }
+
+    /// Saves an old version's content as a new version, the same way.
+    pub async fn restore_profile(
+        &self,
+        id: &str,
+        version: u32,
+    ) -> Result<crate::profiles::Profile, crate::profiles::ProfileError> {
+        let before = self.profiles.get(id).await.map(|p| p.version);
+        let saved = self.profiles.restore(id, version).await?;
+        self.apply_saved(before, &saved, Some(format!("restored_v{version}")));
+        Ok(saved)
+    }
+
+    fn apply_saved(
+        &self,
+        before: Option<u32>,
+        saved: &crate::profiles::Profile,
+        detail: Option<String>,
+    ) {
+        if before == Some(saved.version) {
+            return;
+        }
+        let mut entry = Entry::event("profile_saved")
+            .profile(&saved.id, &saved.name)
+            .version(saved.version);
+        entry.detail = detail;
+        self.audit.note(entry);
+        if self
+            .sessions
+            .current()
+            .is_some_and(|live| live.profile_id == saved.id)
+        {
+            self.sessions.profile_saved(saved);
+            self.gate.clear_cache();
+        }
+    }
+
     /// Logs `profile_saved` (spec 7.1), also for new and copied profiles.
     pub fn profile_saved(&self, p: &crate::profiles::Profile) {
-        self.audit
-            .note(Entry::event("profile_saved").profile(&p.id, &p.name));
+        self.audit.note(
+            Entry::event("profile_saved")
+                .profile(&p.id, &p.name)
+                .version(p.version),
+        );
     }
 
     pub fn profile_deleted(&self, p: &crate::profiles::Profile) {
-        self.audit
-            .note(Entry::event("profile_deleted").profile(&p.id, &p.name));
+        self.audit.note(
+            Entry::event("profile_deleted")
+                .profile(&p.id, &p.name)
+                .version(p.version),
+        );
     }
 
     /// Gatehouse added itself to Claude Desktop's config.
@@ -284,5 +338,42 @@ mod tests {
         assert!(f.is_default);
         assert_eq!(s.audit.dir(), Some(logs.clone()));
         assert_eq!(crate::audit::verify_dir(&logs).entries, 3);
+    }
+
+    #[tokio::test]
+    async fn only_real_changes_are_logged_and_reach_the_live_session() {
+        let tmp = tempfile::tempdir().unwrap();
+        let s = services(&tmp.path().join("app"), &tmp.path().join("Logs")).await;
+        let p = s.profiles.create().await.unwrap();
+        s.sessions
+            .start(&p, crate::profiles::SessionLength::Hour)
+            .unwrap();
+        let edit = |p: &crate::profiles::Profile, edits: bool| crate::profiles::ProfileEdit {
+            id: p.id.clone(),
+            name: p.name.clone(),
+            default_length: p.default_length,
+            rules: p.rules.clone(),
+            allow_edits: edits,
+            ask_before_edits: true,
+        };
+        let saves = |s: &Services| {
+            s.audit
+                .recent()
+                .into_iter()
+                .filter(|a| a.entry.event == "profile_saved")
+                .map(|a| (a.entry.profile_version, a.entry.detail))
+                .collect::<Vec<_>>()
+        };
+        // Nothing changed: no new version, nothing logged.
+        s.save_profile(edit(&p, false)).await.unwrap();
+        assert!(saves(&s).is_empty());
+        let v2 = s.save_profile(edit(&p, true)).await.unwrap();
+        assert_eq!(saves(&s), [(Some(2), None)]);
+        assert_eq!(s.sessions.current().unwrap().profile_version, 2);
+        let v3 = s.restore_profile(&p.id, 1).await.unwrap();
+        assert_eq!((v3.version, v3.allow_edits), (3, false));
+        assert_eq!(saves(&s)[0], (Some(3), Some("restored_v1".into())));
+        assert_eq!(s.sessions.current().unwrap().profile_version, 3);
+        assert!(v2.allow_edits);
     }
 }

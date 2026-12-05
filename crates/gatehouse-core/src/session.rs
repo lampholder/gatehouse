@@ -24,6 +24,8 @@ pub type Clock = Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;
 pub struct Session {
     pub profile_id: String,
     pub profile_name: String,
+    /// The profile's version now: saving the live profile updates it.
+    pub profile_version: u32,
     pub length: SessionLength,
     pub started_at: DateTime<Utc>,
     pub ends_at: DateTime<Utc>,
@@ -121,6 +123,7 @@ impl Sessions {
         let session = Session {
             profile_id: profile.id.clone(),
             profile_name: profile.name.clone(),
+            profile_version: profile.version,
             length,
             started_at: now,
             ends_at,
@@ -164,6 +167,7 @@ impl Sessions {
                 && s.profile_id == profile.id
             {
                 s.profile_name = profile.name.clone();
+                s.profile_version = profile.version;
             }
         });
     }
@@ -241,8 +245,11 @@ impl Sessions {
 impl Sessions {
     fn log_change(&self, before: Option<&Session>, after: Option<&Session>, ended: Option<&Ended>) {
         let Some(audit) = &self.audit else { return };
-        let entry =
-            |event: &str, s: &Session| Entry::event(event).profile(&s.profile_id, &s.profile_name);
+        let entry = |event: &str, s: &Session| {
+            Entry::event(event)
+                .profile(&s.profile_id, &s.profile_name)
+                .version(s.profile_version)
+        };
         let same =
             |a: &Session, b: &Session| a.profile_id == b.profile_id && a.started_at == b.started_at;
         match (before, after) {
@@ -332,6 +339,7 @@ mod tests {
     fn profile() -> Profile {
         Profile {
             id: "p1".into(),
+            version: 1,
             name: "Research".into(),
             allow_edits: false,
             ask_before_edits: true,

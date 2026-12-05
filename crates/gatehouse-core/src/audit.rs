@@ -61,6 +61,9 @@ pub struct Entry {
     pub tool: Option<String>,
     pub profile_id: Option<String>,
     pub profile_name: Option<String>,
+    /// The profile's version: for a tool call, the one that decided it.
+    /// Missing from entries written before profiles had versions.
+    pub profile_version: Option<u32>,
     /// `allow`, `deny`, `filtered`, `refused_no_session` or `error`.
     pub decision: Option<String>,
     pub reason: Option<String>,
@@ -92,6 +95,11 @@ impl Entry {
     pub fn profile(mut self, id: &str, name: &str) -> Self {
         self.profile_id = Some(id.to_owned());
         self.profile_name = Some(name.to_owned());
+        self
+    }
+
+    pub fn version(mut self, v: u32) -> Self {
+        self.profile_version = Some(v);
         self
     }
 }

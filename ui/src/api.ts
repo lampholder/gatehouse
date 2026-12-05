@@ -135,6 +135,8 @@ export type SessionLength = "30m" | "1h" | "4h" | "until_18";
 
 export interface Profile {
   id: string;
+  /** 1 when made; one more for each save that changed it. */
+  version: number;
   name: string;
   allow_edits: boolean;
   ask_before_edits: boolean;
@@ -193,6 +195,11 @@ export const saveProfile = (
   });
 export const duplicateProfile = (id: string): Promise<Profile> => invoke<Profile>("duplicate_profile", { id });
 export const deleteProfile = (id: string): Promise<void> => invoke("delete_profile", { id });
+/** Every saved version, newest first. */
+export const profileHistory = (id: string): Promise<Profile[]> => invoke<Profile[]>("profile_history", { id });
+/** Saves an old version's content as the next version. */
+export const restoreProfile = (id: string, version: number): Promise<Profile> =>
+  invoke<Profile>("restore_profile", { id, version });
 
 export const editorRows = (rules: Rule[], nodes: EditorNode[]): Promise<RowView[]> =>
   invoke<RowView[]>("editor_rows", { rules, nodes });
@@ -238,6 +245,8 @@ export interface Activity {
   tool: string | null;
   profile_id: string | null;
   profile_name: string | null;
+  /** The profile version: for a tool call, the one that decided it. */
+  profile_version: number | null;
   decision: "allow" | "deny" | "filtered" | "pending" | "refused_no_session" | "error" | null;
   reason: string | null;
   rule_id: string | null;

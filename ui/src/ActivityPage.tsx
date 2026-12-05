@@ -178,7 +178,8 @@ function Row({ newDay, a, children }: { newDay: boolean; a: Activity; children: 
 
 function Detail({ a, profiles }: { a: Activity; profiles: Profile[] }) {
   const t = target(a);
-  const meta = [`${day(a.ts)} ${clock(a.ts)}`, a.tool, a.profile_name].filter(Boolean);
+  const profile = a.profile_name && (a.profile_version ? `${a.profile_name} v${a.profile_version}` : a.profile_name);
+  const meta = [`${day(a.ts)} ${clock(a.ts)}`, a.tool, profile].filter(Boolean);
   return (
     <aside className="gh-card gh-log-detail" aria-label="Selected entry">
       <span className={`gh-decision gh-decision--${tone(a)}`}>{pill(a)}</span>

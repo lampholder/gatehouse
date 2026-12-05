@@ -56,6 +56,7 @@ fn hash_matches_an_independent_implementation() {
         tool: Some("read_file".into()),
         profile_id: Some("p_1".into()),
         profile_name: Some("Product \"research\"\n".into()),
+        profile_version: Some(3),
         decision: Some("deny".into()),
         reason: Some("excluded_by_rule".into()),
         rule_id: Some("r_1".into()),
@@ -65,7 +66,7 @@ fn hash_matches_an_independent_implementation() {
     };
     assert_eq!(
         hash_entry(&e),
-        "832ee675470c6a9fbebe8e5c729c616d1ef44f3a0da5173812b8880c603a702a"
+        "69dd04e3ed944afbf69658f9ee87e62a57ce50431684dd8c1ad6cd744bd29044"
     );
 }
 
@@ -418,4 +419,21 @@ fn a_failed_move_leaves_no_copies() {
     assert!(log.move_to(&blocked.join("Gatehouse")).is_err());
     assert_eq!(log.dir(), Some(dir.path().join(DIR_NAME)));
     assert_eq!(verify_dir(&dir.path().join(DIR_NAME)).entries, 1);
+}
+
+#[test]
+fn entries_from_before_profile_versions_still_verify() {
+    // A line as Gatehouse wrote it before entries had profile_version.
+    let dir = tempfile::tempdir().unwrap();
+    let audit = dir.path().join(DIR_NAME);
+    std::fs::create_dir(&audit).unwrap();
+    let line = r#"{"counts":null,"decision":"deny","detail":null,"event":"tool_call","file_ids":["1aF3"],"hash":"832ee675470c6a9fbebe8e5c729c616d1ef44f3a0da5173812b8880c603a702a","prev":"0000000000000000000000000000000000000000000000000000000000000000","profile_id":"p_1","profile_name":"Product \"research\"\n","query_len":null,"reason":"excluded_by_rule","rule_id":"r_1","seq":1,"tool":"read_file","ts":"2026-12-01T14:27:40Z"}"#;
+    std::fs::write(audit.join("2026-12-01.jsonl"), format!("{line}\n")).unwrap();
+    let found = verify_dir(&audit);
+    assert_eq!((found.problem, found.entries), (None, 1));
+    assert_eq!(found.recent[0].profile_version, None);
+    // ...and the chain carries on from it with the new shape.
+    let (_, _, log) = open(dir.path(), at(2, 9));
+    log.append(call("allow", "included_by_rule")).unwrap();
+    assert_eq!(verify_dir(&audit).problem, None);
 }
