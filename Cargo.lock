@@ -1236,7 +1236,7 @@ dependencies = [
 
 [[package]]
 name = "gatehouse"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "chrono",
  "gatehouse-core",
@@ -1257,7 +1257,7 @@ dependencies = [
 
 [[package]]
 name = "gatehouse-core"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1282,7 +1282,7 @@ dependencies = [
 
 [[package]]
 name = "gatehouse-mcp"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "gatehouse-core",
  "gatehouse-shared",
@@ -1294,7 +1294,7 @@ dependencies = [
 
 [[package]]
 name = "gatehouse-shared"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "dirs",
  "serde_json",

@@ -647,3 +647,12 @@ M4b, as spec 5.5.
   bar at 60 fps and step through it; if any frame shows a black icon,
   ship without the animation), Reduce Motion, and the tray sizing.
 - Released as 0.4.2.
+
+## Plain permission labels (2026-12-05)
+
+- Connection showed Google's scope names as "Permission: drive.readonly"
+  and "Edit permission: drive", which read as read-only even when
+  writing worked. Now "Read Drive: Granted" and "Change Drive: Granted"
+  (or "Not granted"), saying that Gatehouse can change any file you can
+  and profiles decide what Claude may; the scope names stay, small.
+- Released as 0.4.3.
