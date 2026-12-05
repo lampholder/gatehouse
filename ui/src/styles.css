@@ -33,10 +33,13 @@ body {
 }
 
 /* Side by side (260px + 520px bases), the sidebar stays put while the page
-   scrolls, so the nav is always at the bottom left of the window. Narrower,
-   it wraps above the page and scrolls with it. */
+   scrolls, so the nav is always at the bottom left of the window, and it's
+   the same width on every page. Narrower, it wraps above the page and
+   scrolls with it. */
 @media (min-width: 780px) {
   .gh-sidebar {
+    flex: 0 0 280px;
+    max-width: none;
     position: sticky;
     top: 0;
     align-self: flex-start;
