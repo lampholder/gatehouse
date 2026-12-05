@@ -395,7 +395,7 @@ Use Compound throughout: Inter, a neutral palette, pill buttons, green for the a
 ### 9.4 Connection
 
 Four cards (the audit log's folder is in Settings, 9.6):
-1. **Google account**: signed-in name, scope granted, "Token stored in macOS Keychain", and an info note that Gatehouse alone enforces profiles. Sign out button.
+1. **Google account**: signed-in name; "Read Drive: Granted" and "Change Drive: Granted" (with "Gatehouse can change any file you can. Your profiles decide what Claude may change.") or "Not granted. Asked for when you let a profile edit.", each with Google's scope name in small grey text; "Token stored in macOS Keychain", and an info note that Gatehouse alone enforces profiles. Sign out button.
 2. **Claude Desktop**: status and last call time, the config file's path and state, the config snippet (folded), and "Copy config" and "Write it to Claude's config…" buttons. The second shows the change (section 8) with "Write it" and "Cancel"; afterwards, where the backup is and that Claude Desktop must be quit and reopened. The file is read again whenever the window gets focus.
 3. **Other ways into Drive**: the result of the config scan, plus the permanent critical note about Claude's built-in connector.
 4. **Local socket**: its path, and that only processes running as the user can connect.

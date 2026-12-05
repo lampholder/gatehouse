@@ -101,15 +101,27 @@ export function GoogleAccountCard({ status }: { status: Status | null }) {
 
       <ul className="gh-facts">
         <li>
-          <span>Permission</span>
-          <span className="gh-mono gh-secondary">drive.readonly</span>
+          <span>Read Drive</span>
+          <span className="gh-fact-value">
+            <span>Granted</span>
+            <span className="gh-mono gh-secondary gh-small">drive.readonly</span>
+          </span>
         </li>
         <li>
-          <span>Edit permission</span>
+          <span>Change Drive</span>
           {status?.google_can_edit ? (
-            <span className="gh-mono gh-secondary">drive</span>
+            <span className="gh-fact-value">
+              <span>Granted</span>
+              <span className="gh-secondary gh-small">
+                Gatehouse can change any file you can. Your profiles decide what Claude may change.
+              </span>
+              <span className="gh-mono gh-secondary gh-small">drive</span>
+            </span>
           ) : (
-            <span className="gh-secondary">Not given. Asked for when you let a profile edit.</span>
+            <span className="gh-fact-value">
+              <span>Not granted</span>
+              <span className="gh-secondary gh-small">Asked for when you let a profile edit.</span>
+            </span>
           )}
         </li>
         <li>
