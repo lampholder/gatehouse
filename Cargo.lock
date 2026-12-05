@@ -1236,11 +1236,12 @@ dependencies = [
 
 [[package]]
 name = "gatehouse"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "chrono",
  "gatehouse-core",
  "gatehouse-shared",
+ "objc2-app-kit",
  "serde",
  "serde_json",
  "tauri",
@@ -1256,7 +1257,7 @@ dependencies = [
 
 [[package]]
 name = "gatehouse-core"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1281,7 +1282,7 @@ dependencies = [
 
 [[package]]
 name = "gatehouse-mcp"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "gatehouse-core",
  "gatehouse-shared",
@@ -1293,7 +1294,7 @@ dependencies = [
 
 [[package]]
 name = "gatehouse-shared"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "dirs",
  "serde_json",

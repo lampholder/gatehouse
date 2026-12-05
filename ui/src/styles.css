@@ -919,7 +919,6 @@ body {
 
 .gh-tray {
   box-sizing: border-box;
-  min-height: 100%;
   padding: var(--cpd-space-5x);
   display: flex;
   flex-direction: column;

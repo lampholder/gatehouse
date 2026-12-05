@@ -48,6 +48,7 @@ fn main() {
             "end_session",
             "open_main",
             "close_tray",
+            "size_tray",
             "get_activity",
             "verify_audit",
             "export_audit",

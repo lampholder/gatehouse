@@ -10,6 +10,7 @@ mod tray;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::time::Duration;
 
 use gatehouse_core::audit::{Activity, AuditView};
 use gatehouse_core::auth::{OAuthClient, Secret};
@@ -38,8 +39,8 @@ const NAVIGATE_EVENT: &str = "navigate";
 struct AppState {
     services: Services,
     server: Mutex<Option<SocketServer>>,
-    /// What the menu bar icon shows now.
-    tray_shape: Mutex<Option<tray::Shape>>,
+    /// The shape the menu bar icon should end up showing.
+    tray_target: tokio::sync::watch::Sender<tray::Shape>,
 }
 
 /// The OAuth client compiled in by `build.rs`, if this build has one.
@@ -453,6 +454,23 @@ fn close_tray(app: AppHandle) {
     hide_tray_window(&app);
 }
 
+/// The tray popover's height, for the content it shows now. Its width and
+/// top edge (under the menu bar) stay put.
+const TRAY_WIDTH: f64 = 400.0;
+const TRAY_MAX_HEIGHT: f64 = 640.0;
+
+#[tauri::command]
+fn size_tray(app: AppHandle, height: f64) {
+    if let Some(w) = app.get_webview_window(TRAY_WINDOW) {
+        let h = if height.is_finite() {
+            height.clamp(120.0, TRAY_MAX_HEIGHT)
+        } else {
+            TRAY_MAX_HEIGHT
+        };
+        let _ = w.set_size(tauri::LogicalSize::new(TRAY_WIDTH, h.ceil()));
+    }
+}
+
 // -- Windows and tray ----------------------------------------------------------
 
 fn show_main_window(app: &AppHandle) {
@@ -488,9 +506,8 @@ fn show_tray_window(app: &AppHandle) {
     }
 }
 
-/// Sets the menu bar icon's tooltip, and its shape when that changed (so
-/// it's only redrawn on a change of state). Each swap sets the image and
-/// its template flag together, so it keeps following light and dark mode.
+/// Sets the menu bar icon's tooltip, and tells [`animate_tray`] the shape
+/// to show, which only redraws when that changes.
 async fn refresh_tray(app: &AppHandle) {
     let state = app.state::<AppState>();
     let snap = state.services.core.snapshot();
@@ -505,16 +522,103 @@ async fn refresh_tray(app: &AppHandle) {
     };
     let now = chrono::Utc::now().timestamp_millis();
     let (shape, tip) = tray::look(&snap, name.as_deref(), now);
-    let Some(icon) = app.tray_by_id(TRAY_ID) else {
-        return;
+    if let Some(icon) = app.tray_by_id(TRAY_ID) {
+        let _ = icon.set_tooltip(Some(tip));
+    }
+    state.tray_target.send_if_modified(|t| {
+        let changed = *t != shape;
+        *t = shape;
+        changed
+    });
+}
+
+/// Every image the menu bar icon can show, decoded once at startup.
+struct TrayImages {
+    shapes: Vec<(tray::Shape, Image<'static>)>,
+    doors: Vec<((tray::Seq, usize), Image<'static>)>,
+}
+
+impl TrayImages {
+    fn load() -> tauri::Result<Self> {
+        let mut doors = Vec::new();
+        for seq in [tray::Seq::Open, tray::Seq::Close] {
+            for i in 0..seq.raised().len() {
+                if let Some(png) = seq.png(i) {
+                    doors.push(((seq, i), Image::from_bytes(png)?));
+                }
+            }
+        }
+        Ok(Self {
+            shapes: tray::Shape::ALL
+                .iter()
+                .map(|&s| Ok((s, Image::from_bytes(s.png())?)))
+                .collect::<tauri::Result<_>>()?,
+            doors,
+        })
+    }
+
+    fn get(&self, shown: tray::Shown) -> Option<Image<'static>> {
+        let img = match shown {
+            tray::Shown::Shape(s) => self.shapes.iter().find(|(k, _)| *k == s).map(|(_, i)| i),
+            tray::Shown::Door(q, n) => self
+                .doors
+                .iter()
+                .find(|(k, _)| *k == (q, n))
+                .map(|(_, i)| i),
+        };
+        img.cloned()
+    }
+}
+
+/// Draws the menu bar icon: on each new shape, plays the door's frames
+/// (unless Reduce Motion is on) and ends on the static icon. A new shape
+/// mid-way takes over from the frame on screen. Each frame sets the image
+/// and its template flag in one call, so it keeps following light and dark
+/// mode.
+async fn animate_tray(
+    app: AppHandle,
+    images: TrayImages,
+    mut target: tokio::sync::watch::Receiver<tray::Shape>,
+) {
+    use tray::Shown;
+    let draw = |shown: Shown| {
+        if let (Some(icon), Some(img)) = (app.tray_by_id(TRAY_ID), images.get(shown)) {
+            let _ = icon.set_icon_templated(Some(img));
+        }
     };
-    let _ = icon.set_tooltip(Some(tip));
-    let mut shown = state.tray_shape.lock().unwrap_or_else(|e| e.into_inner());
-    if *shown != Some(shape)
-        && let Ok(img) = Image::from_bytes(shape.png())
-    {
-        let _ = icon.set_icon_templated(Some(img));
-        *shown = Some(shape);
+    let mut shown = Shown::Shape(*target.borrow_and_update());
+    while target.changed().await.is_ok() {
+        let mut to = *target.borrow_and_update();
+        'redraw: loop {
+            let frames = if tray::reduce_motion() {
+                Vec::new()
+            } else {
+                tray::transition(shown, to)
+            };
+            // Mid-animation, the static icon also waits its turn.
+            let animating = !frames.is_empty() || matches!(shown, Shown::Door(..));
+            let steps = frames
+                .into_iter()
+                .map(|(q, i)| Shown::Door(q, i))
+                .chain([Shown::Shape(to)]);
+            for step in steps {
+                if animating {
+                    tokio::select! {
+                        _ = tokio::time::sleep(Duration::from_millis(tray::FRAME_MS)) => {}
+                        changed = target.changed() => {
+                            if changed.is_err() {
+                                return;
+                            }
+                            to = *target.borrow_and_update();
+                            continue 'redraw;
+                        }
+                    }
+                }
+                draw(step);
+                shown = step;
+            }
+            break;
+        }
     }
 }
 
@@ -640,7 +744,7 @@ pub fn run() {
         .manage(AppState {
             services,
             server: Mutex::new(None),
-            tray_shape: Mutex::new(Some(tray::Shape::Closed)),
+            tray_target: tokio::sync::watch::Sender::new(tray::Shape::Closed),
         })
         .invoke_handler(tauri::generate_handler![
             get_status,
@@ -661,6 +765,7 @@ pub fn run() {
             end_session,
             open_main,
             close_tray,
+            size_tray,
             get_activity,
             verify_audit,
             export_audit,
@@ -675,6 +780,9 @@ pub fn run() {
         ])
         .setup(|app| {
             build_tray(app.handle())?;
+            let images = TrayImages::load()?;
+            let target = app.state::<AppState>().tray_target.subscribe();
+            tauri::async_runtime::spawn(animate_tray(app.handle().clone(), images, target));
             start_core(app.handle());
             Ok(())
         })

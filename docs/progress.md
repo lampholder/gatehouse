@@ -615,3 +615,35 @@ M4b, as spec 5.5.
   Reduce transparency, and the "No session" door gap on a non-Retina
   display (the handoff says to flag it, not redraw it).
 - Part of 0.4.1.
+
+## Door animation and a simpler tray (2026-12-05)
+
+- The menu bar door lifts when a session starts and drops when it ends
+  (handoff 3.4). Frames are decoded once at startup and played by a
+  task in the app shell; `tray::transition` (tested) decides which.
+  Each frame is set with `set_icon_templated`, which sets the image and
+  the template flag in one call (the handoff's flicker concern).
+  Reduce Motion is read through `objc2-app-kit` (macOS only, checked
+  against the macOS target here; the whole app can't be, as a Tauri
+  dependency compiles Objective-C).
+- Differences from the handoff, agreed with the owner:
+  - The animation never ends on its own last frame. Those differ from
+    the static icons by a few anti-aliased pixels (32 for shut, 4 for
+    open), so the static icon is always the final picture.
+  - "Needs you" keeps the door open while a session is live
+    (`needs-you-live`, drawn here from the glyph's geometry; it matches
+    the design's renderer to within edge anti-aliasing).
+  - An interrupted door reverses from the nearest frame in the new
+    direction, not just the nearest frame, so it never moves back
+    before turning round.
+- Tray popover: only the live card with End now, or "Nothing live".
+  The switcher, lengths and Add 30 min are gone, and the tray window's
+  capability no longer allows starting or extending sessions. The
+  window fits its content, and takes its full height for a waiting
+  change.
+- Tests: the frame plans for start, end, reversal and the dot, and the
+  icon shapes.
+- Not checked on a Mac: the flicker test (screen-record a dark menu
+  bar at 60 fps and step through it; if any frame shows a black icon,
+  ship without the animation), Reduce Motion, and the tray sizing.
+- Released as 0.4.2.
