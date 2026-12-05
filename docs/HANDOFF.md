@@ -378,7 +378,7 @@ Use Compound throughout: Inter, a neutral palette, pill buttons, green for the a
     - Off: grey outline.
   - Clicking cycles state: off → include; included (explicit) → remove the rule; inherited → exclude; excluded (explicit) → remove the rule; excluded with parent → include. After each change, remove redundant rules (a rule matching what it would inherit anyway, or an exclude with nothing included above it).
   - Use `role="checkbox"` and `aria-checked` (`true`, `false`, `mixed`) on real buttons. Hit targets at least 44px.
-  - Footer: "Browsing as you. Anything not ticked is refused, and so is anything Gatehouse can't place in a folder."
+  - Footer: "Browsing as you. Anything not ticked is refused."
 - **Side panel**:
   - Access: a switch "Let Claude edit and create files", and under it "Ask me before each change" (on by default). With edits on and no `drive` grant, an alert with a "Give edit access" button that signs in again asking for it. Fixed text: "Sharing, permissions, moving and deleting are never exposed to Claude, in any profile."
   - Rules list: a + or − chip, the full path, and a remove button for each rule. Note: "Files added later to an included folder are visible straight away. Exclusions win over the folder above them."

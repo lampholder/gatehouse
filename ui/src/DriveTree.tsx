@@ -404,7 +404,7 @@ export function DriveTree({
       <ul className="gh-tree-list">{rows}</ul>
       <div className="gh-tree-foot">
         <LockIcon width={16} height={16} />
-        <span>Browsing as you. Anything not ticked is refused, and so is anything Gatehouse can't place in a folder.</span>
+        <span>Browsing as you. Anything not ticked is refused.</span>
       </div>
     </section>
   );

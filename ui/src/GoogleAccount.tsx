@@ -133,8 +133,7 @@ export function GoogleAccountCard({ status }: { status: Status | null }) {
       <div className="gh-note gh-note--info">
         <InfoIcon width={20} height={20} className="gh-note-icon" />
         <span className="gh-small">
-          Google's permission covers everything you can open. Your profiles are enforced by Gatehouse alone, and
-          anything it can't place in a folder is refused.
+          Google's permission covers everything you can open. Your profiles are enforced by Gatehouse alone.
         </span>
       </div>
 
