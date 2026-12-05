@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-choose-audit-folder"
+description = "Enables the choose_audit_folder command without any pre-configured scope."
+commands.allow = ["choose_audit_folder"]
+
+[[permission]]
+identifier = "deny-choose-audit-folder"
+description = "Denies the choose_audit_folder command without any pre-configured scope."
+commands.deny = ["choose_audit_folder"]

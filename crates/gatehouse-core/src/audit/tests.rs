@@ -359,3 +359,63 @@ fn a_failed_write_changes_nothing_and_recovers() {
     assert_eq!(core.snapshot().audit.unwrap().write_error, None);
     assert!(log.verify().intact);
 }
+
+#[test]
+fn moving_the_log_carries_the_chain_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let (core, cell, log) = open(dir.path(), at(1, 9));
+    log.append(call("allow", "included_by_rule")).unwrap();
+    *cell.lock().unwrap() = at(2, 9);
+    log.append(call("deny", "excluded_by_rule")).unwrap();
+    let to = dir.path().join("Logs").join("Gatehouse");
+    log.move_to(&to).unwrap();
+    // The files went, the old folder with them, and the move is logged.
+    assert!(!dir.path().join(DIR_NAME).exists());
+    assert_eq!(log.dir().as_deref(), Some(to.as_path()));
+    assert_eq!(
+        core.snapshot().audit.unwrap().path.as_deref(),
+        Some(to.to_str().unwrap())
+    );
+    log.append(call("allow", "included_by_rule")).unwrap();
+    let found = verify_dir(&to);
+    assert_eq!((found.problem, found.entries), (None, 4));
+    assert_eq!(found.recent[2].event, "audit_log_moved");
+    let mode = std::fs::metadata(to.join("2026-12-02.jsonl"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o600);
+    // Moving to where it already is changes nothing.
+    log.move_to(&to).unwrap();
+    assert_eq!(verify_dir(&to).entries, 4);
+}
+
+#[test]
+fn a_folder_with_its_own_log_isnt_used() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, _, log) = open(dir.path(), at(1, 9));
+    log.append(call("allow", "included_by_rule")).unwrap();
+    let other = dir.path().join("other");
+    std::fs::create_dir(&other).unwrap();
+    std::fs::write(other.join("2026-11-30.jsonl"), b"{}\n").unwrap();
+    let e = log.move_to(&other).unwrap_err();
+    assert!(e.contains("already has audit log files"), "{e}");
+    // Nothing moved, and the log still works where it was.
+    assert_eq!(log.dir(), Some(dir.path().join(DIR_NAME)));
+    log.append(call("allow", "included_by_rule")).unwrap();
+    assert_eq!(verify_dir(&dir.path().join(DIR_NAME)).entries, 2);
+    assert_eq!(log_files(&other).unwrap().len(), 1);
+}
+
+#[test]
+fn a_failed_move_leaves_no_copies() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, _, log) = open(dir.path(), at(1, 9));
+    log.append(call("allow", "included_by_rule")).unwrap();
+    // A file where the folder should be.
+    let blocked = dir.path().join("blocked");
+    std::fs::write(&blocked, b"").unwrap();
+    assert!(log.move_to(&blocked.join("Gatehouse")).is_err());
+    assert_eq!(log.dir(), Some(dir.path().join(DIR_NAME)));
+    assert_eq!(verify_dir(&dir.path().join(DIR_NAME)).entries, 1);
+}

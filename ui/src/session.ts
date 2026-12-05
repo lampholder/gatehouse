@@ -25,14 +25,11 @@ export function timeLeft(s: SessionView, now: number): string {
   return `${h ? `${h} h ` : ""}${h && !m ? "" : `${m} min `}left`.replace("  ", " ");
 }
 
-/** How far through the session we are, 0 to 1. */
+/** How far through the session we are, 0 to 1. The bar fills with it. */
 export function progress(s: SessionView, now: number): number {
   const total = s.ends_at_ms - s.started_at_ms;
   return total > 0 ? Math.min(1, Math.max(0, (now - s.started_at_ms) / total)) : 1;
 }
-
-/** Fraction of the session still to go, for the bar (it shrinks). */
-export const remaining = (s: SessionView, now: number): number => 1 - progress(s, now);
 
 /** "Until 18:00" can't start at or after 18:00 local time. */
 export function pastSix(now: number): boolean {

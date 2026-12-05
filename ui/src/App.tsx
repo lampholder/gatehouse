@@ -15,7 +15,7 @@ import {
 import { Sidebar, type Page } from "./Sidebar";
 import { ConnectionPage } from "./ConnectionPage";
 import { ActivityPage } from "./ActivityPage";
-import { NotYetPage } from "./NotYetPage";
+import { SettingsPage } from "./SettingsPage";
 import { Changes } from "./ChangeCard";
 import { ProfileEditor } from "./ProfileEditor";
 import { ReauthBanner } from "./GoogleAccount";
@@ -180,7 +180,7 @@ export function App() {
           />
         )}
         {page.kind === "activity" && <ActivityPage status={status} profiles={profiles} />}
-        {page.kind === "settings" && <NotYetPage title="Settings" body="There are no settings yet." />}
+        {page.kind === "settings" && <SettingsPage />}
       </main>
     </div>
   );

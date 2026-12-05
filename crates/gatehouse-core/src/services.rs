@@ -1,7 +1,7 @@
 //! Everything the app runs, wired together once, for the Tauri shell and
 //! the headless example.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::audit::{AuditLog, Entry};
@@ -11,6 +11,7 @@ use crate::gate::Gate;
 use crate::profiles::ProfileStore;
 use crate::secrets::SecretStore;
 use crate::session::Sessions;
+use crate::settings::{Settings, SettingsStore};
 use crate::state::{Core, GoogleStatus};
 
 pub struct Services {
@@ -21,15 +22,29 @@ pub struct Services {
     pub sessions: Arc<Sessions>,
     pub gate: Arc<Gate>,
     pub audit: Arc<AuditLog>,
+    pub settings: Arc<SettingsStore>,
+    /// Where the audit log goes unless the user chose a folder.
+    default_audit_dir: Option<PathBuf>,
+}
+
+/// Where the audit log is, for the Settings page.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct AuditFolder {
+    pub path: Option<String>,
+    pub default_path: Option<String>,
+    pub is_default: bool,
 }
 
 impl Services {
     /// `dir` is the app support directory; `None` keeps everything in
-    /// memory. Sessions always start empty (spec 7.1).
+    /// memory. `default_audit_dir` is where the audit log goes unless the
+    /// user picked a folder in Settings. Sessions always start empty (spec
+    /// 7.1).
     pub async fn new(
         client: Option<OAuthClient>,
         store: Arc<dyn SecretStore>,
         dir: Option<PathBuf>,
+        default_audit_dir: Option<PathBuf>,
     ) -> Self {
         let core = Core::new();
         let auth = Arc::new(Auth::new(
@@ -41,10 +56,12 @@ impl Services {
             Default::default(),
         ));
         let drive = Arc::new(DriveClient::new(auth.clone()));
-        let audit = Arc::new(AuditLog::open(
+        let settings = Arc::new(SettingsStore::load(dir.as_deref()));
+        let audit = Arc::new(open_audit(
             core.clone(),
             dir.as_deref(),
-            Arc::new(chrono::Utc::now),
+            settings.get().audit_dir,
+            default_audit_dir.clone(),
         ));
         let profiles = Arc::new(ProfileStore::load(dir).await);
         let sessions = Arc::new(Sessions::new(core.clone()).with_audit(audit.clone()));
@@ -63,7 +80,44 @@ impl Services {
             sessions,
             gate,
             audit,
+            settings,
+            default_audit_dir,
         }
+    }
+
+    pub fn audit_folder(&self) -> AuditFolder {
+        let path = self.audit.dir();
+        AuditFolder {
+            is_default: self.settings.get().audit_dir.is_none(),
+            path: path.map(|p| p.display().to_string()),
+            default_path: self
+                .default_audit_dir
+                .as_ref()
+                .map(|p| p.display().to_string()),
+        }
+    }
+
+    /// Moves the audit log to `to`, or back to the default with `None`,
+    /// and remembers the choice.
+    pub async fn move_audit(&self, to: Option<PathBuf>) -> Result<AuditFolder, String> {
+        let target = to
+            .clone()
+            .or_else(|| self.default_audit_dir.clone())
+            .ok_or("There's no default folder on this computer.")?;
+        if !target.is_absolute() {
+            return Err("Choose a folder by its full path.".into());
+        }
+        let audit = self.audit.clone();
+        tokio::task::spawn_blocking(move || audit.move_to(&target))
+            .await
+            .map_err(|e| e.to_string())??;
+        self.settings
+            .set(Settings { audit_dir: to })
+            .await
+            .map_err(|e| {
+                format!("The log moved, but Gatehouse couldn't remember the choice ({e}).")
+            })?;
+        Ok(self.audit_folder())
     }
 
     /// Restores the sign-in and starts the session timer. Call once, inside
@@ -95,6 +149,36 @@ impl Services {
     pub fn quitting(&self) {
         self.audit.note(Entry::event("app_quit"));
     }
+}
+
+/// Opens the audit log where the settings say. A log still in the old
+/// place (`<app dir>/audit`, before the folder could be chosen) is moved
+/// to the default folder once; if that fails, it stays and is used there.
+fn open_audit(
+    core: Core,
+    app_dir: Option<&Path>,
+    chosen: Option<PathBuf>,
+    default: Option<PathBuf>,
+) -> AuditLog {
+    let clock: crate::audit::Clock = Arc::new(chrono::Utc::now);
+    let Some(app_dir) = app_dir else {
+        return AuditLog::in_memory(core, clock);
+    };
+    let legacy = app_dir.join(crate::audit::DIR_NAME);
+    let target = chosen.clone().or(default).unwrap_or_else(|| legacy.clone());
+    let has_logs = |d: &Path| {
+        std::fs::read_dir(d).is_ok_and(|mut r| {
+            r.any(|e| e.is_ok_and(|e| e.file_name().to_string_lossy().ends_with(".jsonl")))
+        })
+    };
+    if chosen.is_none() && target != legacy && has_logs(&legacy) && !has_logs(&target) {
+        let log = AuditLog::open_at(core, Some(legacy), clock);
+        if let Err(e) = log.move_to(&target) {
+            tracing::warn!(error = %e, "audit log left in its old folder");
+        }
+        return log;
+    }
+    AuditLog::open_at(core, Some(target), clock)
 }
 
 /// Whenever the live session ends, expires or switches profile, changes
@@ -145,5 +229,60 @@ async fn audit_sign_ins(core: Core, audit: Arc<AuditLog>) {
             audit.note(Entry::event(e));
         }
         last = now;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::secrets::MemoryStore;
+
+    async fn services(app: &Path, default: &Path) -> Services {
+        Services::new(
+            None,
+            Arc::new(MemoryStore::default()),
+            Some(app.to_owned()),
+            Some(default.to_owned()),
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn an_old_log_moves_to_the_default_folder_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (app, logs) = (tmp.path().join("app"), tmp.path().join("Logs"));
+        // A log from before the folder could be chosen.
+        let old = services(&tmp.path().join("app"), &app.join("audit")).await;
+        old.audit.note(Entry::event("app_start"));
+        drop(old);
+        let s = services(&app, &logs).await;
+        assert_eq!(s.audit.dir(), Some(logs.clone()));
+        assert!(!app.join("audit").exists());
+        let found = crate::audit::verify_dir(&logs);
+        assert_eq!((found.problem, found.entries), (None, 2));
+        let f = s.audit_folder();
+        assert!(f.is_default);
+        assert_eq!(f.path, f.default_path);
+    }
+
+    #[tokio::test]
+    async fn a_chosen_folder_is_remembered() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (app, logs) = (tmp.path().join("app"), tmp.path().join("Logs"));
+        let s = services(&app, &logs).await;
+        s.audit.note(Entry::event("app_start"));
+        let chosen = tmp.path().join("shipped");
+        let f = s.move_audit(Some(chosen.clone())).await.unwrap();
+        assert!(!f.is_default);
+        assert_eq!(f.path.as_deref(), Some(chosen.to_str().unwrap()));
+        assert!(s.move_audit(Some("relative".into())).await.is_err());
+        drop(s);
+        // Next start opens it there; back to the default moves it again.
+        let s = services(&app, &logs).await;
+        assert_eq!(s.audit.dir(), Some(chosen.clone()));
+        let f = s.move_audit(None).await.unwrap();
+        assert!(f.is_default);
+        assert_eq!(s.audit.dir(), Some(logs.clone()));
+        assert_eq!(crate::audit::verify_dir(&logs).entries, 3);
     }
 }

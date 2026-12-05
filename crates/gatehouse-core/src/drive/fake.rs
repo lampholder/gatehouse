@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use super::api::{
     Capped, DriveApi, DriveFuture, FilePage, SearchMode, SearchQuery, SearchScope, SheetTab,
 };
-use super::write::{DocText, NewFile, Permission, SheetWrite};
+use super::write::{Cell, DocText, NewFile, Permission, SheetWrite};
 use super::{
     DriveError, DriveFile, FOLDER_MIME, SHORTCUT_MIME, SharedDrive, ShortcutDetails, valid_id,
 };
@@ -520,7 +520,7 @@ impl DriveApi for FakeDrive {
         &'a self,
         id: &'a str,
         range: &'a str,
-        values: &'a [Vec<String>],
+        values: &'a [Vec<Cell>],
     ) -> DriveFuture<'a, SheetWrite> {
         Box::pin(async move {
             self.lookup(id)?;
@@ -559,7 +559,7 @@ impl DriveApi for FakeDrive {
                     while line.len() <= col + c {
                         line.push(String::new());
                     }
-                    line[col + c] = v.clone();
+                    line[col + c] = v.text();
                 }
             }
             self.writes

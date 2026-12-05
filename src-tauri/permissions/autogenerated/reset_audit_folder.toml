@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-reset-audit-folder"
+description = "Enables the reset_audit_folder command without any pre-configured scope."
+commands.allow = ["reset_audit_folder"]
+
+[[permission]]
+identifier = "deny-reset-audit-folder"
+description = "Denies the reset_audit_folder command without any pre-configured scope."
+commands.deny = ["reset_audit_folder"]

@@ -101,11 +101,6 @@ export function ActivityPage({ status, profiles }: { status: Status | null; prof
             </button>
           ))}
         </div>
-        {audit?.path && (
-          <p className="gh-secondary gh-small">
-            Also written to <code className="gh-mono">{audit.path}</code> for your log shipper
-          </p>
-        )}
       </div>
 
       <div className="gh-activity">

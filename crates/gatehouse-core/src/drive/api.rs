@@ -10,7 +10,7 @@ use std::pin::Pin;
 
 use serde::Deserialize;
 
-use super::write::{DocText, NewFile, Permission, SheetWrite, multipart, parse_doc};
+use super::write::{Cell, DocText, NewFile, Permission, SheetWrite, multipart, parse_doc};
 use super::{
     Body, DriveClient, DriveError, DriveFile, FILE_FIELDS, FOLDER_MIME, FileList, Listing,
     SharedDrive, escape_q, file_list_params, valid_id,
@@ -123,7 +123,7 @@ pub trait DriveApi: Send + Sync {
         &'a self,
         id: &'a str,
         range: &'a str,
-        values: &'a [Vec<String>],
+        values: &'a [Vec<Cell>],
     ) -> DriveFuture<'a, SheetWrite>;
     /// Replaces a file's content. Its name, place and sharing stay.
     fn replace_content<'a>(
@@ -485,7 +485,7 @@ impl DriveApi for DriveClient {
         &'a self,
         id: &'a str,
         range: &'a str,
-        values: &'a [Vec<String>],
+        values: &'a [Vec<Cell>],
     ) -> DriveFuture<'a, SheetWrite> {
         Box::pin(async move {
             check(id)?;

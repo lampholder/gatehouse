@@ -19,6 +19,7 @@ async fn main() {
         None,
         std::sync::Arc::new(MemoryStore::default()),
         Some(dir.clone()),
+        gatehouse_shared::paths::default_audit_dir(),
     )
     .await;
     services.start().await;

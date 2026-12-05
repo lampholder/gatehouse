@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-show-audit-folder"
+description = "Enables the show_audit_folder command without any pre-configured scope."
+commands.allow = ["show_audit_folder"]
+
+[[permission]]
+identifier = "deny-show-audit-folder"
+description = "Denies the show_audit_folder command without any pre-configured scope."
+commands.deny = ["show_audit_folder"]

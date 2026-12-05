@@ -7,7 +7,7 @@ import ErrorIcon from "@vector-im/compound-design-tokens/assets/web/icons/error"
 
 import { endSession, extendSession, startSession, type Profile, type SessionLength, type Status } from "./api";
 import { LENGTHS, sidebarLine } from "./profileText";
-import { LENGTH_PHRASE, pastSix, remaining, timeLeft, useNow } from "./session";
+import { LENGTH_PHRASE, pastSix, progress, timeLeft, useNow } from "./session";
 
 /** The lengths, and whether each can start now. */
 function lengthChoices(now: number) {
@@ -42,12 +42,13 @@ export function LiveCard({
       <div
         className="gh-progress"
         role="progressbar"
-        aria-label="Time left"
+        aria-label="Session used"
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-valuenow={Math.round(remaining(s, now) * 100)}
+        aria-valuenow={Math.round(progress(s, now) * 100)}
+        aria-valuetext={timeLeft(s, now)}
       >
-        <span style={{ width: `${remaining(s, now) * 100}%` }} />
+        <span style={{ width: `${progress(s, now) * 100}%` }} />
       </div>
       <div className="gh-live-actions">
         <Button kind="secondary" size="md" onClick={() => run(extendSession)}>

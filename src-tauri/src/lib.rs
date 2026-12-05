@@ -6,6 +6,8 @@
 //! (`capabilities/main.json`, `capabilities/tray.json`). No command ever
 //! returns a token.
 
+mod tray;
+
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -14,14 +16,15 @@ use gatehouse_core::auth::{OAuthClient, Secret};
 use gatehouse_core::drive::{BrowsePage, Listing};
 use gatehouse_core::policy::{self, EditorNode, RowView, Rule};
 use gatehouse_core::profiles::{Profile, ProfileEdit, ProfileList, SessionLength};
-use gatehouse_core::services::Services;
+use gatehouse_core::services::{AuditFolder, Services};
 use gatehouse_core::socket::SocketServer;
-use gatehouse_core::{GoogleStatus, Snapshot, claude_config, secrets};
+use gatehouse_core::{Snapshot, claude_config, secrets};
 use serde::Serialize;
 use tauri::image::Image;
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
+use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_positioner::{Position, WindowExt};
 
@@ -35,6 +38,8 @@ const NAVIGATE_EVENT: &str = "navigate";
 struct AppState {
     services: Services,
     server: Mutex<Option<SocketServer>>,
+    /// What the menu bar icon shows now.
+    tray_shape: Mutex<Option<tray::Shape>>,
 }
 
 /// The OAuth client compiled in by `build.rs`, if this build has one.
@@ -265,6 +270,61 @@ async fn export_audit(app: AppHandle, state: tauri::State<'_, AppState>) -> Resu
     Ok(path.display().to_string())
 }
 
+/// Where the audit log is written, and the default (Settings).
+#[tauri::command]
+fn audit_folder(state: tauri::State<'_, AppState>) -> AuditFolder {
+    state.services.audit_folder()
+}
+
+/// Asks for a folder with the system picker, then moves the log there.
+/// Returns `None` if the user cancelled. The path comes from the picker,
+/// never from the UI.
+#[tauri::command]
+async fn choose_audit_folder(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<Option<AuditFolder>, String> {
+    let start = state.services.audit.dir();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        let mut d = app
+            .dialog()
+            .file()
+            .set_title("Choose a folder for the audit log");
+        if let Some(dir) = start.as_ref().and_then(|d| d.parent()) {
+            d = d.set_directory(dir);
+        }
+        d.blocking_pick_folder()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some(picked) = picked else {
+        return Ok(None);
+    };
+    let path = picked
+        .into_path()
+        .map_err(|_| "Choose a folder on this Mac.".to_owned())?;
+    state.services.move_audit(Some(path)).await.map(Some)
+}
+
+/// Moves the log back to the default folder.
+#[tauri::command]
+async fn reset_audit_folder(state: tauri::State<'_, AppState>) -> Result<AuditFolder, String> {
+    state.services.move_audit(None).await
+}
+
+/// Shows the audit folder in Finder.
+#[tauri::command]
+fn show_audit_folder(app: AppHandle, state: tauri::State<'_, AppState>) -> Result<(), String> {
+    let dir = state
+        .services
+        .audit
+        .dir()
+        .ok_or("There's no audit log on disk.")?;
+    app.opener()
+        .open_path(dir.display().to_string(), None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
 /// The profile editor's tree logic lives in `policy` so it's tested once,
 /// in Rust. These three are pure: the draft stays in the UI until saved.
 #[tauri::command]
@@ -428,20 +488,33 @@ fn show_tray_window(app: &AppHandle) {
     }
 }
 
-fn tray_tooltip(s: &Snapshot) -> String {
-    if s.approvals.iter().any(|a| a.answer.is_none()) {
-        return "Gatehouse: Claude is waiting for you to allow a change".into();
-    }
-    if matches!(s.google, GoogleStatus::NeedsSignIn { .. }) {
-        return "Gatehouse: sign in to Google again".into();
-    }
-    if s.session.is_some() {
-        return "Gatehouse: a profile is live".into();
-    }
-    match (s.claude_connections, &s.socket_error) {
-        (_, Some(_)) => "Gatehouse: not listening for Claude".into(),
-        (0, None) => "Gatehouse: Claude not connected".into(),
-        _ => "Gatehouse: Claude connected".into(),
+/// Sets the menu bar icon's tooltip, and its shape when that changed (so
+/// it's only redrawn on a change of state). Each swap sets the image and
+/// its template flag together, so it keeps following light and dark mode.
+async fn refresh_tray(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let snap = state.services.core.snapshot();
+    let name = match &snap.session {
+        Some(v) => state
+            .services
+            .profiles
+            .get(&v.profile_id)
+            .await
+            .map(|p| p.name),
+        None => None,
+    };
+    let now = chrono::Utc::now().timestamp_millis();
+    let (shape, tip) = tray::look(&snap, name.as_deref(), now);
+    let Some(icon) = app.tray_by_id(TRAY_ID) else {
+        return;
+    };
+    let _ = icon.set_tooltip(Some(tip));
+    let mut shown = state.tray_shape.lock().unwrap_or_else(|e| e.into_inner());
+    if *shown != Some(shape)
+        && let Ok(img) = Image::from_bytes(shape.png())
+    {
+        let _ = icon.set_icon_templated(Some(img));
+        *shown = Some(shape);
     }
 }
 
@@ -454,8 +527,8 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .item(&quit)
         .build()?;
     TrayIconBuilder::with_id(TRAY_ID)
-        .icon_templated(Image::from_bytes(include_bytes!("../icons/tray.png"))?)
-        .tooltip("Gatehouse")
+        .icon_templated(Image::from_bytes(tray::Shape::Closed.png())?)
+        .tooltip("Gatehouse: no session")
         .menu(&menu)
         // Left click opens the switcher (spec 9.5); right click the menu.
         .show_menu_on_left_click(false)
@@ -473,6 +546,10 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 ..
             } = event
             {
+                // The tooltip's time left is brought up to date whenever the
+                // popover opens, not on a timer.
+                let app = tray.app_handle().clone();
+                tauri::async_runtime::spawn(async move { refresh_tray(&app).await });
                 toggle_tray_window(tray.app_handle());
             }
         })
@@ -511,9 +588,7 @@ fn start_core(app: &AppHandle) {
         let mut shown_up_to = 0;
         while rx.changed().await.is_ok() {
             let snap = rx.borrow_and_update().clone();
-            if let Some(tray) = handle.tray_by_id(TRAY_ID) {
-                let _ = tray.set_tooltip(Some(tray_tooltip(&snap)));
-            }
+            refresh_tray(&handle).await;
             let newest = snap
                 .approvals
                 .iter()
@@ -547,6 +622,7 @@ pub fn run() {
         client,
         secrets::platform_store(),
         gatehouse_shared::paths::app_support_dir(),
+        gatehouse_shared::paths::default_audit_dir(),
     ));
     let app = tauri::Builder::default()
         // Must be registered first. A second launch just shows our window.
@@ -556,11 +632,15 @@ pub fn run() {
         // Used from Rust only, to open the sign-in page. The UI has no
         // permission to call it.
         .plugin(tauri_plugin_opener::init())
+        // The audit folder picker. Rust only: no dialog permissions are
+        // granted to the UI.
+        .plugin(tauri_plugin_dialog::init())
         // Places the tray popover under the icon. Rust only.
         .plugin(tauri_plugin_positioner::init())
         .manage(AppState {
             services,
             server: Mutex::new(None),
+            tray_shape: Mutex::new(Some(tray::Shape::Closed)),
         })
         .invoke_handler(tauri::generate_handler![
             get_status,
@@ -584,6 +664,10 @@ pub fn run() {
             get_activity,
             verify_audit,
             export_audit,
+            audit_folder,
+            choose_audit_folder,
+            reset_audit_folder,
+            show_audit_folder,
             answer_change,
             open_change,
             inspect_claude_config,

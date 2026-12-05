@@ -1,5 +1,4 @@
 import { Button } from "@vector-im/compound-web";
-import LockSolidIcon from "@vector-im/compound-design-tokens/assets/web/icons/lock-solid";
 import OverflowIcon from "@vector-im/compound-design-tokens/assets/web/icons/overflow-horizontal";
 import LinkIcon from "@vector-im/compound-design-tokens/assets/web/icons/link";
 import SettingsIcon from "@vector-im/compound-design-tokens/assets/web/icons/settings";
@@ -10,6 +9,7 @@ import { useEffect, useRef, useState, type ComponentType, type SVGAttributes } f
 import type { Profile, Status } from "./api";
 import { access, sidebarLine } from "./profileText";
 import { LiveCard, Switcher } from "./Switcher";
+import { Mark } from "./Mark";
 
 export type Page = { kind: "profile"; id: string } | { kind: "activity" } | { kind: "connection" } | { kind: "settings" };
 
@@ -41,7 +41,7 @@ export function Sidebar({
     <nav className="gh-sidebar" aria-label="Gatehouse">
       <div className="gh-brand">
         <span className="gh-mark" aria-hidden="true">
-          <LockSolidIcon width={18} height={18} />
+          <Mark size={20} />
         </span>
         <span className="gh-brand-name">Gatehouse</span>
       </div>

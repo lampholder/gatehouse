@@ -63,6 +63,12 @@ body {
   justify-content: center;
 }
 
+.gh-mark--small {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+}
+
 .gh-brand-name {
   font: var(--cpd-font-body-lg-semibold);
   letter-spacing: var(--cpd-font-letter-spacing-body-lg);
@@ -920,6 +926,28 @@ body {
   gap: var(--cpd-space-4x);
   background: var(--cpd-color-bg-canvas-default);
   border-radius: 16px;
+}
+
+/* Asking about a change: the card fills the window and its text boxes
+   shrink to fit, so Allow and Decline are always in view. */
+.gh-tray--asking {
+  height: 100vh;
+  min-height: 0;
+}
+
+.gh-tray--asking .gh-change {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+.gh-tray--asking .gh-change > div:not(.gh-change-actions) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.gh-tray--asking .gh-change-text {
+  min-height: 48px;
 }
 
 .gh-tray-head {
