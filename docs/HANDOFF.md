@@ -359,7 +359,7 @@ Use Compound throughout: Inter, a neutral palette, pill buttons, green for the a
 ### 9.1 Main window: left sidebar
 
 - App name and mark.
-- **Live session card** (subtle green gradient): profile name, end time, time left, a progress bar, and "Extend" and "End now" buttons. With no session, show "Nothing live" and a "Start session" button.
+- **Live session card** (subtle green gradient): profile name, end time, time left, a progress bar that fills up as the session runs (green over grey; full when it ends), and "Extend" and "End now" buttons. With no session, show "Nothing live" and a "Start session" button.
 - **Profiles list**: name and a one-line summary. The active one has a green dot. A "+" button creates a profile. On first run there are no profiles.
 - Navigation: Profiles, Activity, Connection, Settings.
 
@@ -403,7 +403,7 @@ Four cards (the audit log's folder is in Settings, 9.6):
 ### 9.5 Tray popover (about 400px wide)
 
 - Status: "Claude connected" when the sidecar is connected.
-- Live card: profile, time left, progress, "Add 30 min" and "End now".
+- Live card: profile, time left, the same filling progress bar, "Add 30 min" and "End now".
 - "Switch to": radio list of the other profiles.
 - "For": length chips. "Until 18:00" is disabled after 18:00.
 - Info note: "Open chats may still hold file names and text from <current profile>. Start a new chat after switching."

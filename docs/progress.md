@@ -592,3 +592,6 @@ M4b, as spec 5.5.
 - Not checked on a Mac: the folder picker, "Show in Finder", the move
   of a real log, and the tray layout with a long change.
 - Part of 0.4.1, with the sheet numbers and the README fixes.
+- Session bar: the green now fills the grey bar as the session runs,
+  instead of shrinking; it's full when the session ends. Screen readers
+  hear the time left.
