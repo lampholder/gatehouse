@@ -109,7 +109,7 @@ export function App() {
           page.kind === "activity"
             ? "gh-main gh-main--wide gh-main--fill"
             : page.kind === "profile"
-              ? "gh-main gh-main--wide"
+              ? "gh-main gh-main--wide gh-main--fill"
               : "gh-main"
         }
       >
