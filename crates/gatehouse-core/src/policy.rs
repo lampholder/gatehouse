@@ -810,4 +810,48 @@ mod tests {
             }
         }
     }
+
+    /// The owner's My Drive tree (2026-12-06): ticking a folder should show
+    /// every loaded row below it as ticked, files or not.
+    #[test]
+    fn ticking_a_folder_ticks_every_row_below() {
+        let mk = |id: &str, kind: TargetKind, anc: &[&str]| EditorNode {
+            id: id.into(),
+            kind,
+            ancestor_ids: anc.iter().map(|s| s.to_string()).collect(),
+            display_path: id.into(),
+            drive_id: None,
+            via_shortcut: false,
+        };
+        use TargetKind::*;
+        let tree = [
+            mk("res", Folder, &[]),
+            mk("ps", Folder, &["res"]),
+            mk("arch", Folder, &["res", "ps"]),
+            mk("lg", Folder, &["res", "ps", "arch"]),
+            mk("lgca", Folder, &["res", "ps", "arch", "lg"]),
+            mk("quotes", Folder, &["res", "ps", "arch", "lg"]),
+            mk("004", Folder, &["res", "ps", "arch", "lg", "quotes"]),
+            mk("q1", File, &["res", "ps", "arch", "lg", "quotes", "004"]),
+        ];
+        let mut n = 0;
+        let rules = toggle(&[], &tree[0], || {
+            n += 1;
+            format!("r{n}")
+        });
+        let checks: Vec<_> = tree.iter().map(|t| row(&rules, t).check).collect();
+        assert_eq!(checks[0], Check::Included);
+        assert!(
+            checks[1..].iter().all(|c| *c == Check::Inherited),
+            "{checks:?}"
+        );
+        // Starting from "01 PS Customers" instead.
+        let rules = toggle(&[], &tree[1], || "r".into());
+        let checks: Vec<_> = tree.iter().map(|t| row(&rules, t).check).collect();
+        assert_eq!(checks[..2], [Check::Partly, Check::Included]);
+        assert!(
+            checks[2..].iter().all(|c| *c == Check::Inherited),
+            "{checks:?}"
+        );
+    }
 }

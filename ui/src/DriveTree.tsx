@@ -89,12 +89,41 @@ const SLIDES_ICON = svg(
   </>,
 );
 
-function iconFor(item: BrowseItem) {
+function baseIcon(item: BrowseItem) {
   if (item.kind === "drive") return DRIVE_ICON;
   if (item.kind === "folder" || item.children_of) return FOLDER_ICON;
   if (item.mime_type === "application/vnd.google-apps.spreadsheet") return SHEET_ICON;
   if (item.mime_type === "application/vnd.google-apps.presentation") return SLIDES_ICON;
   return DOC_ICON;
+}
+
+/** A curved arrow on the icon's corner, as Drive marks shortcuts. */
+const SHORTCUT_BADGE = (
+  <svg className="gh-shortcut-badge" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+    <circle cx="6" cy="6" r="6" />
+    <path d="M3.5 8.5V7a2.5 2.5 0 0 1 2.5-2.5h2.5M7 3l1.5 1.5L7 6" />
+  </svg>
+);
+
+function iconFor(item: BrowseItem) {
+  const base = baseIcon(item);
+  if (item.kind !== "shortcut") return base;
+  return (
+    <>
+      {base}
+      {SHORTCUT_BADGE}
+    </>
+  );
+}
+
+/**
+ * A shortcut's tick follows where its target really is, not the folder the
+ * shortcut sits in, so ticking that folder doesn't tick it.
+ */
+function shortcutNote(item: BrowseItem): string | undefined {
+  if (item.kind !== "shortcut") return undefined;
+  const what = item.children_of ? "a folder" : "a file";
+  return `Shortcut to ${what} that lives somewhere else. Ticking the folder it's in doesn't include it; tick the shortcut itself, or the place it points to.`;
 }
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -117,7 +146,7 @@ function startOfDay(d: Date): number {
 
 function meta(item: BrowseItem): string {
   if (item.kind === "drive") return "Shared drive";
-  if (item.kind === "shortcut") return item.children_of ? "Shortcut to a folder" : "Shortcut";
+  if (item.kind === "shortcut") return item.children_of ? "Shortcut to a folder" : "Shortcut to a file";
   return edited(item.modified_time);
 }
 
@@ -267,6 +296,11 @@ export function DriveTree({
       if (en) visible.push({ rowKey, node: en });
       const v = views[rowKey];
       const check: Check = v?.check ?? "off";
+      // A shortcut in a ticked folder that isn't itself included: say so,
+      // since that's exactly where its tick surprises.
+      const parent = views[path]?.check;
+      const strandedShortcut =
+        item.kind === "shortcut" && check === "off" && (parent === "included" || parent === "inherited");
       const name = item.name || "Untitled";
       rows.push(
         <li
@@ -304,13 +338,20 @@ export function DriveTree({
           ) : (
             <span className="gh-check-hit" aria-hidden="true" title="Gatehouse can't tell what this shortcut points to" />
           )}
-          <span className="gh-tree-icon" aria-hidden="true">
+          <span
+            className={item.kind === "shortcut" ? "gh-tree-icon gh-tree-icon--shortcut" : "gh-tree-icon"}
+            aria-hidden="true"
+            title={shortcutNote(item)}
+          >
             {iconFor(item)}
           </span>
-          <span className="gh-tree-name">{name}</span>
+          <span className="gh-tree-name" title={shortcutNote(item)}>
+            {name}
+            {item.kind === "shortcut" && <span className="gh-visually-hidden"> (shortcut)</span>}
+          </span>
           <span className="gh-tree-meta">{meta(item)}</span>
-          <span className={`gh-tree-see gh-tree-see--${v?.status ?? "off"}`}>
-            {v ? STATUS_TEXT[v.status] : ""}
+          <span className={`gh-tree-see gh-tree-see--${v?.status ?? "off"}`} title={shortcutNote(item)}>
+            {strandedShortcut ? "Not included: shortcut" : v ? STATUS_TEXT[v.status] : ""}
           </span>
         </li>,
       );
