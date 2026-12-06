@@ -381,6 +381,7 @@ Use Compound throughout: Inter, a neutral palette, pill buttons, green for the a
     - Partly (nothing here, but something below is included): green outline with a dash.
     - Off: grey outline.
   - Clicking cycles state: off → include; included (explicit) → remove the rule; inherited → exclude; excluded (explicit) → remove the rule; excluded with parent → include. After each change, remove redundant rules (a rule matching what it would inherit anyway, or an exclude with nothing included above it).
+  - Shortcuts: Drive's curved-arrow badge on the corner of the type icon, the meta line "Shortcut to a folder" / "Shortcut to a file", a tooltip on the icon, name and status ("Shortcut to a folder that lives somewhere else. Ticking the folder it's in doesn't include it; tick the shortcut itself, or the place it points to."), and "(shortcut)" after the name for screen readers. A shortcut's tick follows where its target really lives, so in a ticked folder it's usually off: its status then reads "Not included: shortcut".
   - Use `role="checkbox"` and `aria-checked` (`true`, `false`, `mixed`) on real buttons. Hit targets at least 44px.
   - Footer: "Browsing as you. Anything not ticked is refused."
 - **Side panel**:

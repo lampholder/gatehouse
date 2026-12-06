@@ -681,3 +681,13 @@ M4b, as spec 5.5.
   restore, migration, a failed history append recovered without reusing
   a number, logging and the live session, old audit lines.
 - Not checked on a Mac: the layout, and the History card.
+
+## Shortcut badges
+
+- Drive tree rows mark shortcuts: a curved-arrow badge on the icon,
+  "Shortcut to a folder/file" in the meta line, an explanatory tooltip, and
+  "(shortcut)" for screen readers. A shortcut left unticked inside a ticked
+  folder says "Not included: shortcut" (spec 9.2).
+- Test: ticking a folder ticks every row below it, and a shortcut's subtree
+  starts again at its target.
+- Not checked on a Mac: how the badge looks at 20px, light and dark.
