@@ -124,6 +124,14 @@ impl Services {
     /// the runtime.
     pub async fn start(&self) {
         self.audit.note(Entry::event("app_start"));
+        for p in self.profiles.take_revived().await {
+            self.audit.note(
+                Entry::event("profile_archived")
+                    .profile(&p.id, &p.name)
+                    .version(p.version)
+                    .detail("was_deleted"),
+            );
+        }
         tokio::spawn(self.sessions.clone().run_timer());
         self.auth.load().await;
         tokio::spawn(audit_sign_ins(self.core.clone(), self.audit.clone()));
@@ -187,12 +195,32 @@ impl Services {
         );
     }
 
-    pub fn profile_deleted(&self, p: &crate::profiles::Profile) {
+    /// Archives or unarchives a profile, as a new version, and logs it. If
+    /// it's the live one, its session ends first, so the log reads in order.
+    pub async fn set_archived(
+        &self,
+        id: &str,
+        archived: bool,
+    ) -> Result<crate::profiles::Profile, crate::profiles::ProfileError> {
+        let before = self.profiles.get(id).await.map(|p| p.version);
+        let p = self.profiles.set_archived(id, archived).await?;
+        if before == Some(p.version) {
+            return Ok(p);
+        }
+        if archived {
+            self.sessions.profile_archived(id);
+        }
+        let event = if archived {
+            "profile_archived"
+        } else {
+            "profile_unarchived"
+        };
         self.audit.note(
-            Entry::event("profile_deleted")
+            Entry::event(event)
                 .profile(&p.id, &p.name)
                 .version(p.version),
         );
+        Ok(p)
     }
 
     /// Gatehouse added itself to Claude Desktop's config.
@@ -375,5 +403,54 @@ mod tests {
         assert_eq!(saves(&s)[0], (Some(3), Some("restored_v1".into())));
         assert_eq!(s.sessions.current().unwrap().profile_version, 3);
         assert!(v2.allow_edits);
+    }
+
+    #[tokio::test]
+    async fn archiving_the_live_profile_ends_its_session_first() {
+        let tmp = tempfile::tempdir().unwrap();
+        let s = services(&tmp.path().join("app"), &tmp.path().join("Logs")).await;
+        let p = s.profiles.create().await.unwrap();
+        s.sessions
+            .start(&p, crate::profiles::SessionLength::Hour)
+            .unwrap();
+        s.set_archived(&p.id, true).await.unwrap();
+        // Again: nothing new.
+        s.set_archived(&p.id, true).await.unwrap();
+        assert!(s.sessions.current().is_none());
+        s.set_archived(&p.id, false).await.unwrap();
+        // The session watcher logs its end; wait for it.
+        for _ in 0..50 {
+            if s.audit
+                .recent()
+                .iter()
+                .any(|a| a.entry.event == "session_end")
+            {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let events: Vec<_> = s
+            .audit
+            .recent()
+            .into_iter()
+            .rev()
+            .filter(|a| {
+                a.entry.event.starts_with("profile_") || a.entry.event.starts_with("session_")
+            })
+            .map(|a| (a.entry.event, a.entry.profile_version, a.entry.detail))
+            .collect();
+        assert_eq!(
+            events,
+            [
+                ("session_start".into(), Some(1), Some("1h".into())),
+                (
+                    "session_end".into(),
+                    Some(1),
+                    Some("profile_archived".into())
+                ),
+                ("profile_archived".into(), Some(2), None),
+                ("profile_unarchived".into(), Some(3), None),
+            ]
+        );
     }
 }

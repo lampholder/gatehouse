@@ -166,20 +166,25 @@ export function App() {
             locked={profilesError !== null}
             fresh={fresh === current.id}
             onDirty={onDirty}
+            showVersion={page.version}
             onSaved={(p) => setProfiles((ps) => ps.map((x) => (x.id === p.id ? p : x)))}
+            onActivity={() => go({ kind: "activity", profile: current.id })}
             onDuplicated={(p) => {
               setProfiles((ps) => [...ps, p]);
               setFresh(p.id);
               setPage({ kind: "profile", id: p.id });
             }}
-            onDeleted={(id) => {
-              setProfiles((ps) => ps.filter((x) => x.id !== id));
-              setDirty(false);
-              setPage({ kind: "connection" });
-            }}
           />
         )}
-        {page.kind === "activity" && <ActivityPage status={status} profiles={profiles} />}
+        {page.kind === "activity" && (
+          <ActivityPage
+            key={page.profile ?? ""}
+            status={status}
+            profiles={profiles}
+            initialProfile={page.profile ?? null}
+            onOpenVersion={(id, version) => go({ kind: "profile", id, version })}
+          />
+        )}
         {page.kind === "settings" && <SettingsPage />}
       </main>
     </div>

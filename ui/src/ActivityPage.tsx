@@ -1,14 +1,37 @@
 // Activity (spec 9.3): the audit log, newest first, and what Claude got.
+// It can show one profile's entries, read from the files, so they reach back
+// past the latest 500 overall.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Alert, Button } from "@vector-im/compound-web";
 import CheckIcon from "@vector-im/compound-design-tokens/assets/web/icons/check-circle-solid";
 import ErrorIcon from "@vector-im/compound-design-tokens/assets/web/icons/error-solid";
 
-import { exportAudit, getActivity, verifyAudit, type Activity, type Profile, type Status } from "./api";
+import {
+  exportAudit,
+  getActivity,
+  profileActivity,
+  verifyAudit,
+  type Activity,
+  type Profile,
+  type Status,
+} from "./api";
 import { FILTERS, callName, clock, day, matches, pill, target, tone, why, type Filter } from "./activityText";
 
-export function ActivityPage({ status, profiles }: { status: Status | null; profiles: Profile[] }) {
+export function ActivityPage({
+  status,
+  profiles,
+  initialProfile,
+  onOpenVersion,
+}: {
+  status: Status | null;
+  profiles: Profile[];
+  /** Start on this profile's entries. */
+  initialProfile: string | null;
+  onOpenVersion: (profileId: string, version: number) => void;
+}) {
   const [items, setItems] = useState<Activity[]>([]);
+  /** A profile id, or null for every entry. */
+  const [profile, setProfile] = useState<string | null>(initialProfile);
   const [filter, setFilter] = useState<Filter>("all");
   const [selected, setSelected] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -18,8 +41,34 @@ export function ActivityPage({ status, profiles }: { status: Status | null; prof
   // Every new entry bumps the count in the status, which is the cue to reload.
   const entries = status?.audit?.entries;
   useEffect(() => {
-    getActivity().then(setItems, (e) => setError(String(e)));
-  }, [entries]);
+    let stale = false;
+    (profile ? profileActivity(profile) : getActivity()).then(
+      (l) => !stale && setItems(l),
+      (e) => setError(String(e)),
+    );
+    return () => {
+      stale = true;
+    };
+  }, [entries, profile]);
+
+  const active = profiles.filter((p) => !p.archived);
+  const archived = profiles.filter((p) => p.archived);
+  // A profile the log names that isn't in the list (deleted before versions
+  // were kept): still choosable, by the name it last had.
+  // Remembered across picks, so choosing one doesn't hide the rest.
+  const [seen, setSeen] = useState<Map<string, string>>(() => new Map());
+  useEffect(() => {
+    setSeen((before) => {
+      const next = new Map(before);
+      for (const a of items)
+        if (a.profile_id && !next.has(a.profile_id)) next.set(a.profile_id, a.profile_name ?? a.profile_id);
+      return next.size === before.size ? before : next;
+    });
+  }, [items]);
+  const others = useMemo(() => {
+    const known = new Set(profiles.map((p) => p.id));
+    return [...seen].filter(([id]) => !known.has(id));
+  }, [seen, profiles]);
 
   const shown = useMemo(() => items.filter((a) => matches(a, filter)), [items, filter]);
   const current = shown.find((a) => a.seq === selected) ?? shown[0];
@@ -50,7 +99,8 @@ export function ActivityPage({ status, profiles }: { status: Status | null; prof
         <div className="gh-page-header">
           <h1 className="gh-h1">Activity</h1>
           <p className="gh-secondary">
-            Every call Claude made through Gatehouse, and what it got back. The latest 500 events are shown.
+            Every call Claude made through Gatehouse, and what it got back.{" "}
+            {profile ? "The latest 500 events for this profile are shown." : "The latest 500 events are shown."}
           </p>
         </div>
         <div className="gh-actions gh-activity-tools">
@@ -88,6 +138,42 @@ export function ActivityPage({ status, profiles }: { status: Status | null; prof
       )}
 
       <div className="gh-activity-bar">
+        <label className="gh-activity-profile">
+          <span className="gh-secondary gh-small">Profile</span>
+          <select
+            className="gh-select"
+            value={profile ?? ""}
+            onChange={(e) => {
+              setSelected(null);
+              setProfile(e.target.value || null);
+            }}
+          >
+            <option value="">All profiles</option>
+            {active.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+            {archived.length > 0 && (
+              <optgroup label="Archived">
+                {archived.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {others.length > 0 && (
+              <optgroup label="Deleted">
+                {others.map(([id, name]) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+          </select>
+        </label>
         <div role="group" aria-label="Show" className="gh-pills">
           {FILTERS.map((f) => (
             <button
@@ -154,7 +240,7 @@ export function ActivityPage({ status, profiles }: { status: Status | null; prof
           )}
         </div>
 
-        {current && <Detail a={current} profiles={profiles} />}
+        {current && <Detail a={current} profiles={profiles} onOpenVersion={onOpenVersion} />}
       </div>
     </>
   );
@@ -176,10 +262,34 @@ function Row({ newDay, a, children }: { newDay: boolean; a: Activity; children: 
   );
 }
 
-function Detail({ a, profiles }: { a: Activity; profiles: Profile[] }) {
+function Detail({
+  a,
+  profiles,
+  onOpenVersion,
+}: {
+  a: Activity;
+  profiles: Profile[];
+  onOpenVersion: (profileId: string, version: number) => void;
+}) {
   const t = target(a);
-  const profile = a.profile_name && (a.profile_version ? `${a.profile_name} v${a.profile_version}` : a.profile_name);
-  const meta = [`${day(a.ts)} ${clock(a.ts)}`, a.tool, profile].filter(Boolean);
+  const label = a.profile_name && (a.profile_version ? `${a.profile_name} v${a.profile_version}` : a.profile_name);
+  // The version that decided it, in that profile's History.
+  const id = a.profile_id;
+  const version = a.profile_version;
+  const profile =
+    label && id && version && profiles.some((p) => p.id === id) ? (
+      <button
+        type="button"
+        className="gh-link"
+        title={`Open version ${version} in the profile's History`}
+        onClick={() => onOpenVersion(id, version)}
+      >
+        {label}
+      </button>
+    ) : (
+      label
+    );
+  const meta: ReactNode[] = [`${day(a.ts)} ${clock(a.ts)}`, a.tool, profile].filter(Boolean);
   return (
     <aside className="gh-card gh-log-detail" aria-label="Selected entry">
       <span className={`gh-decision gh-decision--${tone(a)}`}>{pill(a)}</span>

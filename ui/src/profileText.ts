@@ -48,6 +48,7 @@ const leaf = (r: Rule): string => r.display_path.split("›").pop()?.trim() || r
 export function changesFrom(before: Profile | undefined, after: Profile): string {
   if (!before) return "Created";
   const out: string[] = [];
+  if (!!before.archived !== !!after.archived) out.push(after.archived ? "Archived" : "Unarchived");
   if (before.name !== after.name) out.push(`Renamed to "${after.name}"`);
   const key = (r: Rule) => `${r.effect}:${r.target_id}`;
   const had = new Set(before.rules.map(key));

@@ -1,5 +1,6 @@
 // The profile editor (spec 9.2). The draft lives here until "Save changes";
-// the core checks and tidies it again on save.
+// the core checks and tidies it again on save. An archived profile shows
+// read-only, with Unarchive.
 import { useEffect, useRef, useState } from "react";
 import { Alert, Badge, Button, ToggleInput } from "@vector-im/compound-web";
 import CloseIcon from "@vector-im/compound-design-tokens/assets/web/icons/close";
@@ -7,7 +8,7 @@ import EditIcon from "@vector-im/compound-design-tokens/assets/web/icons/edit";
 import InfoIcon from "@vector-im/compound-design-tokens/assets/web/icons/info";
 
 import {
-  deleteProfile,
+  archiveProfile,
   duplicateProfile,
   editorRemoveRule,
   editorToggle,
@@ -55,10 +56,11 @@ export function ProfileEditor({
   live,
   locked,
   fresh,
+  showVersion,
   onDirty,
   onSaved,
   onDuplicated,
-  onDeleted,
+  onActivity,
 }: {
   profile: Profile;
   status: Status | null;
@@ -68,15 +70,22 @@ export function ProfileEditor({
   locked: boolean;
   /** Just created or duplicated: its name is selected, ready to type over. */
   fresh: boolean;
+  /** Open History at this version (from Activity). */
+  showVersion?: number;
   onDirty: (dirty: boolean) => void;
+  /** Saved, restored, archived or unarchived: the profile as stored now. */
   onSaved: (p: Profile) => void;
   onDuplicated: (p: Profile) => void;
-  onDeleted: (id: string) => void;
+  /** Show Activity for this profile. */
+  onActivity: () => void;
 }) {
   const [draft, setDraft] = useState<Draft>(() => draftOf(profile));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmArchive, setConfirmArchive] = useState(false);
+  const archived = !!profile.archived;
+  // Nothing can change while profiles.json is unreadable, or while archived.
+  const frozen = locked || archived;
   const nameRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (fresh) nameRef.current?.select();
@@ -122,9 +131,13 @@ export function ProfileEditor({
     if (copy) onDuplicated(copy);
   };
 
-  const remove = async () => {
-    const ok = await run(() => deleteProfile(profile.id).then(() => true));
-    if (ok) onDeleted(profile.id);
+  const setArchived = async (to: boolean) => {
+    const p = await run(() => archiveProfile(profile.id, to));
+    if (p) {
+      setConfirmArchive(false);
+      setDraft(draftOf(p));
+      onSaved(p);
+    }
   };
 
   const g = status?.google;
@@ -141,15 +154,19 @@ export function ProfileEditor({
               aria-label="Profile name"
               value={draft.name}
               maxLength={80}
-              disabled={locked}
+              disabled={frozen}
               size={Math.max(draft.name.length, 8)}
               onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
             />
-            {!locked && <EditIcon className="gh-name-icon" width={20} height={20} aria-hidden="true" />}
+            {!frozen && <EditIcon className="gh-name-icon" width={20} height={20} aria-hidden="true" />}
           </label>
           <p className="gh-secondary">
+            {archived && "Archived · "}
             {summaryLine(draft.rules, draft.allow_edits)} · Version {profile.version}
-            {dirty && " (unsaved changes)"}
+            {dirty && " (unsaved changes)"} ·{" "}
+            <button type="button" className="gh-link" onClick={onActivity}>
+              Activity
+            </button>
           </p>
           {live && (
             <p className="gh-live-line">
@@ -159,9 +176,17 @@ export function ProfileEditor({
           )}
         </div>
         <div className="gh-actions">
-          <Button kind="tertiary" size="md" destructive disabled={locked || busy} onClick={() => setConfirmDelete(true)}>
-            Delete
-          </Button>
+          {!archived && (
+            <Button
+              kind="tertiary"
+              size="md"
+              disabled={locked || busy || dirty}
+              title={dirty ? "Save or discard your changes first" : undefined}
+              onClick={() => setConfirmArchive(true)}
+            >
+              Archive
+            </Button>
+          )}
           <Button
             kind="secondary"
             size="md"
@@ -171,22 +196,38 @@ export function ProfileEditor({
           >
             Duplicate
           </Button>
-          <Button kind="primary" size="md" disabled={locked || busy || !dirty} onClick={save}>
-            Save changes
-          </Button>
+          {archived ? (
+            <Button kind="primary" size="md" disabled={locked || busy} onClick={() => void setArchived(false)}>
+              Unarchive
+            </Button>
+          ) : (
+            <Button kind="primary" size="md" disabled={frozen || busy || !dirty} onClick={save}>
+              Save changes
+            </Button>
+          )}
         </div>
       </header>
 
-      {confirmDelete && (
-        <Alert type="critical" title={`Delete "${profile.name}"?`}>
+      {archived && (
+        <Alert type="info" title="This profile is archived">
+          Claude can't use it, and it can't be changed. Its versions and its activity are kept. Unarchive it to edit or
+          start it again.
+        </Alert>
+      )}
+      {confirmArchive && (
+        <Alert type="info" title={`Archive "${profile.name}"?`}>
           <div className="gh-banner-body">
-            <span>Its rules go too. This can't be undone.</span>
+            <span>
+              {live && "Its session ends now. "}
+              It leaves the profile list and can't be started until you unarchive it. Every version and its activity
+              are kept.
+            </span>
             <div className="gh-actions">
-              <Button kind="secondary" size="md" onClick={() => setConfirmDelete(false)}>
+              <Button kind="secondary" size="md" onClick={() => setConfirmArchive(false)}>
                 Cancel
               </Button>
-              <Button kind="primary" size="md" destructive disabled={busy} onClick={remove}>
-                Delete profile
+              <Button kind="primary" size="md" disabled={busy} onClick={() => void setArchived(true)}>
+                Archive profile
               </Button>
             </div>
           </div>
@@ -201,7 +242,7 @@ export function ProfileEditor({
       <div className="gh-editor">
         <div className="gh-editor-tree">
           {g?.state === "signed_in" ? (
-            <DriveTree key={g.email} rules={draft.rules} onToggle={toggle} busy={busy || locked} />
+            <DriveTree key={g.email} rules={draft.rules} onToggle={toggle} busy={busy || frozen} />
           ) : g?.state === "needs_sign_in" ? null : (
             <Alert type="info" title="Sign in to Google to choose what's in this profile">
               <div className="gh-banner-body">
@@ -227,7 +268,7 @@ export function ProfileEditor({
             <label className="gh-toggle-row">
               <ToggleInput
                 checked={draft.allow_edits}
-                disabled={locked}
+                disabled={frozen}
                 onChange={(e) => {
                   const on = e.target.checked;
                   setDraft((d) => ({ ...d, allow_edits: on }));
@@ -240,7 +281,7 @@ export function ProfileEditor({
                 <label className="gh-toggle-row gh-toggle-row--sub">
                   <ToggleInput
                     checked={draft.ask_before_edits}
-                    disabled={locked}
+                    disabled={frozen}
                     onChange={(e) => {
                       const on = e.target.checked;
                       setDraft((d) => ({ ...d, ask_before_edits: on }));
@@ -300,7 +341,7 @@ export function ProfileEditor({
                       type="button"
                       className="gh-icon-button"
                       aria-label={`Remove rule for ${r.display_path}`}
-                      disabled={busy || locked}
+                      disabled={busy || frozen}
                       onClick={() => removeRule(r.id)}
                     >
                       <CloseIcon width={16} height={16} />
@@ -329,7 +370,7 @@ export function ProfileEditor({
                   type="button"
                   className="gh-pill"
                   aria-pressed={draft.default_length === l.value}
-                  disabled={locked}
+                  disabled={frozen}
                   onClick={() => setDraft((d) => ({ ...d, default_length: l.value }))}
                 >
                   {l.label}
@@ -343,7 +384,8 @@ export function ProfileEditor({
           <ProfileHistory
             profile={profile}
             dirty={dirty}
-            locked={locked}
+            locked={frozen}
+            show={showVersion}
             onRestored={(p) => {
               setDraft(draftOf(p));
               onSaved(p);

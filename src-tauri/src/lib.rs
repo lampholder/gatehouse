@@ -234,22 +234,21 @@ async fn duplicate_profile(
     Ok(p)
 }
 
+/// Archives or unarchives a profile. Profiles are never deleted.
 #[tauri::command]
-async fn delete_profile(
+async fn archive_profile(
     app: AppHandle,
     state: tauri::State<'_, AppState>,
     id: String,
-) -> Result<(), String> {
-    let s = &state.services;
-    let gone = s.profiles.get(&id).await;
-    s.profiles.delete(&id).await.map_err(|e| e.to_string())?;
-    // End the session first, so the log reads in order.
-    s.sessions.profile_deleted(&id);
-    if let Some(p) = gone {
-        s.profile_deleted(&p);
-    }
+    archived: bool,
+) -> Result<Profile, String> {
+    let p = state
+        .services
+        .set_archived(&id, archived)
+        .await
+        .map_err(|e| e.to_string())?;
     profiles_changed(&app);
-    Ok(())
+    Ok(p)
 }
 
 // -- Activity (spec 7.2, 9.3) -------------------------------------------------
@@ -258,6 +257,18 @@ async fn delete_profile(
 #[tauri::command]
 fn get_activity(state: tauri::State<'_, AppState>) -> Vec<Activity> {
     state.services.audit.recent()
+}
+
+/// One profile's latest entries, newest first, from the files on disk.
+#[tauri::command]
+async fn profile_activity(
+    state: tauri::State<'_, AppState>,
+    id: String,
+) -> Result<Vec<Activity>, String> {
+    let audit = state.services.audit.clone();
+    tauri::async_runtime::spawn_blocking(move || audit.for_profile(&id))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Checks the whole hash chain again.
@@ -376,9 +387,9 @@ async fn start_session(
     let s = &state.services;
     let profile = s
         .profiles
-        .get(&profile_id)
+        .get_active(&profile_id)
         .await
-        .ok_or("That profile doesn't exist any more.")?;
+        .ok_or("That profile is archived, or doesn't exist any more.")?;
     s.sessions
         .start(&profile, length)
         .map_err(|e| e.to_string())?;
@@ -779,7 +790,7 @@ pub fn run() {
             profile_history,
             restore_profile,
             duplicate_profile,
-            delete_profile,
+            archive_profile,
             editor_rows,
             editor_toggle,
             editor_remove_rule,
@@ -790,6 +801,7 @@ pub fn run() {
             close_tray,
             size_tray,
             get_activity,
+            profile_activity,
             verify_audit,
             export_audit,
             audit_folder,

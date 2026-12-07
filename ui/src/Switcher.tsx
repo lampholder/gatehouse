@@ -29,7 +29,7 @@ export function LiveCard({
   const now = useNow();
   const s = status.session;
   if (!s) return null;
-  const name = profiles.find((p) => p.id === s.profile_id)?.name ?? "A deleted profile";
+  const name = profiles.find((p) => p.id === s.profile_id)?.name ?? "A profile";
   const run = (f: () => Promise<void>) => {
     onError(null);
     f().catch((e) => onError(String(e)));
@@ -78,7 +78,8 @@ export function Switcher({
 }) {
   const now = useNow();
   const live = status.session;
-  const choices = profiles.filter((p) => p.id !== live?.profile_id);
+  // Archived profiles can't be started.
+  const choices = profiles.filter((p) => !p.archived && p.id !== live?.profile_id);
   const [picked, setPicked] = useState<string | null>(null);
   const [length, setLength] = useState<SessionLength | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -127,7 +128,7 @@ export function Switcher({
         <p className="gh-secondary gh-small">
           {live
             ? "There are no other profiles to switch to."
-            : "There are no profiles yet. Create one in Gatehouse to choose what Claude can see."}
+            : "There are no profiles to start. Create one in Gatehouse to choose what Claude can see."}
         </p>
       ) : (
         <>

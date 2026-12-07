@@ -104,6 +104,20 @@ impl Entry {
     }
 }
 
+impl Activity {
+    /// An entry with none of the details only memory holds.
+    fn bare(entry: Entry) -> Self {
+        Self {
+            entry,
+            target_name: None,
+            query: None,
+            received: None,
+            received_truncated: false,
+            sent: None,
+        }
+    }
+}
+
 /// What only memory holds about an entry.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Extras {
@@ -188,19 +202,7 @@ impl AuditLog {
                 dir: dir.clone(),
                 seq,
                 prev,
-                recent: found
-                    .recent
-                    .iter()
-                    .cloned()
-                    .map(|entry| Activity {
-                        entry,
-                        target_name: None,
-                        query: None,
-                        received: None,
-                        received_truncated: false,
-                        sent: None,
-                    })
-                    .collect(),
+                recent: found.recent.iter().cloned().map(Activity::bare).collect(),
                 view: AuditView {
                     intact: found.problem.is_none(),
                     entries: found.entries,
@@ -288,6 +290,54 @@ impl AuditLog {
     /// The latest entries, newest first.
     pub fn recent(&self) -> Vec<Activity> {
         self.lock().recent.iter().rev().cloned().collect()
+    }
+
+    /// One profile's latest [`KEEP_RECENT`] entries, newest first. Read from
+    /// the files, so it reaches back past the latest entries overall; one
+    /// still in memory keeps its details. Lines that don't parse are
+    /// skipped (checking the chain is [`AuditLog::verify`]'s job).
+    pub fn for_profile(&self, profile_id: &str) -> Vec<Activity> {
+        let (dir, recent) = {
+            let i = self.lock();
+            (i.dir.clone(), i.recent.clone())
+        };
+        let mine = |e: &Entry| e.profile_id.as_deref() == Some(profile_id);
+        let Some(dir) = dir else {
+            return recent
+                .iter()
+                .rev()
+                .filter(|a| mine(&a.entry))
+                .cloned()
+                .collect();
+        };
+        let mut found: VecDeque<Entry> = VecDeque::new();
+        for path in log_files(&dir).unwrap_or_default() {
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            for line in text.lines() {
+                let Ok(e) = serde_json::from_str::<Entry>(line) else {
+                    continue;
+                };
+                if mine(&e) {
+                    found.push_back(e);
+                    if found.len() > KEEP_RECENT {
+                        found.pop_front();
+                    }
+                }
+            }
+        }
+        found
+            .into_iter()
+            .rev()
+            .map(|entry| {
+                recent
+                    .iter()
+                    .find(|a| a.entry.hash == entry.hash)
+                    .cloned()
+                    .unwrap_or_else(|| Activity::bare(entry))
+            })
+            .collect()
     }
 
     /// Checks the whole chain again (spec 7.2, "on demand").

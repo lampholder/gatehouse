@@ -1493,3 +1493,63 @@ body {
   white-space: nowrap;
   border: 0;
 }
+
+/* Activity: which profile's entries. */
+.gh-activity-profile {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cpd-space-2x);
+}
+
+.gh-select {
+  font: var(--cpd-font-body-md-regular);
+  color: var(--cpd-color-text-primary);
+  background: var(--cpd-color-bg-canvas-default);
+  border: 1px solid var(--cpd-color-border-interactive-primary);
+  border-radius: 8px;
+  padding: 6px var(--cpd-space-2x);
+  min-width: 12rem;
+  max-width: 20rem;
+}
+
+.gh-select:focus-visible {
+  outline: 2px solid var(--cpd-color-border-focused);
+  outline-offset: 1px;
+}
+
+/* Sidebar: the collapsed list of archived profiles. */
+.gh-archived-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--cpd-space-1x);
+  margin-top: var(--cpd-space-2x);
+  padding: 6px var(--cpd-space-2x);
+  border: 0;
+  background: none;
+  font: var(--cpd-font-body-sm-semibold);
+  color: var(--cpd-color-text-secondary);
+  cursor: pointer;
+  border-radius: 8px;
+}
+
+.gh-archived-toggle:hover {
+  background: var(--cpd-color-bg-subtle-secondary);
+}
+
+.gh-archived-toggle:focus-visible {
+  outline: 2px solid var(--cpd-color-border-focused);
+}
+
+.gh-archived-chevron {
+  transition: transform 0.15s;
+}
+
+.gh-archived-toggle[aria-expanded="true"] .gh-archived-chevron {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gh-archived-chevron {
+    transition: none;
+  }
+}

@@ -290,7 +290,8 @@ Writes are never retried after Google may have acted on them: only a 429 or a fa
 - Start (from the UI or tray), extend (+30 min), end now. Expiry is checked on every call and also by a timer that updates the UI.
 - **Sessions don't survive a restart.** Launching the app always starts in `none`. Fail closed.
 - Saving changes to the active profile applies on the next call; log a `profile_saved` event with the new version. A save that changes nothing makes no version and logs nothing.
-- **Profile versions.** Every profile has a version, 1 when made, one more for each save that changes it. Every version is kept in `profile-history.jsonl` (10), including after the profile is deleted. Restoring an old version saves its content as the next version (`profile_saved` with `detail` `restored_vN`); nothing is ever rewritten or removed from the history.
+- **Profile versions.** Every profile has a version, 1 when made, one more for each save that changes it. Every version is kept in `profile-history.jsonl` (10). Restoring an old version saves its content as the next version (`profile_saved` with `detail` `restored_vN`); nothing is ever rewritten or removed from the history.
+- **Archiving, never deleting.** Profiles can't be deleted, so every profile and version the audit log names can still be opened. Archiving saves a new version with `archived` set (`profile_archived`); an archived profile can't be started, saved or restored, and a live session on it ends first (`session_end`, `detail` `profile_archived`). Unarchiving is another new version (`profile_unarchived`), renamed "Name 2" if an active profile has its name by then (names need only be unique among active profiles). Duplicating an archived profile makes an active copy. A profile in the history but not in `profiles.json` (deleted by a Gatehouse before 0.4.5) comes back at start-up, archived, as the next version of its newest one (`profile_archived`, `detail` `was_deleted`).
 
 ### 7.2 Audit log
 
@@ -304,10 +305,10 @@ Writes are never retried after Google may have acted on them: only a 429 or a fa
  "counts":null,"query_len":null,"detail":null,"prev":"<hex>","hash":"<hex>"}
 ```
 
-- `profile_version` is the version that decided a tool call, or the version saved, deleted or live for profile and session events. Lines written before versions existed don't have the key; they still verify, because the hash is checked over the line as written.
+- `profile_version` is the version that decided a tool call, or the version saved, archived or live for profile and session events. Lines written before versions existed don't have the key; they still verify, because the hash is checked over the line as written.
 - Every key is written on every line, `null` when it doesn't apply. Lines are written in canonical form (below), one `write` each.
-- `event`: `tool_call`, `session_start`, `session_extended`, `session_end`, `session_expired`, `profile_saved` (also for new and duplicated profiles), `profile_deleted`, `auth_signed_in`, `auth_needs_sign_in`, `auth_signed_out`, `claude_config_written`, `app_start`, `app_quit`, `audit_chain_broken`.
-- `detail`: a short code, never names or content: the session length for `session_start` (`30m`, `1h`, `4h`, `until_18`), `+30m` for `session_extended`, why a session ended (`switched`, `ended_by_user`, `profile_deleted`), or where the chain broke.
+- `event`: `tool_call`, `session_start`, `session_extended`, `session_end`, `session_expired`, `profile_saved` (also for new and duplicated profiles), `profile_archived`, `profile_unarchived`, `profile_deleted` (older logs only), `auth_signed_in`, `auth_needs_sign_in`, `auth_signed_out`, `claude_config_written`, `app_start`, `app_quit`, `audit_chain_broken`.
+- `detail`: a short code, never names or content: the session length for `session_start` (`30m`, `1h`, `4h`, `until_18`), `+30m` for `session_extended`, why a session ended (`switched`, `ended_by_user`, `profile_archived`; older logs `profile_deleted`), `was_deleted` for a profile brought back archived, or where the chain broke.
 - `counts`: `{"examined","returned"}` for `search`, `{"listed","hidden"}` for `list_folder`, `{"returned","hidden"}` for `list_roots`. These are for the user only: `examined` and `hidden` never reach Claude (5.5).
 - `decision`: `allow`, `deny`, `filtered`, `refused_no_session`, `error`, `pending` (a change waiting for the user's answer).
 - `reason` codes: `rule_include`, `excluded_by_rule`, `no_matching_rule`, `ambiguous_ancestry`, `orphan`, `lookup_failed`, `ancestry_too_deep`, `shortcut_unresolvable`, `trashed`, `unsupported_type`, `no_session`, `needs_sign_in`, `audit_unavailable`, and for edits (6.3) `edits_off`, `needs_edit_access`, `shared_externally`, `sharing_unknown`, `awaiting_approval`, `approved_by_user`, `denied_by_user`, `write_conflict`, `write_refused`, `write_failed`.
@@ -362,13 +363,14 @@ Use Compound throughout: Inter, a neutral palette, pill buttons, green for the a
 
 - App name and mark: the gatehouse glyph with its door open, white on a 32px accent tile (`docs/design/icon/ICON-HANDOFF.md`).
 - **Live session card** (subtle green gradient): profile name, end time, time left, a progress bar that fills up as the session runs (green over grey; full when it ends), and "Extend" and "End now" buttons. With no session, show "Nothing live" and a "Start session" button.
-- **Profiles list**: name and a one-line summary. The active one has a green dot. A "+" button creates a profile. On first run there are no profiles.
+- **Profiles list**: name and a one-line summary. The active one has a green dot. A "+" button creates a profile. On first run there are no profiles. Below them, if any are archived, a collapsed "Archived (n)" row lists them ("Archived · version N"); it's open while one of them is on screen. Archived profiles aren't offered by Start session or the switcher.
 - Navigation: Profiles, Activity, Connection, Settings.
 
 ### 9.2 Profile editor
 
-- Layout: in a wide window the page fits the window. The header (name, summary, Duplicate / Save changes) and the right-hand column stay in place; only the tree's list scrolls, between its tabs and footer, and the right-hand column scrolls on its own if it's taller than the window.
-- Header: a "Live now" indicator when it's the active profile, the profile name (editable in place, with a pencil icon; selected, ready to type over, on a new or duplicated profile), a summary line ("Read-only" or "Read and edit" · "1 drive, 1 folder, 2 files, 1 exclusion" · "Version 4", plus "(unsaved changes)" when the draft differs), and "Duplicate" and "Save changes" buttons.
+- Layout: in a wide window the page fits the window. The header (name, summary, Archive / Duplicate / Save changes) and the right-hand column stay in place; only the tree's list scrolls, between its tabs and footer, and the right-hand column scrolls on its own if it's taller than the window.
+- Header: a "Live now" indicator when it's the active profile, the profile name (editable in place, with a pencil icon; selected, ready to type over, on a new or duplicated profile), a summary line ("Read-only" or "Read and edit" · "1 drive, 1 folder, 2 files, 1 exclusion" · "Version 4", plus "(unsaved changes)" when the draft differs, then an "Activity" link to Activity for this profile), and "Archive", "Duplicate" and "Save changes" buttons. Archive asks first ("Its session ends now" if it's live) and is disabled with unsaved changes.
+- **Archived profile**: the same page, read-only, with "Archived · " in the summary, an info alert ("Claude can't use it, and it can't be changed…"), and "Duplicate" and "Unarchive" buttons. History shows its versions; Restore is disabled.
 - **History** card (right-hand column, last): the current version, and "Show versions" for the list, newest first. Each row: "Version N", "Current" on the live one, when it was saved, and what changed from the version before ("Added Roadmap; Edits on"). Opening a row shows that version's name, access, default length and rules, read-only, and "Restore version N", which saves it as the next version. Restore is disabled while the editor has unsaved changes.
 - **Drive tree**:
   - Tabs: Shared drives / My Drive / Shared with me. Search box. A Refresh button reloads the tab and every open folder; the tree otherwise keeps what it loaded until the editor closes.
@@ -391,10 +393,11 @@ Use Compound throughout: Inter, a neutral palette, pill buttons, green for the a
 
 ### 9.3 Activity
 
-- Filters: All / Allowed / Blocked and filtered / Sessions. A chain status pill ("Hash chain intact · N entries", or red on failure). Export button.
+- A **Profile** picker: All profiles, the active ones, then "Archived", then "Deleted" (profiles the log names that aren't in `profiles.json`, from before versions were kept). Choosing one shows that profile's latest 500 entries, read from the log files, so they reach back past the latest 500 overall; entries still in memory keep their details. The editor's "Activity" link opens it on that profile.
+- Filters: All / Allowed / Changes / Blocked and filtered / Sessions. A chain status pill ("Hash chain intact · N entries", or red on failure). Export button.
 - The table scrolls in its own box under a sticky column header; the page header, filters and detail panel stay put. Narrower than side by side, the detail wraps below and the table box is 60% of the window high.
 - Table: time (monospace), call (monospace), target and sub-line, and a decision pill. Blocked rows have a red left edge; filtered rows a blue one.
-- Detail panel for the selected row: decision, target, time, tool, profile, **Why** (the matched rule or the deny reason in plain words), **What Claude received** (the exact text returned, monospace), and the entry hash.
+- Detail panel for the selected row: decision, target, time, tool, profile and version ("Research v3", a link that opens that version in the profile's History), **Why** (the matched rule or the deny reason in plain words), **What Claude received** (the exact text returned, monospace), and the entry hash.
 - File names for display come from an in-memory cache of allowed items. Denied items show their id only.
 
 ### 9.4 Connection
@@ -424,7 +427,7 @@ Four cards (the audit log's folder is in Settings, 9.6):
 ## 10. Storage
 
 `~/Library/Application Support/Gatehouse/` (directory mode 0700):
-- `profiles.json`: `{ "version": 1, "profiles": [ { "id", "version", "name", "allow_edits": false, "default_length": "30m|1h|4h|until_18", "rules": [ { "id", "target_id", "target_kind": "drive|folder|file", "effect": "include|exclude", "display_path", "drive_id", "ancestor_ids": [] } ], "created_at", "updated_at" } ] }`. `ancestor_ids` is where the target sat in the editor's tree when it was ticked (outermost first); the editor uses it for the tri-state display and tidying, and enforcement never does (5.2 always uses a fresh chain). A rule on a shortcut targets the shortcut's target. Mode 0600. If the file can't be read, Gatehouse refuses to write it rather than replace it. A profile's `version` is missing in files from before versions and counts as 1.
+- `profiles.json`: `{ "version": 1, "profiles": [ { "id", "version", "name", "allow_edits": false, "default_length": "30m|1h|4h|until_18", "rules": [ { "id", "target_id", "target_kind": "drive|folder|file", "effect": "include|exclude", "display_path", "drive_id", "ancestor_ids": [] } ], "created_at", "updated_at", "archived"? } ] }`. `archived` is written only when true. `ancestor_ids` is where the target sat in the editor's tree when it was ticked (outermost first); the editor uses it for the tri-state display and tidying, and enforcement never does (5.2 always uses a fresh chain). A rule on a shortcut targets the shortcut's target. Mode 0600. If the file can't be read, Gatehouse refuses to write it rather than replace it. A profile's `version` is missing in files from before versions and counts as 1.
 - `profile-history.jsonl` (mode 0600): one line per profile version, the whole profile as in `profiles.json`. Only ever appended to. Written after `profiles.json`; a version that couldn't be appended is appended at the next save or start, and version numbers are never reused.
 - `settings.json` (mode 0600): `{ "audit_dir" }` when the user chose an audit folder. Nothing else yet.
 - `mcp.sock`
