@@ -9,10 +9,16 @@
 //! save that changes anything makes the next one; a save that changes
 //! nothing doesn't. Every version is appended to `profile-history.jsonl`
 //! (one profile per line, mode 0600), which is never rewritten, so old
-//! versions stay after later saves and after the profile is deleted.
-//! Restoring an old version saves its content as a new version.
-//! `profiles.json` is written first; a version that couldn't be appended
-//! is appended at the next save or start.
+//! versions stay after later saves. Restoring an old version saves its
+//! content as a new version. `profiles.json` is written first; a version
+//! that couldn't be appended is appended at the next save or start.
+//!
+//! **Archiving.** Profiles are never deleted, so every version the audit
+//! log names can still be opened. Archiving is a new version with
+//! `archived` set: the profile can't be started, saved or restored until
+//! it's unarchived (another new version). A profile in the history but not
+//! in `profiles.json` (deleted by a Gatehouse from before archiving) comes
+//! back at start-up, archived, as a new version of its newest one.
 
 use std::collections::HashSet;
 use std::io::Write as _;
@@ -61,6 +67,11 @@ pub struct Profile {
     pub rules: Vec<Rule>,
     pub created_at: String,
     pub updated_at: String,
+    /// Kept, with its history, but can't be started or changed until it's
+    /// unarchived. Left out of the file while false, so older versions'
+    /// lines read the same.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub archived: bool,
 }
 
 /// What the UI sends to save: the parts a person can change.
@@ -78,6 +89,10 @@ pub struct ProfileEdit {
 
 fn yes() -> bool {
     true
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 fn first_version() -> u32 {
@@ -100,6 +115,8 @@ pub enum ProfileError {
     NotFound,
     #[error("That version of the profile isn't in its history.")]
     NoSuchVersion,
+    #[error("That profile is archived. Unarchive it first.")]
+    Archived,
     #[error("{0}")]
     Invalid(String),
     #[error("Couldn't save profiles.json: {0}")]
@@ -127,6 +144,9 @@ struct State {
     /// (id, version) of every line in the history file, so a version is
     /// appended once and a number is never used twice.
     recorded: HashSet<(String, u32)>,
+    /// Deleted profiles brought back, archived, at start-up: for the audit
+    /// log, once.
+    revived: Vec<Profile>,
 }
 
 impl ProfileStore {
@@ -150,13 +170,8 @@ impl ProfileStore {
             },
         };
         let history = path.as_ref().map(|p| p.with_file_name(HISTORY_FILE_NAME));
-        let recorded = history
-            .as_deref()
-            .map(read_history)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|p| (p.id, p.version))
-            .collect();
+        let past = history.as_deref().map(read_history).unwrap_or_default();
+        let recorded = past.iter().map(|p| (p.id.clone(), p.version)).collect();
         let store = Self {
             path,
             history,
@@ -164,6 +179,7 @@ impl ProfileStore {
                 profiles,
                 unreadable,
                 recorded,
+                revived: Vec::new(),
             }),
         };
         {
@@ -172,6 +188,7 @@ impl ProfileStore {
             let current = s.profiles.clone();
             store.record(&mut s, &current);
         }
+        store.revive_deleted(past).await;
         if dropped {
             tracing::info!("dropped an unrestricted profile from profiles.json");
             let s = store.state.lock().await;
@@ -180,6 +197,58 @@ impl ProfileStore {
             }
         }
         store
+    }
+
+    /// Brings back, archived, every profile the history has but
+    /// `profiles.json` doesn't. Only with a readable file: an unreadable one
+    /// is never replaced.
+    async fn revive_deleted(&self, past: Vec<Profile>) {
+        let mut s = self.state.lock().await;
+        if s.unreadable.is_some() || self.path.is_none() {
+            return;
+        }
+        let mut newest: Vec<Profile> = Vec::new();
+        for p in past {
+            if s.profiles.iter().any(|q| q.id == p.id) {
+                continue;
+            }
+            match newest.iter_mut().find(|q| q.id == p.id) {
+                Some(q) if q.version >= p.version => {}
+                Some(q) => *q = p,
+                None => newest.push(p),
+            }
+        }
+        if newest.is_empty() {
+            return;
+        }
+        newest.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+        let revived: Vec<Profile> = newest
+            .into_iter()
+            .map(|p| Profile {
+                version: p.version + 1,
+                archived: true,
+                updated_at: now(),
+                ..p
+            })
+            .collect();
+        let mut next = s.profiles.clone();
+        next.extend(revived.iter().cloned());
+        if let Err(e) = self.write(&next).await {
+            tracing::warn!(error = %e, "couldn't bring back deleted profiles");
+            return;
+        }
+        self.record(&mut s, &next);
+        s.profiles = next;
+        tracing::info!(
+            count = revived.len(),
+            "brought back deleted profiles, archived"
+        );
+        s.revived = revived;
+    }
+
+    /// The deleted profiles brought back at start-up, once.
+    pub async fn take_revived(&self) -> Vec<Profile> {
+        std::mem::take(&mut self.state.lock().await.revived)
     }
 
     pub async fn list(&self) -> ProfileList {
@@ -198,6 +267,11 @@ impl ProfileStore {
         s.profiles.iter().find(|p| p.id == id).cloned()
     }
 
+    /// The profile, unless it's archived: what sessions run on.
+    pub async fn get_active(&self, id: &str) -> Option<Profile> {
+        self.get(id).await.filter(|p| !p.archived)
+    }
+
     /// A new, empty profile, saved straight away.
     pub async fn create(&self) -> Result<Profile, ProfileError> {
         self.mutate(|profiles| {
@@ -212,6 +286,7 @@ impl ProfileStore {
                 rules: Vec::new(),
                 created_at: now(),
                 updated_at: now(),
+                archived: false,
             };
             profiles.push(p.clone());
             Ok(p)
@@ -224,13 +299,15 @@ impl ProfileStore {
     pub async fn save(&self, edit: ProfileEdit) -> Result<Profile, ProfileError> {
         let next_version = self.next_version(&edit.id).await;
         self.mutate(|profiles| {
-            if !profiles.iter().any(|p| p.id == edit.id) {
-                return Err(ProfileError::NotFound);
+            match profiles.iter().find(|p| p.id == edit.id) {
+                None => return Err(ProfileError::NotFound),
+                Some(p) if p.archived => return Err(ProfileError::Archived),
+                Some(_) => {}
             }
             let name = valid_name(&edit.name)?;
             if profiles
                 .iter()
-                .any(|p| p.id != edit.id && p.name.eq_ignore_ascii_case(&name))
+                .any(|p| p.id != edit.id && !p.archived && p.name.eq_ignore_ascii_case(&name))
             {
                 return Err(ProfileError::Invalid(format!(
                     "There's already a profile called \"{name}\"."
@@ -261,7 +338,8 @@ impl ProfileStore {
         .await
     }
 
-    /// A copy named "<name> (copy)", saved straight away.
+    /// A copy named "<name> (copy)", saved straight away. An archived
+    /// profile can be copied; the copy isn't archived.
     pub async fn duplicate(&self, id: &str) -> Result<Profile, ProfileError> {
         self.mutate(|profiles| {
             let src = profiles
@@ -283,6 +361,7 @@ impl ProfileStore {
                     .collect(),
                 created_at: now(),
                 updated_at: now(),
+                archived: false,
                 ..src.clone()
             };
             profiles.push(p.clone());
@@ -291,20 +370,34 @@ impl ProfileStore {
         .await
     }
 
-    pub async fn delete(&self, id: &str) -> Result<(), ProfileError> {
+    /// Archives or unarchives the profile, as a new version. Doing what's
+    /// already done changes nothing. Unarchiving renames it ("Research 2")
+    /// if another profile has its name now.
+    pub async fn set_archived(&self, id: &str, archived: bool) -> Result<Profile, ProfileError> {
+        let next_version = self.next_version(id).await;
         self.mutate(|profiles| {
             let i = profiles
                 .iter()
                 .position(|p| p.id == id)
                 .ok_or(ProfileError::NotFound)?;
-            profiles.remove(i);
-            Ok(())
+            if profiles[i].archived == archived {
+                return Ok(profiles[i].clone());
+            }
+            if !archived {
+                let others: Vec<Profile> =
+                    profiles.iter().filter(|p| p.id != id).cloned().collect();
+                profiles[i].name = unique_name(&others, &profiles[i].name);
+            }
+            let p = &mut profiles[i];
+            p.archived = archived;
+            p.version = next_version;
+            p.updated_at = now();
+            Ok(p.clone())
         })
         .await
     }
 
-    /// Every saved version of a profile, newest first. Includes versions of
-    /// a deleted profile.
+    /// Every saved version of a profile, newest first.
     pub async fn history(&self, id: &str) -> Vec<Profile> {
         let Some(path) = self.history.clone() else {
             return Vec::new();
@@ -497,9 +590,13 @@ fn valid_rules(rules: Vec<Rule>) -> Result<Vec<Rule>, ProfileError> {
     Ok(policy::normalise(rules))
 }
 
-/// `base`, or `base 2`, `base 3`… if that's taken.
+/// `base`, or `base 2`, `base 3`… if a profile that isn't archived has it.
 fn unique_name(profiles: &[Profile], base: &str) -> String {
-    let taken = |n: &str| profiles.iter().any(|p| p.name.eq_ignore_ascii_case(n));
+    let taken = |n: &str| {
+        profiles
+            .iter()
+            .any(|p| !p.archived && p.name.eq_ignore_ascii_case(n))
+    };
     if !taken(base) {
         return base.to_owned();
     }
@@ -706,13 +803,89 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn delete_removes_it_for_good() {
+    async fn archiving_is_a_version_and_freezes_the_profile() {
         let dir = tempfile::tempdir().unwrap();
         let s = store(&dir).await;
         let p = s.create().await.unwrap();
-        s.delete(&p.id).await.unwrap();
-        assert_eq!(s.delete(&p.id).await, Err(ProfileError::NotFound));
-        assert!(store(&dir).await.get(&p.id).await.is_none());
+        let mut e = edit(&p);
+        e.name = "Research".into();
+        let v2 = s.save(e).await.unwrap();
+        let v3 = s.set_archived(&p.id, true).await.unwrap();
+        assert_eq!((v3.version, v3.archived), (3, true));
+        // Twice is once.
+        assert_eq!(s.set_archived(&p.id, true).await.unwrap(), v3);
+        assert_eq!(s.get_active(&p.id).await, None);
+        assert_eq!(s.get(&p.id).await, Some(v3.clone()));
+        // Frozen: no saves, no restores. Copies are allowed, and aren't archived.
+        assert_eq!(s.save(edit(&v2)).await, Err(ProfileError::Archived));
+        assert_eq!(s.restore(&p.id, 1).await, Err(ProfileError::Archived));
+        let copy = s.duplicate(&p.id).await.unwrap();
+        assert_eq!(
+            (copy.name.as_str(), copy.archived),
+            ("Research (copy)", false)
+        );
+        // Its name is free while it's archived...
+        let other = s.create().await.unwrap();
+        let mut e = edit(&other);
+        e.name = "research".into();
+        s.save(e).await.unwrap();
+        // ...so unarchiving renames it.
+        let v4 = s.set_archived(&p.id, false).await.unwrap();
+        assert_eq!(
+            (v4.version, v4.archived, v4.name.as_str()),
+            (4, false, "Research 2")
+        );
+        assert_eq!(s.history(&p.id).await.len(), 4);
+        // Survives a restart; the flag isn't written while false.
+        drop(s);
+        let s = store(&dir).await;
+        assert_eq!(s.get(&p.id).await, Some(v4));
+        let text = std::fs::read_to_string(dir.path().join(FILE_NAME)).unwrap();
+        assert!(!text.contains("archived"));
+        assert!(
+            std::fs::read_to_string(dir.path().join(HISTORY_FILE_NAME))
+                .unwrap()
+                .contains(r#""archived":true"#)
+        );
+    }
+
+    #[tokio::test]
+    async fn deleted_profiles_come_back_archived() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = store(&dir).await;
+        let gone = s.create().await.unwrap();
+        let mut e = edit(&gone);
+        e.name = "Old research".into();
+        s.save(e).await.unwrap();
+        let kept = s.create().await.unwrap();
+        drop(s);
+        // As an older Gatehouse left it: deleted from profiles.json, still in
+        // the history.
+        let path = dir.path().join(FILE_NAME);
+        let mut json: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        json["profiles"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|p| p["id"] != gone.id.as_str());
+        std::fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
+
+        let s = store(&dir).await;
+        let back = s.get(&gone.id).await.unwrap();
+        assert_eq!(
+            (back.version, back.archived, back.name.as_str()),
+            (3, true, "Old research")
+        );
+        assert_eq!(s.list().await.profiles.len(), 2);
+        assert_eq!(s.get(&kept.id).await.unwrap(), kept);
+        assert_eq!(s.take_revived().await, vec![back.clone()]);
+        assert!(s.take_revived().await.is_empty());
+        // Once only: the next start finds it in profiles.json.
+        drop(s);
+        let s = store(&dir).await;
+        assert_eq!(s.get(&gone.id).await, Some(back));
+        assert!(s.take_revived().await.is_empty());
+        assert_eq!(s.history(&gone.id).await.len(), 3);
     }
 
     #[tokio::test]
@@ -770,8 +943,7 @@ mod tests {
         let meta = std::fs::metadata(dir.path().join(HISTORY_FILE_NAME)).unwrap();
         assert_eq!(meta.permissions().mode() & 0o777, 0o600);
         assert_eq!(history_lines(&dir).len(), 3);
-        // History outlives the profile, and a restart.
-        s.delete(&p.id).await.unwrap();
+        // History outlives a restart.
         drop(s);
         let s = store(&dir).await;
         assert_eq!(s.history(&p.id).await.len(), 3);

@@ -1,7 +1,7 @@
 // A profile's saved versions (spec 9.2): newest first, what each changed,
 // and Restore, which saves an old version as the next one. Old versions
 // are never changed or deleted.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Badge, Button } from "@vector-im/compound-web";
 
 import { profileHistory, restoreProfile, type Profile } from "./api";
@@ -18,17 +18,33 @@ export function ProfileHistory({
   profile,
   dirty,
   locked,
+  show,
   onRestored,
 }: {
   profile: Profile;
   /** Unsaved changes in the editor: restoring would lose them. */
   dirty: boolean;
+  /** Can't restore: profiles.json is unreadable, or the profile is archived. */
   locked: boolean;
+  /** Open at this version and scroll to it (from Activity). */
+  show?: number;
   onRestored: (p: Profile) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(show !== undefined);
   const [versions, setVersions] = useState<Profile[] | null>(null);
-  const [viewing, setViewing] = useState<number | null>(null);
+  const [viewing, setViewing] = useState<number | null>(show ?? null);
+  const card = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (show === undefined) return;
+    setOpen(true);
+    setViewing(show);
+  }, [show]);
+  // Once that version's row is drawn, bring it into view.
+  useEffect(() => {
+    if (show === undefined || !versions) return;
+    card.current?.querySelector(`[data-version="${show}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [show, versions]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -53,7 +69,7 @@ export function ProfileHistory({
   };
 
   return (
-    <section className="gh-card" aria-labelledby="hist-h">
+    <section className="gh-card" aria-labelledby="hist-h" ref={card}>
       <div className="gh-card-head">
         <h2 id="hist-h" className="gh-h2">
           History <span className="gh-secondary gh-small">(version {profile.version})</span>
@@ -73,7 +89,7 @@ export function ProfileHistory({
             const current = v.version === profile.version;
             const shown = viewing === v.version;
             return (
-              <li key={v.version} className="gh-version">
+              <li key={v.version} className="gh-version" data-version={v.version}>
                 <button
                   type="button"
                   className="gh-version-row"
@@ -123,7 +139,7 @@ export function ProfileHistory({
                         {dirty && <span className="gh-secondary gh-small">Save or undo your changes first.</span>}
                       </div>
                     )}
-                    {!current && !dirty && (
+                    {!current && !dirty && !locked && (
                       <p className="gh-secondary gh-small">Restoring saves it as a new version. Nothing is lost.</p>
                     )}
                   </div>

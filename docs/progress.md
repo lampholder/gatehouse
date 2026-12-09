@@ -691,3 +691,34 @@ M4b, as spec 5.5.
 - Test: ticking a folder ticks every row below it, and a shortcut's subtree
   starts again at its target.
 - Not checked on a Mac: how the badge looks at 20px, light and dark.
+
+## 0.4.5: Archive instead of delete; Activity by profile
+
+- Profiles are never deleted. Archive is a new version; an archived
+  profile is read-only, can't be started, and sits in a collapsed
+  "Archived (n)" list in the sidebar with Unarchive and Duplicate.
+  Archiving the live profile ends its session first. Unarchiving renames
+  it if an active profile has taken its name.
+- Profiles deleted by older versions come back, archived, from
+  `profile-history.jsonl` at start-up (`profile_archived`, `was_deleted`).
+- Activity has a Profile picker. One profile's entries are read from the
+  log files, so they go back past the latest 500 overall. The editor links
+  to it, and an entry's "Name vN" opens that version in History.
+- Tests: archive/unarchive versions, frozen saves and restores, renaming
+  on unarchive, deleted profiles revived once, the gate refusing an
+  archived live profile, the audit order, per-profile entries across a
+  restart.
+- Not checked on a Mac: the sidebar list, the archived editor, the
+  picker, and the History jump.
+
+## Tray popover over full-screen apps
+
+- Clicking the menu bar icon in a full-screen app did nothing visible:
+  showing the popover activated Gatehouse, and macOS switched away from
+  the full-screen Space. The popover is now a non-activating NSPanel
+  (tauri-nspanel 2.1) that can join every Space, so it opens where you
+  are. Shown on the main thread; elsewhere it's still a window.
+- Built and linted on Linux only; CI's macOS job is the first compile of
+  the panel code.
+- Not checked on a Mac: over a full-screen app, on a normal desktop,
+  Escape and Tab, clicking away hides it, and a waiting change opening it.

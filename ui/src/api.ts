@@ -144,6 +144,8 @@ export interface Profile {
   rules: Rule[];
   created_at: string;
   updated_at: string;
+  /** Kept with its history, but can't be started or changed. Absent while false. */
+  archived?: boolean;
 }
 
 export interface ProfileList {
@@ -194,7 +196,9 @@ export const saveProfile = (
     },
   });
 export const duplicateProfile = (id: string): Promise<Profile> => invoke<Profile>("duplicate_profile", { id });
-export const deleteProfile = (id: string): Promise<void> => invoke("delete_profile", { id });
+/** Archives or unarchives, as a new version. Profiles are never deleted. */
+export const archiveProfile = (id: string, archived: boolean): Promise<Profile> =>
+  invoke<Profile>("archive_profile", { id, archived });
 /** Every saved version, newest first. */
 export const profileHistory = (id: string): Promise<Profile[]> => invoke<Profile[]>("profile_history", { id });
 /** Saves an old version's content as the next version. */
@@ -266,6 +270,8 @@ export interface Activity {
 
 /** Newest first. */
 export const getActivity = (): Promise<Activity[]> => invoke("get_activity");
+/** One profile's latest entries, newest first, reaching back past the latest overall. */
+export const profileActivity = (id: string): Promise<Activity[]> => invoke("profile_activity", { id });
 export const verifyAudit = (): Promise<AuditView> => invoke("verify_audit");
 /** Writes the whole log to Downloads; returns the file's path. */
 export const exportAudit = (): Promise<string> => invoke("export_audit");

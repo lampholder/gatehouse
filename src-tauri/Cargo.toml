@@ -21,7 +21,9 @@ serde_json.workspace = true
 tracing.workspace = true
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tokio = { workspace = true, features = ["rt", "sync", "time", "macros"] }
-tauri = { version = "2", features = ["tray-icon", "image-png"] }
+# macos-private-api: needed by tauri-nspanel (and matched by
+# app.macOSPrivateApi in tauri.conf.json). Not for the Mac App Store.
+tauri = { version = "2", features = ["tray-icon", "image-png", "macos-private-api"] }
 tauri-plugin-single-instance = "2"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 tauri-plugin-opener = "2"
@@ -31,3 +33,5 @@ tauri-plugin-dialog = "2"
 [target.'cfg(target_os = "macos")'.dependencies]
 # Reads Reduce Motion before the menu bar door animates.
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWorkspace", "NSAccessibility"] }
+# The tray popover as an NSPanel, so it opens over full-screen apps.
+tauri-nspanel = "2.1.1"

@@ -37,7 +37,8 @@ pub struct Session {
 pub enum EndReason {
     Expired,
     EndedByUser,
-    ProfileDeleted,
+    /// Its profile was archived (or, before archiving, deleted).
+    ProfileArchived,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -153,10 +154,10 @@ impl Sessions {
     }
 
     /// Ends the session if `profile_id` is the live one.
-    pub fn profile_deleted(&self, profile_id: &str) {
+    pub fn profile_archived(&self, profile_id: &str) {
         let live = self.current().is_some_and(|s| s.profile_id == profile_id);
         if live {
-            self.end_with(EndReason::ProfileDeleted);
+            self.end_with(EndReason::ProfileArchived);
         }
     }
 
@@ -269,8 +270,8 @@ impl Sessions {
             (Some(a), None) => {
                 let e = match ended.map(|e| e.reason) {
                     Some(EndReason::Expired) => entry("session_expired", a),
-                    Some(EndReason::ProfileDeleted) => {
-                        entry("session_end", a).detail("profile_deleted")
+                    Some(EndReason::ProfileArchived) => {
+                        entry("session_end", a).detail("profile_archived")
                     }
                     _ => entry("session_end", a).detail("ended_by_user"),
                 };
@@ -347,6 +348,7 @@ mod tests {
             rules: Vec::new(),
             created_at: String::new(),
             updated_at: String::new(),
+            archived: false,
         }
     }
 
@@ -388,7 +390,7 @@ mod tests {
         s.start(&b, SessionLength::HalfHour).unwrap();
         s.end();
         s.start(&a, SessionLength::UntilSix).unwrap();
-        s.profile_deleted("p1");
+        s.profile_archived("p1");
         s.start(&b, SessionLength::HalfHour).unwrap();
         cw.advance(Duration::minutes(31));
         s.current();
@@ -412,7 +414,7 @@ mod tests {
             ("session_start", "Other", Some("30m")),
             ("session_end", "Other", Some("ended_by_user")),
             ("session_start", "Renamed", Some("until_18")),
-            ("session_end", "Renamed", Some("profile_deleted")),
+            ("session_end", "Renamed", Some("profile_archived")),
             ("session_start", "Other", Some("30m")),
             ("session_expired", "Other", None),
         ];
@@ -475,14 +477,14 @@ mod tests {
     }
 
     #[test]
-    fn ending_and_deleting() {
+    fn ending_and_archiving() {
         let (_, _, s) = sessions(local(10, 0));
         s.start(&profile(), SessionLength::Hour).unwrap();
-        s.profile_deleted("other");
+        s.profile_archived("other");
         assert!(s.current().is_some());
-        s.profile_deleted("p1");
+        s.profile_archived("p1");
         assert!(s.current().is_none());
-        assert_eq!(s.last_ended().unwrap().reason, EndReason::ProfileDeleted);
+        assert_eq!(s.last_ended().unwrap().reason, EndReason::ProfileArchived);
 
         s.start(&profile(), SessionLength::Hour).unwrap();
         s.end();

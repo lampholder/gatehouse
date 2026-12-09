@@ -7,6 +7,8 @@
 //! returns a token.
 
 mod tray;
+#[cfg(target_os = "macos")]
+mod tray_panel;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -234,22 +236,21 @@ async fn duplicate_profile(
     Ok(p)
 }
 
+/// Archives or unarchives a profile. Profiles are never deleted.
 #[tauri::command]
-async fn delete_profile(
+async fn archive_profile(
     app: AppHandle,
     state: tauri::State<'_, AppState>,
     id: String,
-) -> Result<(), String> {
-    let s = &state.services;
-    let gone = s.profiles.get(&id).await;
-    s.profiles.delete(&id).await.map_err(|e| e.to_string())?;
-    // End the session first, so the log reads in order.
-    s.sessions.profile_deleted(&id);
-    if let Some(p) = gone {
-        s.profile_deleted(&p);
-    }
+    archived: bool,
+) -> Result<Profile, String> {
+    let p = state
+        .services
+        .set_archived(&id, archived)
+        .await
+        .map_err(|e| e.to_string())?;
     profiles_changed(&app);
-    Ok(())
+    Ok(p)
 }
 
 // -- Activity (spec 7.2, 9.3) -------------------------------------------------
@@ -258,6 +259,18 @@ async fn delete_profile(
 #[tauri::command]
 fn get_activity(state: tauri::State<'_, AppState>) -> Vec<Activity> {
     state.services.audit.recent()
+}
+
+/// One profile's latest entries, newest first, from the files on disk.
+#[tauri::command]
+async fn profile_activity(
+    state: tauri::State<'_, AppState>,
+    id: String,
+) -> Result<Vec<Activity>, String> {
+    let audit = state.services.audit.clone();
+    tauri::async_runtime::spawn_blocking(move || audit.for_profile(&id))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Checks the whole hash chain again.
@@ -376,9 +389,9 @@ async fn start_session(
     let s = &state.services;
     let profile = s
         .profiles
-        .get(&profile_id)
+        .get_active(&profile_id)
         .await
-        .ok_or("That profile doesn't exist any more.")?;
+        .ok_or("That profile is archived, or doesn't exist any more.")?;
     s.sessions
         .start(&profile, length)
         .map_err(|e| e.to_string())?;
@@ -519,12 +532,23 @@ fn toggle_tray_window(app: &AppHandle) {
     }
 }
 
+/// Opens the popover under the menu bar icon. On macOS it's a panel
+/// ([`tray_panel`]) shown without activating Gatehouse, so it opens over
+/// full-screen apps too; that has to happen on the main thread.
 fn show_tray_window(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window(TRAY_WINDOW) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let Some(w) = handle.get_webview_window(TRAY_WINDOW) else {
+            return;
+        };
         let _ = w.move_window(Position::TrayBottomCenter);
+        #[cfg(target_os = "macos")]
+        if tray_panel::show(&handle, TRAY_WINDOW) {
+            return;
+        }
         let _ = w.show();
         let _ = w.set_focus();
-    }
+    });
 }
 
 /// Sets the menu bar icon's tooltip, and tells [`animate_tray`] the shape
@@ -761,7 +785,11 @@ pub fn run() {
         // granted to the UI.
         .plugin(tauri_plugin_dialog::init())
         // Places the tray popover under the icon. Rust only.
-        .plugin(tauri_plugin_positioner::init())
+        .plugin(tauri_plugin_positioner::init());
+    // Lets the tray popover be a panel, so it opens over full-screen apps.
+    #[cfg(target_os = "macos")]
+    let app = app.plugin(tauri_nspanel::init());
+    let app = app
         .manage(AppState {
             services,
             server: Mutex::new(None),
@@ -779,7 +807,7 @@ pub fn run() {
             profile_history,
             restore_profile,
             duplicate_profile,
-            delete_profile,
+            archive_profile,
             editor_rows,
             editor_toggle,
             editor_remove_rule,
@@ -790,6 +818,7 @@ pub fn run() {
             close_tray,
             size_tray,
             get_activity,
+            profile_activity,
             verify_audit,
             export_audit,
             audit_folder,
@@ -802,6 +831,8 @@ pub fn run() {
             write_claude_config
         ])
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            tray_panel::install(app.handle(), TRAY_WINDOW);
             build_tray(app.handle())?;
             let images = TrayImages::load()?;
             let target = app.state::<AppState>().tray_target.subscribe();

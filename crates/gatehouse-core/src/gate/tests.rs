@@ -356,10 +356,11 @@ async fn saved_changes_apply_on_the_next_call() {
 }
 
 #[tokio::test]
-async fn deleting_the_live_profile_ends_the_session() {
+async fn archiving_the_live_profile_ends_the_session() {
     let t = T::new().await;
     let p = t.start("Research", research()).await;
-    t.profiles.delete(&p.id).await.unwrap();
+    // Straight in the store, so only the gate can notice.
+    t.profiles.set_archived(&p.id, true).await.unwrap();
     let r = t.call(names::LIST_ROOTS, json!({})).await;
     assert_eq!(r.text, messages::NO_SESSION);
     assert!(t.sessions.current().is_none());

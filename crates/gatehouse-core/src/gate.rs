@@ -328,8 +328,8 @@ impl Gate {
             };
             return Err(Done::error(text, "refused_no_session", Some("no_session")));
         };
-        let Some(profile) = self.profiles.get(&session.profile_id).await else {
-            self.sessions.profile_deleted(&session.profile_id);
+        let Some(profile) = self.profiles.get_active(&session.profile_id).await else {
+            self.sessions.profile_archived(&session.profile_id);
             return Err(Done::error(
                 messages::NO_SESSION,
                 "refused_no_session",
@@ -798,7 +798,11 @@ impl Gate {
             GoogleStatus::SignedOut | GoogleStatus::NotConfigured => "not signed in".to_owned(),
         };
         let live = match self.sessions.current() {
-            Some(s) => self.profiles.get(&s.profile_id).await.map(|p| (s, p)),
+            Some(s) => self
+                .profiles
+                .get_active(&s.profile_id)
+                .await
+                .map(|p| (s, p)),
             None => None,
         };
         let mut lines = match live {

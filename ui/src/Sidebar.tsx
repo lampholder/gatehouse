@@ -4,6 +4,7 @@ import LinkIcon from "@vector-im/compound-design-tokens/assets/web/icons/link";
 import SettingsIcon from "@vector-im/compound-design-tokens/assets/web/icons/settings";
 import PlusIcon from "@vector-im/compound-design-tokens/assets/web/icons/plus";
 import CloseIcon from "@vector-im/compound-design-tokens/assets/web/icons/close";
+import ChevronIcon from "@vector-im/compound-design-tokens/assets/web/icons/chevron-right";
 import { useEffect, useRef, useState, type ComponentType, type SVGAttributes } from "react";
 
 import type { Profile, Status } from "./api";
@@ -11,7 +12,13 @@ import { access, sidebarLine } from "./profileText";
 import { LiveCard, Switcher } from "./Switcher";
 import { Mark } from "./Mark";
 
-export type Page = { kind: "profile"; id: string } | { kind: "activity" } | { kind: "connection" } | { kind: "settings" };
+export type Page =
+  /** `version`: open History at that version (from Activity). */
+  | { kind: "profile"; id: string; version?: number }
+  /** `profile`: Activity for that profile only. */
+  | { kind: "activity"; profile?: string }
+  | { kind: "connection" }
+  | { kind: "settings" };
 
 const NAV: { kind: "activity" | "connection" | "settings"; label: string; Icon: ComponentType<SVGAttributes<SVGElement>> }[] = [
   { kind: "activity", label: "Activity", Icon: OverflowIcon },
@@ -37,6 +44,27 @@ export function Sidebar({
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const liveId = status?.session?.profile_id;
+  const active = profiles.filter((p) => !p.archived);
+  const archived = profiles.filter((p) => p.archived);
+  const viewing = page.kind === "profile" ? page.id : null;
+  // Open while one of them is on screen.
+  const [showArchived, setShowArchived] = useState(false);
+  const archivedOpen = showArchived || archived.some((p) => p.id === viewing);
+  const link = (p: Profile, sub: string) => (
+    <button
+      key={p.id}
+      type="button"
+      className="gh-navlink gh-profile-link"
+      aria-current={viewing === p.id ? "page" : undefined}
+      onClick={() => onNavigate({ kind: "profile", id: p.id })}
+    >
+      <span className={p.id === liveId ? "gh-profile-dot gh-profile-dot--live" : "gh-profile-dot"} aria-hidden="true" />
+      <span className="gh-profile-text">
+        <span className="gh-profile-name">{p.name}</span>
+        <span className="gh-profile-sub">{sub}</span>
+      </span>
+    </button>
+  );
   return (
     <nav className="gh-sidebar" aria-label="Gatehouse">
       <div className="gh-brand">
@@ -53,7 +81,7 @@ export function Sidebar({
           <div className="gh-live-title">Nothing live</div>
           <p className="gh-live-sub">Claude can't see anything in your Drive.</p>
           <div>
-            <Button kind="primary" size="md" disabled={!status || profiles.length === 0} onClick={() => setStarting(true)}>
+            <Button kind="primary" size="md" disabled={!status || active.length === 0} onClick={() => setStarting(true)}>
               Start session
             </Button>
           </div>
@@ -65,7 +93,7 @@ export function Sidebar({
         </p>
       )}
       {starting && status && (
-        <StartDialog status={status} profiles={profiles} onClose={() => setStarting(false)} />
+        <StartDialog status={status} profiles={active} onClose={() => setStarting(false)} />
       )}
 
       <div className="gh-profiles">
@@ -81,29 +109,24 @@ export function Sidebar({
             <PlusIcon width={20} height={20} />
           </button>
         </div>
-        {profiles.length === 0 && (
+        {active.length === 0 && (
           <p className="gh-live-sub">No profiles yet. Press + to choose what Claude can see.</p>
         )}
-        {profiles.map((p) => (
-          <button
-            key={p.id}
-            type="button"
-            className="gh-navlink gh-profile-link"
-            aria-current={page.kind === "profile" && page.id === p.id ? "page" : undefined}
-            onClick={() => onNavigate({ kind: "profile", id: p.id })}
-          >
-            <span
-              className={p.id === liveId ? "gh-profile-dot gh-profile-dot--live" : "gh-profile-dot"}
-              aria-hidden="true"
-            />
-            <span className="gh-profile-text">
-              <span className="gh-profile-name">{p.name}</span>
-              <span className="gh-profile-sub">
-                {p.id === liveId ? `Live · ${access(p.allow_edits)}` : sidebarLine(p)}
-              </span>
-            </span>
-          </button>
-        ))}
+        {active.map((p) => link(p, p.id === liveId ? `Live · ${access(p.allow_edits)}` : sidebarLine(p)))}
+        {archived.length > 0 && (
+          <>
+            <button
+              type="button"
+              className="gh-archived-toggle"
+              aria-expanded={archivedOpen}
+              onClick={() => setShowArchived(!archivedOpen)}
+            >
+              <ChevronIcon width={16} height={16} aria-hidden="true" className="gh-archived-chevron" />
+              Archived ({archived.length})
+            </button>
+            {archivedOpen && archived.map((p) => link(p, `Archived · version ${p.version}`))}
+          </>
+        )}
       </div>
 
       <div className="gh-nav">

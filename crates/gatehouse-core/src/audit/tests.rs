@@ -282,6 +282,59 @@ fn memory_only_details_stay_in_memory() {
 }
 
 #[test]
+fn one_profiles_entries_reach_back_past_the_latest() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, t, log) = open(dir.path(), at(1, 10));
+    let mine = |n: u32| {
+        Entry::event("session_start")
+            .profile("p1", "Research")
+            .version(n)
+    };
+    log.append(mine(1)).unwrap();
+    // Push it out of the latest entries, across a day.
+    for _ in 0..KEEP_RECENT {
+        log.append(Entry::event("app_start")).unwrap();
+    }
+    *t.lock().unwrap() = at(2, 9);
+    log.append(Entry::event("session_start").profile("p2", "Other"))
+        .unwrap();
+    log.append_with(
+        Entry {
+            profile_id: Some("p1".into()),
+            ..call("allow", "rule_include")
+        },
+        Extras {
+            target_name: Some("Plan".into()),
+            ..Extras::default()
+        },
+    )
+    .unwrap();
+    assert!(
+        !log.recent()
+            .iter()
+            .any(|a| a.entry.profile_version == Some(1))
+    );
+    let p1 = log.for_profile("p1");
+    assert_eq!(
+        p1.iter()
+            .map(|a| a.entry.event.as_str())
+            .collect::<Vec<_>>(),
+        ["tool_call", "session_start"]
+    );
+    // Still in memory: details kept.
+    assert_eq!(p1[0].target_name.as_deref(), Some("Plan"));
+    assert_eq!(p1[1].entry.profile_version, Some(1));
+    assert_eq!(log.for_profile("p2").len(), 1);
+    assert!(log.for_profile("nobody").is_empty());
+    // After a restart, the same entries, without the details.
+    drop(log);
+    let (_, _, log) = open(dir.path(), at(2, 10));
+    let again = log.for_profile("p1");
+    assert_eq!(again.len(), 2);
+    assert_eq!(again[0].target_name, None);
+}
+
+#[test]
 fn recent_is_capped_and_newest_first() {
     let core = Core::new();
     let (t, c) = clock(at(1, 10));

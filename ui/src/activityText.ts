@@ -87,6 +87,7 @@ const ENDED: Record<string, string> = {
   switched: "switched to another profile",
   ended_by_user: "ended in Gatehouse",
   profile_deleted: "its profile was deleted",
+  profile_archived: "its profile was archived",
 };
 
 function lengthPhrase(code: string | null): string {
@@ -117,6 +118,14 @@ export function target(a: Activity): { title: string; sub: string } {
     }
     case "profile_deleted":
       return { title: "Profile deleted", sub: profile };
+    case "profile_archived": {
+      const v = a.profile_version ? `, version ${a.profile_version}` : "";
+      return a.detail === "was_deleted"
+        ? { title: "Profile archived", sub: `${profile}${v}: deleted by an older Gatehouse, brought back` }
+        : { title: "Profile archived", sub: `${profile}${v}` };
+    }
+    case "profile_unarchived":
+      return { title: "Profile unarchived", sub: `${profile}${a.profile_version ? `, version ${a.profile_version}` : ""}` };
     case "auth_signed_in":
       return { title: "Signed in to Google", sub: "" };
     case "auth_needs_sign_in":
