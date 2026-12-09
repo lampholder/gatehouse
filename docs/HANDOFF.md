@@ -410,6 +410,8 @@ Four cards (the audit log's folder is in Settings, 9.6):
 
 ### 9.5 Tray popover (400px wide, as tall as its content)
 
+- On macOS the popover is a non-activating `NSPanel` (`tauri-nspanel`; `src-tauri/src/tray_panel.rs`) at status-window level that can join every Space, full-screen ones included. Opening it doesn't activate Gatehouse, so it appears over a full-screen app instead of macOS switching Spaces; it still takes the keyboard, and hides when it loses focus. This needs Tauri's `macos-private-api` (fine outside the Mac App Store).
+
 - Menu bar icon: the gatehouse glyph as a template image (`docs/design/icon/ICON-HANDOFF.md`). **Needs you** (a dot) when a change is waiting, Google needs signing in again, the audit log can't be written or its chain is broken, or Gatehouse isn't listening for Claude; the door behind the dot is open while a session is live and shut otherwise. Without those: **Live** (door open) while a session is live, else **No session** (door shut). It changes only when the state does. Tooltip: "Gatehouse: no session", "Gatehouse: <profile>, <N> min left" (brought up to date when the popover opens), or "Gatehouse: <reason>".
 - Door animation (handoff 3.4): the door lifts over 300 ms when a session starts and drops over 200 ms when it ends, one frame every 50 ms, always finishing on the static icon. Anything involving the dot just swaps. Interrupted, it reverses from the nearest frame in the new direction. Nothing plays with Reduce Motion on.
 - Header: the mark on a 28px tile, the name, and "Claude connected" when the sidecar is connected.

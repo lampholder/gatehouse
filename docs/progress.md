@@ -710,3 +710,15 @@ M4b, as spec 5.5.
   restart.
 - Not checked on a Mac: the sidebar list, the archived editor, the
   picker, and the History jump.
+
+## Tray popover over full-screen apps
+
+- Clicking the menu bar icon in a full-screen app did nothing visible:
+  showing the popover activated Gatehouse, and macOS switched away from
+  the full-screen Space. The popover is now a non-activating NSPanel
+  (tauri-nspanel 2.1) that can join every Space, so it opens where you
+  are. Shown on the main thread; elsewhere it's still a window.
+- Built and linted on Linux only; CI's macOS job is the first compile of
+  the panel code.
+- Not checked on a Mac: over a full-screen app, on a normal desktop,
+  Escape and Tab, clicking away hides it, and a waiting change opening it.

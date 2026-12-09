@@ -7,6 +7,8 @@
 //! returns a token.
 
 mod tray;
+#[cfg(target_os = "macos")]
+mod tray_panel;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -530,12 +532,23 @@ fn toggle_tray_window(app: &AppHandle) {
     }
 }
 
+/// Opens the popover under the menu bar icon. On macOS it's a panel
+/// ([`tray_panel`]) shown without activating Gatehouse, so it opens over
+/// full-screen apps too; that has to happen on the main thread.
 fn show_tray_window(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window(TRAY_WINDOW) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let Some(w) = handle.get_webview_window(TRAY_WINDOW) else {
+            return;
+        };
         let _ = w.move_window(Position::TrayBottomCenter);
+        #[cfg(target_os = "macos")]
+        if tray_panel::show(&handle, TRAY_WINDOW) {
+            return;
+        }
         let _ = w.show();
         let _ = w.set_focus();
-    }
+    });
 }
 
 /// Sets the menu bar icon's tooltip, and tells [`animate_tray`] the shape
@@ -772,7 +785,11 @@ pub fn run() {
         // granted to the UI.
         .plugin(tauri_plugin_dialog::init())
         // Places the tray popover under the icon. Rust only.
-        .plugin(tauri_plugin_positioner::init())
+        .plugin(tauri_plugin_positioner::init());
+    // Lets the tray popover be a panel, so it opens over full-screen apps.
+    #[cfg(target_os = "macos")]
+    let app = app.plugin(tauri_nspanel::init());
+    let app = app
         .manage(AppState {
             services,
             server: Mutex::new(None),
@@ -814,6 +831,8 @@ pub fn run() {
             write_claude_config
         ])
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            tray_panel::install(app.handle(), TRAY_WINDOW);
             build_tray(app.handle())?;
             let images = TrayImages::load()?;
             let target = app.state::<AppState>().tray_target.subscribe();
