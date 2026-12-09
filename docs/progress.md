@@ -718,6 +718,10 @@ M4b, as spec 5.5.
   the full-screen Space. The popover is now a non-activating NSPanel
   (tauri-nspanel 2.1) that can join every Space, so it opens where you
   are. Shown on the main thread; elsewhere it's still a window.
+- Tried on a Mac: opens over full-screen apps. Its top was behind the
+  notch (a status-level panel isn't kept out of the menu bar, and the
+  menu bar is taller than the icon there); it now moves down to the
+  screen's top safe-area inset before showing.
 - Built and linted on Linux only; CI's macOS job is the first compile of
   the panel code.
 - Not checked on a Mac: over a full-screen app, on a normal desktop,
