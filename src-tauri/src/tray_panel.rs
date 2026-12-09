@@ -65,7 +65,7 @@ pub fn install(app: &AppHandle, label: &str) {
 pub fn show(app: &AppHandle, label: &str) -> bool {
     match app.get_webview_panel(label) {
         Ok(p) => {
-            below_notch(p.as_panel());
+            below_menu_bar(p.as_panel());
             p.show_and_make_key();
             true
         }
@@ -73,33 +73,42 @@ pub fn show(app: &AppHandle, label: &str) -> bool {
     }
 }
 
-/// Moves the panel down, if need be, so its top is below the notch.
+/// Moves the panel down, if need be, so its top is below the menu bar.
 ///
-/// It's placed under the menu bar icon, but on a Mac with a notch the menu
-/// bar is taller than the icon, so its top lands in the menu bar, behind
-/// the notch. A normal window is kept out of the menu bar by macOS; a panel
-/// at status level isn't. The screen's top safe-area inset is the notch's
-/// height (0 without one, where placing it under the icon is right).
-fn below_notch(panel: &tauri_nspanel::NSPanel) {
+/// It's placed under the menu bar icon, but that placement can put it over
+/// the menu bar, and on a Mac with a notch the menu bar is taller than the
+/// icon. A normal window is kept out of the menu bar by macOS; a panel at
+/// status level isn't, so this does it. The menu bar's height is the
+/// largest of: the screen's top safe-area inset (the notch), the strip
+/// above its visible frame (the menu bar on a normal desktop), and the
+/// status bar's thickness (in a full-screen Space, where the visible frame
+/// may reach the top).
+fn below_menu_bar(panel: &tauri_nspanel::NSPanel) {
     // SAFETY: plain AppKit getters and a setter, on the main thread (every
     // caller runs there), with the types AppKit declares.
     unsafe {
         let frame: NSRect = msg_send![panel, frame];
         let top = frame.origin.y + frame.size.height;
         let mid = frame.origin.x + frame.size.width / 2.0;
+        let bar: Retained<AnyObject> = msg_send![class!(NSStatusBar), systemStatusBar];
+        let thickness: f64 = msg_send![&*bar, thickness];
         let screens: Retained<AnyObject> = msg_send![class!(NSScreen), screens];
         let count: usize = msg_send![&*screens, count];
         for i in 0..count {
             let screen: Retained<AnyObject> = msg_send![&*screens, objectAtIndex: i];
             let s: NSRect = msg_send![&*screen, frame];
-            let on_it = mid >= s.origin.x && mid < s.origin.x + s.size.width;
-            let screen_top = s.origin.y + s.size.height;
-            if !on_it || top > screen_top + 1.0 || top < s.origin.y {
+            if mid < s.origin.x || mid >= s.origin.x + s.size.width {
                 continue;
             }
+            let screen_top = s.origin.y + s.size.height;
+            let visible: NSRect = msg_send![&*screen, visibleFrame];
             let insets: NSEdgeInsets = msg_send![&*screen, safeAreaInsets];
-            let limit = screen_top - insets.top;
-            if insets.top > 0.0 && top > limit {
+            let menu_bar = insets
+                .top
+                .max(screen_top - (visible.origin.y + visible.size.height))
+                .max(thickness);
+            let limit = screen_top - menu_bar;
+            if top > limit {
                 let at = NSPoint::new(frame.origin.x, limit);
                 let _: () = msg_send![panel, setFrameTopLeftPoint: at];
             }
