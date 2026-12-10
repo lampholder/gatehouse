@@ -6,6 +6,7 @@ import { Alert, Badge, Button, ToggleInput } from "@vector-im/compound-web";
 import CloseIcon from "@vector-im/compound-design-tokens/assets/web/icons/close";
 import EditIcon from "@vector-im/compound-design-tokens/assets/web/icons/edit";
 import InfoIcon from "@vector-im/compound-design-tokens/assets/web/icons/info";
+import PlusIcon from "@vector-im/compound-design-tokens/assets/web/icons/plus";
 
 import {
   archiveProfile,
@@ -16,6 +17,8 @@ import {
   type EditorNode,
   type Profile,
   type Rule,
+  type ServiceId,
+  type Services,
   type SessionLength,
   type Status,
 } from "./api";
@@ -23,6 +26,7 @@ import { DriveTree } from "./DriveTree";
 import { ProfileHistory } from "./ProfileHistory";
 import { startEditSignIn, startSignIn } from "./GoogleAccount";
 import { LENGTHS, summaryLine } from "./profileText";
+import { SERVICES } from "./services";
 
 interface Draft {
   name: string;
@@ -35,9 +39,13 @@ interface Draft {
 const draftOf = (p: Profile): Draft => ({
   name: p.name,
   default_length: p.default_length,
-  rules: p.rules,
-  allow_edits: p.allow_edits,
-  ask_before_edits: p.ask_before_edits,
+  rules: p.services.drive.rules,
+  allow_edits: p.services.drive.access.edits,
+  ask_before_edits: p.services.drive.access.ask_before_edits,
+});
+
+const servicesOf = (d: Draft): Services => ({
+  drive: { rules: d.rules, access: { edits: d.allow_edits, ask_before_edits: d.ask_before_edits } },
 });
 
 function sameDraft(a: Draft, b: Draft): boolean {
@@ -83,6 +91,8 @@ export function ProfileEditor({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmArchive, setConfirmArchive] = useState(false);
+  const [service, setService] = useState<ServiceId>("drive");
+  const [addingService, setAddingService] = useState(false);
   const archived = !!profile.archived;
   // Nothing can change while profiles.json is unreadable, or while archived.
   const frozen = locked || archived;
@@ -119,7 +129,14 @@ export function ProfileEditor({
   };
 
   const save = async () => {
-    const saved = await run(() => saveProfile({ id: profile.id, ...draft }));
+    const saved = await run(() =>
+      saveProfile({
+        id: profile.id,
+        name: draft.name,
+        default_length: draft.default_length,
+        services: servicesOf(draft),
+      }),
+    );
     if (saved) {
       setDraft(draftOf(saved));
       onSaved(saved);
@@ -239,160 +256,192 @@ export function ProfileEditor({
         </Alert>
       )}
 
-      <div className="gh-editor">
-        <div className="gh-editor-tree">
-          {g?.state === "signed_in" ? (
-            <DriveTree key={g.email} rules={draft.rules} onToggle={toggle} busy={busy || frozen} />
-          ) : g?.state === "needs_sign_in" ? null : (
-            <Alert type="info" title="Sign in to Google to choose what's in this profile">
-              <div className="gh-banner-body">
-                <span>Gatehouse reads your Drive as you, so it needs you to sign in first.</span>
-                {g?.state === "signed_out" && (
-                  <Button kind="primary" size="md" onClick={startSignIn}>
-                    Sign in with Google
-                  </Button>
-                )}
-              </div>
-            </Alert>
-          )}
-        </div>
-
-        <aside className="gh-editor-side">
-          <section className="gh-card" aria-labelledby="acc-h">
-            <div className="gh-card-head">
-              <h2 id="acc-h" className="gh-h2">
-                Access
-              </h2>
-              {draft.allow_edits ? <Badge kind="blue">Read and edit</Badge> : <Badge kind="green">Read-only</Badge>}
-            </div>
-            <label className="gh-toggle-row">
-              <ToggleInput
-                checked={draft.allow_edits}
-                disabled={frozen}
-                onChange={(e) => {
-                  const on = e.target.checked;
-                  setDraft((d) => ({ ...d, allow_edits: on }));
-                }}
-              />
-              <span>Let Claude edit files in scope</span>
-            </label>
-            {draft.allow_edits && (
-              <>
-                <label className="gh-toggle-row gh-toggle-row--sub">
-                  <ToggleInput
-                    checked={draft.ask_before_edits}
-                    disabled={frozen}
-                    onChange={(e) => {
-                      const on = e.target.checked;
-                      setDraft((d) => ({ ...d, ask_before_edits: on }));
-                    }}
-                  />
-                  <span>
-                    Ask me before each change
-                    <span className="gh-secondary gh-small gh-block">
-                      {draft.ask_before_edits
-                        ? "Gatehouse shows each change in the menu bar and waits for Allow."
-                        : "Changes go ahead straight away. Every one is in Activity, and Drive's version history can undo it."}
-                    </span>
-                  </span>
-                </label>
-                <p className="gh-secondary gh-small">
-                  Claude can change Docs, Sheets and text files, and create new ones in included folders. It can't
-                  write to anything shared outside your organisation or with anyone who has the link.
-                </p>
-                {status?.google.state === "signed_in" && !status.google_can_edit && (
-                  <Alert type="info" title="Gatehouse needs edit access">
-                    <div className="gh-alert-body">
-                      <span>Google gave Gatehouse read access only. Edits are refused until you give it more.</span>
-                      <Button kind="secondary" size="md" onClick={startEditSignIn}>
-                        Give edit access
-                      </Button>
-                    </div>
-                  </Alert>
-                )}
-              </>
-            )}
-            <p className="gh-secondary gh-small">
-              Sharing, permissions, moving and deleting are never exposed to Claude, in any profile.
-            </p>
-          </section>
-
-          <section className="gh-card" aria-labelledby="rules-h">
-            <h2 id="rules-h" className="gh-h2">
-              Rules <span className="gh-secondary gh-small">({draft.rules.length})</span>
-            </h2>
-            {sortedRules.length === 0 ? (
-              <p className="gh-secondary gh-small">Nothing yet. Tick drives, folders or files in the tree.</p>
-            ) : (
-              <ul className="gh-rules">
-                {sortedRules.map((r) => (
-                  <li key={r.id}>
-                    <span
-                      className={`gh-rule-sign gh-rule-sign--${r.effect}`}
-                      aria-label={r.effect === "include" ? "Include" : "Exclude"}
-                    >
-                      {r.effect === "include" ? "+" : "−"}
-                    </span>
-                    <span className="gh-rule-path">
-                      {r.display_path}
-                      {r.via_shortcut && <span className="gh-secondary"> (through a shortcut)</span>}
-                    </span>
-                    <button
-                      type="button"
-                      className="gh-icon-button"
-                      aria-label={`Remove rule for ${r.display_path}`}
-                      disabled={busy || frozen}
-                      onClick={() => removeRule(r.id)}
-                    >
-                      <CloseIcon width={16} height={16} />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <p className="gh-inline-note">
-              <InfoIcon width={16} height={16} />
-              <span>
-                Files added later to an included folder are visible straight away. Exclusions win over the folder
-                above them.
-              </span>
-            </p>
-          </section>
-
-          <section className="gh-card" aria-labelledby="len-h">
-            <h2 id="len-h" className="gh-h2">
-              Default session length
-            </h2>
-            <div role="group" aria-label="Default session length" className="gh-pills">
-              {LENGTHS.map((l) => (
-                <button
-                  key={l.value}
-                  type="button"
-                  className="gh-pill"
-                  aria-pressed={draft.default_length === l.value}
-                  disabled={frozen}
-                  onClick={() => setDraft((d) => ({ ...d, default_length: l.value }))}
-                >
-                  {l.label}
-                </button>
-              ))}
-            </div>
-            <p className="gh-secondary gh-small">
-              When time runs out, Claude's calls are refused with a message saying the session ended.
-            </p>
-          </section>
-          <ProfileHistory
-            profile={profile}
-            dirty={dirty}
-            locked={frozen}
-            show={showVersion}
-            onRestored={(p) => {
-              setDraft(draftOf(p));
-              onSaved(p);
-            }}
-          />
-        </aside>
+      <div className="gh-service-tabs" role="group" aria-label="Services in this profile">
+        {SERVICES.map((svc) => (
+          <button
+            key={svc.id}
+            type="button"
+            className="gh-service-tab"
+            aria-pressed={svc.id === service}
+            onClick={() => setService(svc.id)}
+          >
+            {svc.icon}
+            <span>{svc.name}</span>
+            <span className="gh-service-tab-count">{svc.count(servicesOf(draft))}</span>
+          </button>
+        ))}
+        <button
+          type="button"
+          className="gh-service-tab gh-service-tab--add"
+          aria-expanded={addingService}
+          onClick={() => setAddingService((v) => !v)}
+        >
+          <PlusIcon width={18} height={18} aria-hidden="true" />
+          Add a service
+        </button>
       </div>
+      {addingService && (
+        <Alert type="info" title="More services are planned" onClose={() => setAddingService(false)}>
+          Google Drive is the only one so far. Jira is next.
+        </Alert>
+      )}
+
+      {service === "drive" && (
+        <div className="gh-editor">
+          <div className="gh-editor-tree">
+            {g?.state === "signed_in" ? (
+              <DriveTree key={g.email} rules={draft.rules} onToggle={toggle} busy={busy || frozen} />
+            ) : g?.state === "needs_sign_in" ? null : (
+              <Alert type="info" title="Sign in to Google to choose what's in this profile">
+                <div className="gh-banner-body">
+                  <span>Gatehouse reads your Drive as you, so it needs you to sign in first.</span>
+                  {g?.state === "signed_out" && (
+                    <Button kind="primary" size="md" onClick={startSignIn}>
+                      Sign in with Google
+                    </Button>
+                  )}
+                </div>
+              </Alert>
+            )}
+          </div>
+
+          <aside className="gh-editor-side">
+            <section className="gh-card" aria-labelledby="acc-h">
+              <div className="gh-card-head">
+                <h2 id="acc-h" className="gh-h2">
+                  Access
+                </h2>
+                {draft.allow_edits ? <Badge kind="blue">Read and edit</Badge> : <Badge kind="green">Read-only</Badge>}
+              </div>
+              <label className="gh-toggle-row">
+                <ToggleInput
+                  checked={draft.allow_edits}
+                  disabled={frozen}
+                  onChange={(e) => {
+                    const on = e.target.checked;
+                    setDraft((d) => ({ ...d, allow_edits: on }));
+                  }}
+                />
+                <span>Let Claude edit files in scope</span>
+              </label>
+              {draft.allow_edits && (
+                <>
+                  <label className="gh-toggle-row gh-toggle-row--sub">
+                    <ToggleInput
+                      checked={draft.ask_before_edits}
+                      disabled={frozen}
+                      onChange={(e) => {
+                        const on = e.target.checked;
+                        setDraft((d) => ({ ...d, ask_before_edits: on }));
+                      }}
+                    />
+                    <span>
+                      Ask me before each change
+                      <span className="gh-secondary gh-small gh-block">
+                        {draft.ask_before_edits
+                          ? "Gatehouse shows each change in the menu bar and waits for Allow."
+                          : "Changes go ahead straight away. Every one is in Activity, and Drive's version history can undo it."}
+                      </span>
+                    </span>
+                  </label>
+                  <p className="gh-secondary gh-small">
+                    Claude can change Docs, Sheets and text files, and create new ones in included folders. It can't
+                    write to anything shared outside your organisation or with anyone who has the link.
+                  </p>
+                  {status?.google.state === "signed_in" && !status.google_can_edit && (
+                    <Alert type="info" title="Gatehouse needs edit access">
+                      <div className="gh-alert-body">
+                        <span>Google gave Gatehouse read access only. Edits are refused until you give it more.</span>
+                        <Button kind="secondary" size="md" onClick={startEditSignIn}>
+                          Give edit access
+                        </Button>
+                      </div>
+                    </Alert>
+                  )}
+                </>
+              )}
+              <p className="gh-secondary gh-small">
+                Sharing, permissions, moving and deleting are never exposed to Claude, in any profile.
+              </p>
+            </section>
+
+            <section className="gh-card" aria-labelledby="rules-h">
+              <h2 id="rules-h" className="gh-h2">
+                Rules <span className="gh-secondary gh-small">({draft.rules.length})</span>
+              </h2>
+              {sortedRules.length === 0 ? (
+                <p className="gh-secondary gh-small">Nothing yet. Tick drives, folders or files in the tree.</p>
+              ) : (
+                <ul className="gh-rules">
+                  {sortedRules.map((r) => (
+                    <li key={r.id}>
+                      <span
+                        className={`gh-rule-sign gh-rule-sign--${r.effect}`}
+                        aria-label={r.effect === "include" ? "Include" : "Exclude"}
+                      >
+                        {r.effect === "include" ? "+" : "−"}
+                      </span>
+                      <span className="gh-rule-path">
+                        {r.display_path}
+                        {r.via_shortcut && <span className="gh-secondary"> (through a shortcut)</span>}
+                      </span>
+                      <button
+                        type="button"
+                        className="gh-icon-button"
+                        aria-label={`Remove rule for ${r.display_path}`}
+                        disabled={busy || frozen}
+                        onClick={() => removeRule(r.id)}
+                      >
+                        <CloseIcon width={16} height={16} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="gh-inline-note">
+                <InfoIcon width={16} height={16} />
+                <span>
+                  Files added later to an included folder are visible straight away. Exclusions win over the folder
+                  above them.
+                </span>
+              </p>
+            </section>
+
+            <section className="gh-card" aria-labelledby="len-h">
+              <h2 id="len-h" className="gh-h2">
+                Default session length
+              </h2>
+              <div role="group" aria-label="Default session length" className="gh-pills">
+                {LENGTHS.map((l) => (
+                  <button
+                    key={l.value}
+                    type="button"
+                    className="gh-pill"
+                    aria-pressed={draft.default_length === l.value}
+                    disabled={frozen}
+                    onClick={() => setDraft((d) => ({ ...d, default_length: l.value }))}
+                  >
+                    {l.label}
+                  </button>
+                ))}
+              </div>
+              <p className="gh-secondary gh-small">
+                When time runs out, Claude's calls are refused with a message saying the session ended.
+              </p>
+            </section>
+            <ProfileHistory
+              profile={profile}
+              dirty={dirty}
+              locked={frozen}
+              show={showVersion}
+              onRestored={(p) => {
+                setDraft(draftOf(p));
+                onSaved(p);
+              }}
+            />
+          </aside>
+        </div>
+      )}
     </>
   );
 }

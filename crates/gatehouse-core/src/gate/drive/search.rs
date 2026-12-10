@@ -103,7 +103,9 @@ impl DriveService {
     /// This session's signing key, and the trees built under the current
     /// rules. Starts afresh for a new session or changed rules.
     fn search_state<R>(&self, ctx: &Ctx, f: impl FnOnce(&mut State) -> R) -> R {
-        let rules = fingerprint(&serde_json::to_value(&ctx.profile.rules).unwrap_or_default());
+        let rules = fingerprint(
+            &serde_json::to_value(&ctx.profile.services.drive.rules).unwrap_or_default(),
+        );
         let mut guard = self.search.lock().unwrap_or_else(|e| e.into_inner());
         let fresh = match guard.as_ref() {
             Some(s) => s.session != ctx.session,
@@ -150,7 +152,7 @@ impl DriveService {
             ));
         }
         let mode = a.mode.unwrap_or(SearchMode::Fulltext);
-        let rules = &ctx.profile.rules;
+        let rules = &ctx.profile.services.drive.rules;
         // Nothing included: nothing to find, and no need to ask Google.
         if !rules.iter().any(|r| r.effect == Effect::Include) {
             let mut d = Done::listing(pretty(&json!({"results": [], "returned": 0})), vec![]);
@@ -336,7 +338,7 @@ impl DriveService {
     /// The sub-queries for the profile, in order: whole shared drives, then
     /// folder trees in groups, then files included on their own.
     async fn plan(&self, ctx: &Ctx) -> Result<Plan, AuthError> {
-        let rules = &ctx.profile.rules;
+        let rules = &ctx.profile.services.drive.rules;
         let includes = || rules.iter().filter(|r| r.effect == Effect::Include);
         let drives: Vec<String> = includes()
             .filter(|r| r.target_kind == TargetKind::Drive)
@@ -394,7 +396,7 @@ impl DriveService {
             Err(DriveError::Auth(e)) => return Err(e),
             Err(_) => return Ok(None),
         };
-        let excluded = exclusions(&ctx.profile.rules);
+        let excluded = exclusions(&ctx.profile.services.drive.rules);
         let mut folders = vec![root.id.clone()];
         let mut seen: HashSet<String> = HashSet::from([root.id.clone()]);
         let mut level = vec![root.id.clone()];

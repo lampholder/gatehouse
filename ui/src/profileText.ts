@@ -30,8 +30,9 @@ export function summaryLine(rules: Rule[], edits: boolean): string {
 
 /** The sidebar's one-liner (spec 9.1). */
 export function sidebarLine(p: Profile): string {
-  const bits = counts(p.rules, false);
-  return `${bits.length ? bits.join(", ") : "Nothing selected"} · ${access(p.allow_edits)}`;
+  const drive = p.services.drive;
+  const bits = counts(drive.rules, false);
+  return `${bits.length ? bits.join(", ") : "Nothing selected"} · ${access(drive.access.edits)}`;
 }
 
 export const LENGTHS: { value: SessionLength; label: string }[] = [
@@ -51,10 +52,11 @@ export function changesFrom(before: Profile | undefined, after: Profile): string
   if (!!before.archived !== !!after.archived) out.push(after.archived ? "Archived" : "Unarchived");
   if (before.name !== after.name) out.push(`Renamed to "${after.name}"`);
   const key = (r: Rule) => `${r.effect}:${r.target_id}`;
-  const had = new Set(before.rules.map(key));
-  const has = new Set(after.rules.map(key));
-  const added = after.rules.filter((r) => !had.has(key(r)));
-  const removed = before.rules.filter((r) => !has.has(key(r)));
+  const [b, a] = [before.services.drive, after.services.drive];
+  const had = new Set(b.rules.map(key));
+  const has = new Set(a.rules.map(key));
+  const added = a.rules.filter((r) => !had.has(key(r)));
+  const removed = b.rules.filter((r) => !has.has(key(r)));
   const words = (rs: Rule[], include: string, exclude: string) => {
     const ins = rs.filter((r) => r.effect === "include").map(leaf);
     const outs = rs.filter((r) => r.effect === "exclude").map(leaf);
@@ -64,9 +66,9 @@ export function changesFrom(before: Profile | undefined, after: Profile): string
   };
   words(added, "Added", "Excluded");
   words(removed, "Removed", "Stopped excluding");
-  if (before.allow_edits !== after.allow_edits) out.push(after.allow_edits ? "Edits on" : "Edits off");
-  else if (after.allow_edits && before.ask_before_edits !== after.ask_before_edits)
-    out.push(after.ask_before_edits ? "Asks before each edit" : "Edits go ahead without asking");
+  if (b.access.edits !== a.access.edits) out.push(a.access.edits ? "Edits on" : "Edits off");
+  else if (a.access.edits && b.access.ask_before_edits !== a.access.ask_before_edits)
+    out.push(a.access.ask_before_edits ? "Asks before each edit" : "Edits go ahead without asking");
   if (before.default_length !== after.default_length) {
     const label = LENGTHS.find((l) => l.value === after.default_length)?.label ?? after.default_length;
     out.push(`Default length ${label}`);

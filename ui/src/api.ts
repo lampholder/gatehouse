@@ -138,15 +138,31 @@ export interface Profile {
   /** 1 when made; one more for each save that changed it. */
   version: number;
   name: string;
-  allow_edits: boolean;
-  ask_before_edits: boolean;
   default_length: SessionLength;
-  rules: Rule[];
+  /** What the profile gives Claude in each service. */
+  services: Services;
   created_at: string;
   updated_at: string;
   /** Kept with its history, but can't be started or changed. Absent while false. */
   archived?: boolean;
 }
+
+export interface Services {
+  drive: DriveScope;
+}
+
+export interface DriveScope {
+  rules: Rule[];
+  access: {
+    /** Claude may change and create files in scope. */
+    edits: boolean;
+    /** With edits on, each change waits for Allow. */
+    ask_before_edits: boolean;
+  };
+}
+
+/** The services a profile can include. */
+export type ServiceId = keyof Services;
 
 export interface ProfileList {
   profiles: Profile[];
@@ -182,17 +198,13 @@ export interface RowView {
 
 export const listProfiles = (): Promise<ProfileList> => invoke<ProfileList>("list_profiles");
 export const createProfile = (): Promise<Profile> => invoke<Profile>("create_profile");
-export const saveProfile = (
-  p: Pick<Profile, "id" | "name" | "default_length" | "rules" | "allow_edits" | "ask_before_edits">,
-): Promise<Profile> =>
+export const saveProfile = (p: Pick<Profile, "id" | "name" | "default_length" | "services">): Promise<Profile> =>
   invoke<Profile>("save_profile", {
     profile: {
       id: p.id,
       name: p.name,
       default_length: p.default_length,
-      rules: p.rules,
-      allow_edits: p.allow_edits,
-      ask_before_edits: p.ask_before_edits,
+      services: p.services,
     },
   });
 export const duplicateProfile = (id: string): Promise<Profile> => invoke<Profile>("duplicate_profile", { id });

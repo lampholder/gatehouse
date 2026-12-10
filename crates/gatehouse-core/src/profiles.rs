@@ -32,7 +32,13 @@ use crate::policy::{self, Rule};
 
 pub const FILE_NAME: &str = "profiles.json";
 pub const HISTORY_FILE_NAME: &str = "profile-history.jsonl";
-const VERSION: u32 = 1;
+/// `profiles.json`'s format. Version 1 had Drive's rules and edit
+/// settings at the top of each profile; version 2 has them under
+/// `services.drive`. A version 1 file is read, backed up as
+/// [`V1_BACKUP_NAME`] and rewritten. History lines aren't rewritten: they're
+/// read in either shape.
+const VERSION: u32 = 2;
+pub const V1_BACKUP_NAME: &str = "profiles.v1.json";
 pub const MAX_NAME_CHARS: usize = 80;
 pub const MAX_RULES: usize = 500;
 
@@ -50,21 +56,17 @@ pub enum SessionLength {
     UntilSix,
 }
 
+/// A profile is a task, not a service: one session, clock and audit trail,
+/// whichever services it includes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "ProfileIn")]
 pub struct Profile {
     pub id: String,
     /// 1 for a new profile; one more for each save that changed it.
-    #[serde(default = "first_version")]
     pub version: u32,
     pub name: String,
-    /// Claude may create and change files in scope (phase 6). Never share,
-    /// move, trash or delete them.
-    pub allow_edits: bool,
-    /// With edits on, each change waits for the user's Allow in Gatehouse.
-    #[serde(default = "yes")]
-    pub ask_before_edits: bool,
     pub default_length: SessionLength,
-    pub rules: Vec<Rule>,
+    pub services: Services,
     pub created_at: String,
     pub updated_at: String,
     /// Kept, with its history, but can't be started or changed until it's
@@ -74,17 +76,112 @@ pub struct Profile {
     pub archived: bool,
 }
 
+/// What a profile gives Claude in each service.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Services {
+    #[serde(default)]
+    pub drive: DriveScope,
+}
+
+impl Services {
+    /// Drive only, with these rules and edit settings.
+    pub fn drive_only(rules: Vec<Rule>, edits: bool, ask_before_edits: bool) -> Self {
+        Self {
+            drive: DriveScope {
+                rules,
+                access: DriveAccess {
+                    edits,
+                    ask_before_edits,
+                },
+            },
+        }
+    }
+}
+
+/// Google Drive: the rules, and whether Claude may change files.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DriveScope {
+    #[serde(default)]
+    pub rules: Vec<Rule>,
+    #[serde(default)]
+    pub access: DriveAccess,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DriveAccess {
+    /// Claude may create and change files in scope (phase 6). Never share,
+    /// move, trash or delete them.
+    #[serde(default)]
+    pub edits: bool,
+    /// With edits on, each change waits for the user's Allow in Gatehouse.
+    #[serde(default = "yes")]
+    pub ask_before_edits: bool,
+}
+
+impl Default for DriveAccess {
+    fn default() -> Self {
+        Self {
+            edits: false,
+            ask_before_edits: true,
+        }
+    }
+}
+
+/// A profile as stored: version 2's `services`, or version 1's Drive
+/// fields at the top (`profiles.json` before the move, and old history
+/// lines).
+#[derive(Deserialize)]
+struct ProfileIn {
+    id: String,
+    #[serde(default = "first_version")]
+    version: u32,
+    name: String,
+    default_length: SessionLength,
+    #[serde(default)]
+    services: Option<Services>,
+    #[serde(default)]
+    rules: Vec<Rule>,
+    #[serde(default)]
+    allow_edits: bool,
+    #[serde(default = "yes")]
+    ask_before_edits: bool,
+    created_at: String,
+    updated_at: String,
+    #[serde(default)]
+    archived: bool,
+}
+
+impl From<ProfileIn> for Profile {
+    fn from(p: ProfileIn) -> Self {
+        let services = p.services.unwrap_or(Services {
+            drive: DriveScope {
+                rules: p.rules,
+                access: DriveAccess {
+                    edits: p.allow_edits,
+                    ask_before_edits: p.ask_before_edits,
+                },
+            },
+        });
+        Self {
+            id: p.id,
+            version: p.version,
+            name: p.name,
+            default_length: p.default_length,
+            services,
+            created_at: p.created_at,
+            updated_at: p.updated_at,
+            archived: p.archived,
+        }
+    }
+}
+
 /// What the UI sends to save: the parts a person can change.
 #[derive(Debug, Clone, Deserialize)]
 pub struct ProfileEdit {
     pub id: String,
     pub name: String,
     pub default_length: SessionLength,
-    pub rules: Vec<Rule>,
-    #[serde(default)]
-    pub allow_edits: bool,
-    #[serde(default = "yes")]
-    pub ask_before_edits: bool,
+    pub services: Services,
 }
 
 fn yes() -> bool {
@@ -153,22 +250,40 @@ impl ProfileStore {
     /// Reads `profiles.json` from `dir`. With no file, starts with no
     /// profiles. A profile from an older Gatehouse that allowed everything
     /// (`"unrestricted": true`) is dropped, and the file rewritten without it.
+    /// A version 1 file is copied to [`V1_BACKUP_NAME`] (unless that's
+    /// there already) and rewritten as version 2.
     pub async fn load(dir: Option<PathBuf>) -> Self {
         let path = dir.map(|d| d.join(FILE_NAME));
-        let (profiles, unreadable, dropped) = match &path {
-            None => (Vec::new(), None, false),
+        let (profiles, unreadable, dropped, v1) = match &path {
+            None => (Vec::new(), None, false, None),
             Some(p) => match tokio::fs::read(p).await {
                 Ok(bytes) => match parse(&bytes) {
-                    Ok((profiles, dropped)) => (profiles, None, dropped),
+                    Ok(f) => (f.profiles, None, f.dropped, f.v1.then_some(bytes)),
                     Err(e) => {
                         tracing::warn!("profiles.json is unreadable; not touching it");
-                        (Vec::new(), Some(e), false)
+                        (Vec::new(), Some(e), false, None)
                     }
                 },
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Vec::new(), None, false),
-                Err(e) => (Vec::new(), Some(e.to_string()), false),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    (Vec::new(), None, false, None)
+                }
+                Err(e) => (Vec::new(), Some(e.to_string()), false, None),
             },
         };
+        let mut rewrite = dropped;
+        if let (Some(bytes), Some(p)) = (&v1, &path) {
+            let backup = p.with_file_name(V1_BACKUP_NAME);
+            if backup.exists() {
+                rewrite = true;
+            } else {
+                match crate::fsutil::write_atomic(&backup, bytes).await {
+                    Ok(()) => rewrite = true,
+                    // Without a backup, leave the old file as it is; it's
+                    // read the same either way.
+                    Err(e) => tracing::warn!(error = %e, "couldn't back up profiles.json"),
+                }
+            }
+        }
         let history = path.as_ref().map(|p| p.with_file_name(HISTORY_FILE_NAME));
         let past = history.as_deref().map(read_history).unwrap_or_default();
         let recorded = past.iter().map(|p| (p.id.clone(), p.version)).collect();
@@ -191,6 +306,11 @@ impl ProfileStore {
         store.revive_deleted(past).await;
         if dropped {
             tracing::info!("dropped an unrestricted profile from profiles.json");
+        }
+        if v1.is_some() && rewrite {
+            tracing::info!("moving profiles.json to version 2");
+        }
+        if rewrite {
             let s = store.state.lock().await;
             if let Err(e) = store.write(&s.profiles).await {
                 tracing::warn!(error = %e, "couldn't rewrite profiles.json");
@@ -280,10 +400,8 @@ impl ProfileStore {
                 id: new_id("p"),
                 version: 1,
                 name,
-                allow_edits: false,
-                ask_before_edits: true,
                 default_length: SessionLength::Hour,
-                rules: Vec::new(),
+                services: Services::default(),
                 created_at: now(),
                 updated_at: now(),
                 archived: false,
@@ -317,20 +435,15 @@ impl ProfileStore {
                 .iter_mut()
                 .find(|p| p.id == edit.id)
                 .ok_or(ProfileError::NotFound)?;
-            let rules = valid_rules(edit.rules)?;
-            let unchanged = p.name == name
-                && p.default_length == edit.default_length
-                && p.rules == rules
-                && p.allow_edits == edit.allow_edits
-                && p.ask_before_edits == edit.ask_before_edits;
+            let services = valid_services(edit.services)?;
+            let unchanged =
+                p.name == name && p.default_length == edit.default_length && p.services == services;
             if unchanged {
                 return Ok(p.clone());
             }
             p.name = name;
             p.default_length = edit.default_length;
-            p.rules = rules;
-            p.allow_edits = edit.allow_edits;
-            p.ask_before_edits = edit.ask_before_edits;
+            p.services = services;
             p.version = next_version;
             p.updated_at = now();
             Ok(p.clone())
@@ -351,14 +464,21 @@ impl ProfileStore {
                 id: new_id("p"),
                 version: 1,
                 name: unique_name(profiles, &format!("{base} (copy)")),
-                rules: src
-                    .rules
-                    .iter()
-                    .map(|r| Rule {
-                        id: new_id("r"),
-                        ..r.clone()
-                    })
-                    .collect(),
+                services: Services {
+                    drive: DriveScope {
+                        rules: src
+                            .services
+                            .drive
+                            .rules
+                            .iter()
+                            .map(|r| Rule {
+                                id: new_id("r"),
+                                ..r.clone()
+                            })
+                            .collect(),
+                        ..src.services.drive.clone()
+                    },
+                },
                 created_at: now(),
                 updated_at: now(),
                 archived: false,
@@ -424,9 +544,7 @@ impl ProfileStore {
             id: old.id,
             name: old.name,
             default_length: old.default_length,
-            rules: old.rules,
-            allow_edits: old.allow_edits,
-            ask_before_edits: old.ask_before_edits,
+            services: old.services,
         })
         .await
     }
@@ -497,14 +615,21 @@ impl ProfileStore {
     }
 }
 
-/// The profiles, and whether any unrestricted ones were dropped.
-fn parse(bytes: &[u8]) -> Result<(Vec<Profile>, bool), String> {
+struct Parsed {
+    profiles: Vec<Profile>,
+    /// Unrestricted profiles were left out.
+    dropped: bool,
+    /// The file is version 1.
+    v1: bool,
+}
+
+fn parse(bytes: &[u8]) -> Result<Parsed, String> {
     #[derive(Deserialize)]
     struct Version {
         version: u32,
     }
     let v: Version = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-    if v.version != VERSION {
+    if v.version != VERSION && v.version != 1 {
         return Err(format!(
             "version {} isn't one this Gatehouse knows",
             v.version
@@ -518,7 +643,11 @@ fn parse(bytes: &[u8]) -> Result<(Vec<Profile>, bool), String> {
         dropped = list.len() != before;
     }
     let file: File = serde_json::from_value(raw).map_err(|e| e.to_string())?;
-    Ok((file.profiles, dropped))
+    Ok(Parsed {
+        profiles: file.profiles,
+        dropped,
+        v1: v.version == 1,
+    })
 }
 
 /// Every profile version in the history file. Lines that don't parse are
@@ -569,6 +698,11 @@ fn valid_name(name: &str) -> Result<String, ProfileError> {
         ));
     }
     Ok(name.to_owned())
+}
+
+fn valid_services(mut services: Services) -> Result<Services, ProfileError> {
+    services.drive.rules = valid_rules(std::mem::take(&mut services.drive.rules))?;
+    Ok(services)
 }
 
 fn valid_rules(rules: Vec<Rule>) -> Result<Vec<Rule>, ProfileError> {
@@ -640,9 +774,7 @@ mod tests {
             id: p.id.clone(),
             name: p.name.clone(),
             default_length: p.default_length,
-            rules: p.rules.clone(),
-            allow_edits: p.allow_edits,
-            ask_before_edits: p.ask_before_edits,
+            services: p.services.clone(),
         }
     }
 
@@ -699,7 +831,7 @@ mod tests {
         let mut e = edit(&p);
         e.name = "  Product research ".into();
         e.default_length = SessionLength::UntilSix;
-        e.rules = vec![
+        e.services.drive.rules = vec![
             rule("d", Effect::Include, &[]),
             rule("f", Effect::Exclude, &["d"]),
         ];
@@ -717,10 +849,14 @@ mod tests {
         assert_eq!(meta.permissions().mode() & 0o777, 0o600);
         let json: serde_json::Value =
             serde_json::from_slice(&std::fs::read(dir.path().join(FILE_NAME)).unwrap()).unwrap();
-        assert_eq!(json["version"], 1);
-        assert_eq!(json["profiles"][0]["default_length"], "until_18");
-        assert_eq!(json["profiles"][0]["rules"][1]["effect"], "exclude");
-        assert_eq!(json["profiles"][0]["rules"][1]["target_kind"], "folder");
+        assert_eq!(json["version"], 2);
+        let p0 = &json["profiles"][0];
+        assert_eq!(p0["default_length"], "until_18");
+        let drive = &p0["services"]["drive"];
+        assert_eq!(drive["rules"][1]["effect"], "exclude");
+        assert_eq!(drive["rules"][1]["target_kind"], "folder");
+        assert_eq!(drive["access"]["edits"], false);
+        assert!(p0.get("rules").is_none() && p0.get("allow_edits").is_none());
     }
 
     #[tokio::test]
@@ -729,14 +865,14 @@ mod tests {
         let s = store(&dir).await;
         let p = s.create().await.unwrap();
         let mut e = edit(&p);
-        e.rules = vec![
+        e.services.drive.rules = vec![
             rule("d", Effect::Include, &[]),
             rule("f", Effect::Include, &["d"]), // redundant
             rule("x", Effect::Exclude, &[]),    // excludes nothing
         ];
         let saved = s.save(e).await.unwrap();
-        assert_eq!(saved.rules.len(), 1);
-        assert_eq!(saved.rules[0].target_id, "d");
+        assert_eq!(saved.services.drive.rules.len(), 1);
+        assert_eq!(saved.services.drive.rules[0].target_id, "d");
     }
 
     #[tokio::test]
@@ -761,16 +897,16 @@ mod tests {
             (|e| e.name = "a\nb".into(), "line breaks"),
             (|e| e.name = "new profile 2".into(), "already a profile"),
             (
-                |e| e.rules = vec![rule("", Effect::Include, &[])],
+                |e| e.services.drive.rules = vec![rule("", Effect::Include, &[])],
                 "missing",
             ),
             (
-                |e| e.rules = vec![rule("a", Effect::Include, &["a"])],
+                |e| e.services.drive.rules = vec![rule("a", Effect::Include, &["a"])],
                 "inside itself",
             ),
             (
                 |e| {
-                    e.rules = (0..501)
+                    e.services.drive.rules = (0..501)
                         .map(|i| rule(&format!("t{i}"), Effect::Include, &[]))
                         .collect()
                 },
@@ -791,14 +927,17 @@ mod tests {
         let p = s.create().await.unwrap();
         let mut e = edit(&p);
         e.name = "Research".into();
-        e.rules = vec![rule("d", Effect::Include, &[])];
+        e.services.drive.rules = vec![rule("d", Effect::Include, &[])];
         let p = s.save(e).await.unwrap();
 
         let copy = s.duplicate(&p.id).await.unwrap();
         assert_eq!(copy.name, "Research (copy)");
         assert_ne!(copy.id, p.id);
-        assert_eq!(copy.rules[0].target_id, "d");
-        assert_ne!(copy.rules[0].id, p.rules[0].id);
+        assert_eq!(copy.services.drive.rules[0].target_id, "d");
+        assert_ne!(
+            copy.services.drive.rules[0].id,
+            p.services.drive.rules[0].id
+        );
         assert_eq!(s.duplicate(&p.id).await.unwrap().name, "Research (copy) 2");
     }
 
@@ -888,11 +1027,83 @@ mod tests {
         assert_eq!(s.history(&gone.id).await.len(), 3);
     }
 
+    /// A profile as Gatehouse 0.4 wrote it.
+    fn v1_profile(id: &str, version: u32, edits: bool) -> serde_json::Value {
+        serde_json::json!({
+            "id": id, "version": version, "name": format!("Old {id}"),
+            "allow_edits": edits, "ask_before_edits": false,
+            "default_length": "4h",
+            "rules": [rule("d", Effect::Include, &[])],
+            "created_at": "2026-11-01T09:00:00Z", "updated_at": "2026-11-02T09:00:00Z"
+        })
+    }
+
+    #[tokio::test]
+    async fn a_version_1_file_moves_to_version_2_with_a_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        let old = serde_json::to_vec_pretty(&serde_json::json!({
+            "version": 1,
+            "profiles": [v1_profile("p_a", 3, true)]
+        }))
+        .unwrap();
+        std::fs::write(&path, &old).unwrap();
+        // Its history, in the old shape too.
+        let history = dir.path().join(HISTORY_FILE_NAME);
+        let lines: Vec<String> = [v1_profile("p_a", 2, false), v1_profile("p_a", 3, true)]
+            .iter()
+            .map(|v| v.to_string())
+            .collect();
+        std::fs::write(&history, lines.join("\n") + "\n").unwrap();
+
+        let s = store(&dir).await;
+        let p = s.get("p_a").await.unwrap();
+        // Same version: the format changed, not the profile.
+        assert_eq!(p.version, 3);
+        assert_eq!(p.default_length, SessionLength::FourHours);
+        assert_eq!(p.services.drive.rules.len(), 1);
+        assert_eq!(
+            p.services.drive.access,
+            DriveAccess {
+                edits: true,
+                ask_before_edits: false
+            }
+        );
+        assert_eq!(std::fs::read(dir.path().join(V1_BACKUP_NAME)).unwrap(), old);
+        let json: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(json["version"], 2);
+        assert_eq!(
+            json["profiles"][0]["services"]["drive"]["access"]["edits"],
+            true
+        );
+        // Old history lines still read, and nothing was appended for them.
+        let h = s.history("p_a").await;
+        assert_eq!(h.iter().map(|p| p.version).collect::<Vec<_>>(), [3, 2]);
+        assert!(!h[1].services.drive.access.edits);
+        assert_eq!(
+            std::fs::read_to_string(&history).unwrap().lines().count(),
+            2
+        );
+        // Restoring an old-shape version works, as a new version.
+        let r = s.restore("p_a", 2).await.unwrap();
+        assert_eq!((r.version, r.services.drive.access.edits), (4, false));
+
+        // The next start leaves the backup alone.
+        drop(s);
+        std::fs::write(dir.path().join(V1_BACKUP_NAME), b"kept").unwrap();
+        let _ = store(&dir).await;
+        assert_eq!(
+            std::fs::read(dir.path().join(V1_BACKUP_NAME)).unwrap(),
+            b"kept"
+        );
+    }
+
     #[tokio::test]
     async fn an_unreadable_file_is_never_overwritten() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(FILE_NAME);
-        for bad in [&b"{not json"[..], br#"{"version": 2, "profiles": []}"#] {
+        for bad in [&b"{not json"[..], br#"{"version": 3, "profiles": []}"#] {
             std::fs::write(&path, bad).unwrap();
             let s = store(&dir).await;
             let list = s.list().await;
@@ -927,17 +1138,17 @@ mod tests {
         let same = s.save(edit(&p)).await.unwrap();
         assert_eq!((same.version, &same.updated_at), (1, &p.updated_at));
         let mut e = edit(&p);
-        e.rules = vec![rule("f1", Effect::Include, &[])];
+        e.services.drive.rules = vec![rule("f1", Effect::Include, &[])];
         let v2 = s.save(e).await.unwrap();
         assert_eq!(v2.version, 2);
         let mut e = edit(&v2);
-        e.allow_edits = true;
+        e.services.drive.access.edits = true;
         let v3 = s.save(e).await.unwrap();
         assert_eq!(v3.version, 3);
         let h = s.history(&p.id).await;
         assert_eq!(h.iter().map(|p| p.version).collect::<Vec<_>>(), [3, 2, 1]);
         assert_eq!(h[1], v2);
-        assert!(h[2].rules.is_empty());
+        assert!(h[2].services.drive.rules.is_empty());
         // The file is private and only ever appended to.
         use std::os::unix::fs::PermissionsExt;
         let meta = std::fs::metadata(dir.path().join(HISTORY_FILE_NAME)).unwrap();
@@ -955,15 +1166,18 @@ mod tests {
         let s = store(&dir).await;
         let p = s.create().await.unwrap();
         let mut e = edit(&p);
-        e.rules = vec![rule("f1", Effect::Include, &[])];
+        e.services.drive.rules = vec![rule("f1", Effect::Include, &[])];
         e.name = "Research".into();
         let v2 = s.save(e).await.unwrap();
         let mut e = edit(&v2);
-        e.rules = vec![rule("f2", Effect::Include, &[])];
+        e.services.drive.rules = vec![rule("f2", Effect::Include, &[])];
         s.save(e).await.unwrap();
         let v4 = s.restore(&p.id, 2).await.unwrap();
         assert_eq!(v4.version, 4);
-        assert_eq!((v4.rules.clone(), v4.name.clone()), (v2.rules, v2.name));
+        assert_eq!(
+            (v4.services.drive.rules.clone(), v4.name.clone()),
+            (v2.services.drive.rules, v2.name)
+        );
         assert_eq!(s.get(&p.id).await, Some(v4));
         assert_eq!(s.history(&p.id).await.len(), 4);
         assert_eq!(s.restore(&p.id, 9).await, Err(ProfileError::NoSuchVersion));
@@ -1000,7 +1214,7 @@ mod tests {
         std::fs::remove_file(&hist).unwrap();
         std::fs::create_dir(&hist).unwrap();
         let mut e = edit(&p);
-        e.allow_edits = true;
+        e.services.drive.access.edits = true;
         let v2 = s.save(e).await.unwrap();
         assert_eq!(v2.version, 2);
         std::fs::remove_dir(&hist).unwrap();
@@ -1009,7 +1223,7 @@ mod tests {
         let s = store(&dir).await;
         assert_eq!(history_lines(&dir), [(p.id.clone(), 2)]);
         let mut e = edit(&v2);
-        e.allow_edits = false;
+        e.services.drive.access.edits = false;
         assert_eq!(s.save(e).await.unwrap().version, 3);
     }
 }

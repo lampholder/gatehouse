@@ -5,7 +5,7 @@ use crate::drive::FOLDER_MIME;
 use crate::drive::fake::{self, FakeDrive};
 use crate::drive::{SearchScope, SheetTab};
 use crate::policy::{Effect, Rule, TargetKind};
-use crate::profiles::{ProfileEdit, SessionLength};
+use crate::profiles::{ProfileEdit, Services, SessionLength};
 use crate::session::Clock;
 use crate::state::GoogleStatus;
 use chrono::{DateTime, Duration, Local, TimeZone, Utc};
@@ -179,9 +179,7 @@ impl T {
                 id: p.id,
                 name: name.into(),
                 default_length: SessionLength::Hour,
-                rules,
-                allow_edits: edits.is_some(),
-                ask_before_edits: edits.unwrap_or(true),
+                services: Services::drive_only(rules, edits.is_some(), edits.unwrap_or(true)),
             })
             .await
             .unwrap()
@@ -346,9 +344,7 @@ async fn saved_changes_apply_on_the_next_call() {
             id: p.id,
             name: "Research".into(),
             default_length: SessionLength::Hour,
-            rules: vec![],
-            allow_edits: false,
-            ask_before_edits: true,
+            services: Services::default(),
         })
         .await
         .unwrap();
@@ -892,19 +888,21 @@ async fn page_tokens_only_work_where_they_were_given() {
             id: p.id.clone(),
             name: "Work".into(),
             default_length: SessionLength::Hour,
-            rules: {
-                let mut r = work();
-                r.push(rule(
-                    "f-c",
-                    TargetKind::Folder,
-                    Effect::Exclude,
-                    "Work › A › B › C",
-                    &["f-work", "f-a", "f-b"],
-                ));
-                r
-            },
-            allow_edits: false,
-            ask_before_edits: true,
+            services: Services::drive_only(
+                {
+                    let mut r = work();
+                    r.push(rule(
+                        "f-c",
+                        TargetKind::Folder,
+                        Effect::Exclude,
+                        "Work › A › B › C",
+                        &["f-work", "f-a", "f-b"],
+                    ));
+                    r
+                },
+                false,
+                true,
+            ),
         })
         .await
         .unwrap();

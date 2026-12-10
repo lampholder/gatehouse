@@ -727,3 +727,33 @@ M4b, as spec 5.5.
   the panel code.
 - Not checked on a Mac: over a full-screen app, on a normal desktop,
   Escape and Tab, clicking away hides it, and a waiting change opening it.
+
+## J0: services (Jira handoff, part one)
+
+The groundwork for Jira (`JIRA-HANDOFF.md` section 2), with Drive the only
+service. Nothing changes for Claude except the tool names, and nothing in
+the window except the service tab bar.
+
+- **Service trait.** `gate.rs` keeps what every call shares: the session
+  check, stamps and the audit log. Drive's tools moved to `gate/drive.rs`,
+  with `search`, `write` and `markdown` under it, unchanged. The gate sends
+  each call to the service its name starts with. Services are compiled in:
+  `Gate::services()` lists them. `risk` and `validate` from the handoff's
+  sketch come with J3, when there's something for them to do.
+- **Tool names.** The Drive tools are `drive_list_roots`, `drive_list_folder`,
+  `drive_search`, `drive_get_metadata`, `drive_read_file`, `drive_edit_doc`,
+  `drive_write_sheet`, `drive_replace_text_file` and `drive_create_file`.
+  `gatehouse_status` stays as it is, and gives a line per service. The old
+  names are unknown tools now. Activity reads entries under either name.
+- **Profile format 2.** Drive's rules and edit settings moved under
+  `services.drive` (`rules`, `access.edits`, `access.ask_before_edits`). A
+  version 1 `profiles.json` is copied to `profiles.v1.json` and rewritten
+  at start-up. Profile versions don't change: the format moved, not the
+  profile. History lines aren't rewritten; both shapes read the same, so
+  old versions still open and restore.
+- **Service tabs.** The editor has a tab per service, with a count ("5
+  rules"), and "Add a service", which says more are planned.
+- Not in J0: the `service` field on audit entries (it comes with Activity's
+  service filters in J5) and the header summary naming services.
+- Not checked on a Mac yet: that an existing `profiles.json` moves to
+  version 2 with its backup, and the tab bar in light and dark.

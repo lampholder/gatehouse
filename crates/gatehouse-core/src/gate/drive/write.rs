@@ -121,7 +121,7 @@ fn find_all(hay: &[char], needle: &[char]) -> Vec<usize> {
 impl DriveService {
     /// Checks 1 to 4 for an existing item, or for the folder of a new one.
     async fn clear_write(&self, ctx: &Ctx, id: &str) -> Result<Cleared, Done> {
-        if !ctx.profile.allow_edits {
+        if !ctx.profile.services.drive.access.edits {
             return Err(Done::error(EDITS_OFF, "deny", Some("edits_off")).with_ids(&[id]));
         }
         let snap = self.core.snapshot();
@@ -182,7 +182,7 @@ impl DriveService {
         view: ChangeView,
         ids: &[&str],
     ) -> Result<bool, Done> {
-        if !ctx.profile.ask_before_edits {
+        if !ctx.profile.services.drive.access.ask_before_edits {
             return Ok(false);
         }
         let key = approvals::key(&ctx.profile.id, tool, args);
@@ -402,7 +402,7 @@ impl DriveService {
         );
         view.link = file.web_view_link.clone();
         view.added = Some(approvals::preview(&a.content));
-        if ctx.profile.ask_before_edits
+        if ctx.profile.services.drive.access.ask_before_edits
             && let Ok(old) = self.resolver.api().download(&file.id, DOWNLOAD_CAP).await
         {
             view.removed = Some(approvals::preview(&String::from_utf8_lossy(&old.bytes)));

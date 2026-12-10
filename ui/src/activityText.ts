@@ -7,6 +7,12 @@ export type Filter = "all" | "allowed" | "changes" | "blocked" | "sessions";
 /** The tools that change Drive (phase 6). */
 export const EDIT_TOOLS = ["edit_doc", "write_sheet", "replace_text_file", "create_file"];
 
+/**
+ * A Drive tool's name without its service prefix: "drive_read_file" and
+ * "read_file" (logged before tools had prefixes) both give "read_file".
+ */
+export const driveTool = (tool: string | null | undefined): string => (tool ?? "").replace(/^drive_/, "");
+
 export const FILTERS: { value: Filter; label: string }[] = [
   { value: "all", label: "All" },
   { value: "allowed", label: "Allowed" },
@@ -22,7 +28,7 @@ export function matches(a: Activity, f: Filter): boolean {
     case "allowed":
       return a.event === "tool_call" && a.decision === "allow";
     case "changes":
-      return a.event === "tool_call" && EDIT_TOOLS.includes(a.tool ?? "");
+      return a.event === "tool_call" && EDIT_TOOLS.includes(driveTool(a.tool));
     case "blocked":
       return a.event === "tool_call" && a.decision !== "allow";
     case "sessions":
@@ -47,8 +53,8 @@ export function pill(a: Activity): string {
   if (a.event === "tool_call") {
     switch (a.decision) {
       case "allow":
-        if (EDIT_TOOLS.includes(a.tool ?? "")) return a.reason === "approved_by_user" ? "Changed · you allowed" : "Changed";
-        return a.tool === "list_folder" && n(a, "hidden") > 0 ? `Allowed · ${n(a, "hidden")} hidden` : "Allowed";
+        if (EDIT_TOOLS.includes(driveTool(a.tool))) return a.reason === "approved_by_user" ? "Changed · you allowed" : "Changed";
+        return driveTool(a.tool) === "list_folder" && n(a, "hidden") > 0 ? `Allowed · ${n(a, "hidden")} hidden` : "Allowed";
       case "pending":
         return "Waiting for you";
       case "filtered":
@@ -155,7 +161,7 @@ function toolTarget(a: Activity): { title: string; sub: string } {
       : a.reason === "needs_sign_in"
         ? "Google sign-in needed"
         : null;
-  switch (a.tool) {
+  switch (driveTool(a.tool)) {
     case "list_roots":
       return { title: "Top-level folders", sub: refused ?? `${n(a, "returned")} returned` };
     case "search": {
@@ -207,7 +213,7 @@ const REASONS: Record<string, string> = {
 /** The detail panel's "Why", in plain words. */
 export function why(a: Activity, profiles: Profile[]): string {
   if (a.event !== "tool_call") return target(a).sub;
-  const rule = profiles.find((p) => p.id === a.profile_id)?.rules.find((r) => r.id === a.rule_id);
+  const rule = profiles.find((p) => p.id === a.profile_id)?.services.drive.rules.find((r) => r.id === a.rule_id);
   if (a.reason === "rule_include" && a.rule_id) {
     return rule
       ? `Matched rule: include ${rule.display_path}.`
@@ -230,8 +236,8 @@ export function why(a: Activity, profiles: Profile[]): string {
     return rule ? `You allowed it. In the profile through: include ${rule.display_path}.` : "You allowed it.";
   }
   if (a.decision === "allow") {
-    if (a.tool === "search") return "Every result was in the profile.";
-    if (a.tool === "list_roots") return "The include rules in the live profile.";
+    if (driveTool(a.tool) === "search") return "Every result was in the profile.";
+    if (driveTool(a.tool) === "list_roots") return "The include rules in the live profile.";
     return "In the live profile.";
   }
   return (a.reason && REASONS[a.reason]) ?? "Something went wrong answering this call.";

@@ -112,7 +112,7 @@ export function Sidebar({
         {active.length === 0 && (
           <p className="gh-live-sub">No profiles yet. Press + to choose what Claude can see.</p>
         )}
-        {active.map((p) => link(p, p.id === liveId ? `Live · ${access(p.allow_edits)}` : sidebarLine(p)))}
+        {active.map((p) => link(p, p.id === liveId ? `Live · ${access(p.services.drive.access.edits)}` : sidebarLine(p)))}
         {archived.length > 0 && (
           <>
             <button

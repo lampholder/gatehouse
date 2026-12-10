@@ -108,7 +108,11 @@ impl DriveService {
                 None,
             ));
         }
-        match self.resolver.resolve(&ctx.profile.rules, id).await {
+        match self
+            .resolver
+            .resolve(&ctx.profile.services.drive.rules, id)
+            .await
+        {
             Ok(Outcome::Allowed { file, by }) => Ok((file, by)),
             Ok(Outcome::Denied(reason)) => Err(Done::denied(id, &reason)),
             Ok(Outcome::ShortcutOutside(reason)) => {
@@ -121,6 +125,8 @@ impl DriveService {
     async fn list_roots(&self, ctx: &Ctx) -> Done {
         let roots: Vec<Value> = ctx
             .profile
+            .services
+            .drive
             .rules
             .iter()
             .filter(|r| r.effect == Effect::Include)
@@ -137,7 +143,13 @@ impl DriveService {
                 })
             })
             .map(|mut v: Value| {
-                if let Some(r) = ctx.profile.rules.iter().find(|r| r.target_id == v["id"])
+                if let Some(r) = ctx
+                    .profile
+                    .services
+                    .drive
+                    .rules
+                    .iter()
+                    .find(|r| r.target_id == v["id"])
                     && r.via_shortcut
                 {
                     v["path_note"] = json!(
@@ -150,6 +162,8 @@ impl DriveService {
             .collect();
         let excluded = ctx
             .profile
+            .services
+            .drive
             .rules
             .iter()
             .filter(|r| r.effect == Effect::Exclude)
@@ -189,7 +203,7 @@ impl DriveService {
             Ok(p) => p,
             Err(e) => return drive_done(e).with_ids(&[id]),
         };
-        let excluded: HashSet<&str> = exclusions(&ctx.profile.rules);
+        let excluded: HashSet<&str> = exclusions(&ctx.profile.services.drive.rules);
         let mut hidden = 0u32;
         let mut items: Vec<Value> = Vec::new();
         for f in &page.files {
@@ -205,7 +219,7 @@ impl DriveService {
             // target is too.
             match self
                 .resolver
-                .resolve_meta(&ctx.profile.rules, f.clone())
+                .resolve_meta(&ctx.profile.services.drive.rules, f.clone())
                 .await
             {
                 Ok(Outcome::Allowed { .. }) => items.push(item_json(f)),
@@ -228,7 +242,11 @@ impl DriveService {
     async fn get_metadata(&self, ctx: &Ctx, id: &str) -> Done {
         match self.check(ctx, id).await {
             Ok((file, by)) => {
-                let body = pretty(&metadata_json(&file, &ctx.profile.rules, &by));
+                let body = pretty(&metadata_json(
+                    &file,
+                    &ctx.profile.services.drive.rules,
+                    &by,
+                ));
                 Done::ok(body, &by, vec![file.id.clone()]).named(&file.name)
             }
             Err(d) => d,
@@ -275,7 +293,11 @@ impl DriveService {
         let (text, notes) = match read {
             Ok(Some(x)) => x,
             Ok(None) => {
-                let meta = pretty(&metadata_json(&file, &ctx.profile.rules, &by));
+                let meta = pretty(&metadata_json(
+                    &file,
+                    &ctx.profile.services.drive.rules,
+                    &by,
+                ));
                 let mut d = Done::ok(format!("{UNSUPPORTED}\n{meta}"), &by, vec![file.id.clone()])
                     .named(&file.name);
                 d.reason = Some("unsupported_type");
@@ -432,11 +454,15 @@ impl Service for DriveService {
     }
 
     fn in_profile(&self, p: &Profile) -> bool {
-        p.rules.iter().any(|r| r.effect == Effect::Include)
+        p.services
+            .drive
+            .rules
+            .iter()
+            .any(|r| r.effect == Effect::Include)
     }
 
     fn writes(&self, p: &Profile) -> bool {
-        p.allow_edits
+        p.services.drive.access.edits
     }
 
     fn session_changed(&self) {
@@ -452,7 +478,11 @@ impl Service for DriveService {
             lines.push(format!(
                 "{}: {}",
                 self.display_name(),
-                match (self.in_profile(p), p.allow_edits, p.ask_before_edits) {
+                match (
+                    self.in_profile(p),
+                    p.services.drive.access.edits,
+                    p.services.drive.access.ask_before_edits
+                ) {
                     (false, _, _) => "not in this profile",
                     (true, false, _) => "read-only",
                     (true, true, true) =>
@@ -473,7 +503,7 @@ impl Service for DriveService {
             GoogleStatus::SignedOut | GoogleStatus::NotConfigured => "not signed in".to_owned(),
         };
         lines.push(format!("Google account: {account}"));
-        if live.is_some_and(|p| p.allow_edits) && !snap.google_can_edit {
+        if live.is_some_and(|p| p.services.drive.access.edits) && !snap.google_can_edit {
             lines.push(
                 "Edits: Gatehouse doesn't have edit access to Google yet; the user can give it in Gatehouse."
                     .to_owned(),

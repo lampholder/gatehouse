@@ -380,9 +380,11 @@ mod tests {
             id: p.id.clone(),
             name: p.name.clone(),
             default_length: p.default_length,
-            rules: p.rules.clone(),
-            allow_edits: edits,
-            ask_before_edits: true,
+            services: crate::profiles::Services::drive_only(
+                p.services.drive.rules.clone(),
+                edits,
+                true,
+            ),
         };
         let saves = |s: &Services| {
             s.audit
@@ -399,10 +401,10 @@ mod tests {
         assert_eq!(saves(&s), [(Some(2), None)]);
         assert_eq!(s.sessions.current().unwrap().profile_version, 2);
         let v3 = s.restore_profile(&p.id, 1).await.unwrap();
-        assert_eq!((v3.version, v3.allow_edits), (3, false));
+        assert_eq!((v3.version, v3.services.drive.access.edits), (3, false));
         assert_eq!(saves(&s)[0], (Some(3), Some("restored_v1".into())));
         assert_eq!(s.sessions.current().unwrap().profile_version, 3);
-        assert!(v2.allow_edits);
+        assert!(v2.services.drive.access.edits);
     }
 
     #[tokio::test]
