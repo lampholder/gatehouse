@@ -11,18 +11,33 @@
 >   "Everything I can open" profile in the screenshots.
 > - **Jira comments are allowed.** The "never comments" rule is about Google
 >   Drive comments.
-> - **Service desk comments** go through the service desk API with
->   `public: false`, then are read back as in 4.4. A comment that turned out
->   public may already have emailed the customer, so deleting it isn't enough
->   on its own. **No replies to customers at all** (Q4): drop that option.
+> - **Service desk comments** go through the service desk API,
+>   `POST /rest/servicedeskapi/request/{key}/comment` with `public: false`,
+>   then are read back as in 4.4. A comment that turned out public may
+>   already have emailed the customer, so deleting it isn't enough on its
+>   own. The endpoint takes OAuth 2.0 tokens: scope `write:servicedesk-request`,
+>   which joins `write:jira-work` when comments are first turned on. It's
+>   "not exempt from app access rules", so an organisation's data security
+>   policy can block it; treat that as a refusal, never a reason to fall back
+>   to the plain Jira comment endpoint. **No replies to customers at all**
+>   (Q4): drop that option.
 > - **Existing profiles may turn red** under the combined rating. Ship it and
 >   see how it feels.
 > - **Integration (`app`) authors count as outsiders**, as written.
 > - **Q2:** custom fields are needed, all of them. **Q3:** one site. **Q5:**
 >   explicitly included items only. **Q1** is still open.
-> - **Sign-in (section 3):** Atlassian doesn't document PKCE for Jira Cloud
->   OAuth 2.0 (3LO) apps. Check strictly that `state` matches; that's the
->   defence against another local program taking the fixed callback port.
+> - **Sign-in (section 3), checked against Atlassian's OAuth 2.0 (3LO) page:**
+>   - No PKCE: the page describes only the client-secret code flow. So
+>     `state` is the defence against another local program taking the fixed
+>     callback port: random, single use, checked exactly. Atlassian calls it
+>     "required for security".
+>   - The `redirect_uri` must match the callback URL set in the developer
+>     console; the page doesn't mention localhost.
+>   - Refresh tokens rotate, and each new one invalidates the last. Reusing
+>     an old one more than 10 minutes later counts as a breach. So refresh
+>     one at a time (never two refreshes at once), and save the new token
+>     before using the access token. They expire after 90 days unused.
+>   - Apps are private by default: only their owner can authorise them.
 
 This adds **Jira** as a second service, and restructures Gatehouse so more services can be added later without another rewrite. It builds on `HANDOFF.md`, `ICON-HANDOFF.md` and `DARK-MODE-HANDOFF.md`; everything in those still applies unless this file says otherwise.
 
