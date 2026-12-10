@@ -18,18 +18,22 @@ use tauri_nspanel::objc2::rc::Retained;
 use tauri_nspanel::objc2::runtime::AnyObject;
 use tauri_nspanel::objc2::{class, msg_send};
 use tauri_nspanel::objc2_foundation::{NSEdgeInsets, NSPoint, NSRect};
-use tauri_nspanel::{
-    CollectionBehavior, ManagerExt, PanelLevel, StyleMask, WebviewWindowExt, tauri_panel,
-};
+use tauri_nspanel::{CollectionBehavior, ManagerExt, PanelLevel, StyleMask, WebviewWindowExt};
 
-tauri_panel! {
-    panel!(TrayPanel {
-        config: {
-            can_become_key_window: true,
-            can_become_main_window: false,
-            is_floating_panel: true
-        }
-    })
+use class::TrayPanel;
+
+/// `tauri_panel!` adds its own `use` lines (`msg_send`, `NSRect`…) to the
+/// module it's called in, so it gets a module to itself.
+mod class {
+    tauri_nspanel::tauri_panel! {
+        panel!(TrayPanel {
+            config: {
+                can_become_key_window: true,
+                can_become_main_window: false,
+                is_floating_panel: true
+            }
+        })
+    }
 }
 
 /// Turns the tray window into the panel. Once, from setup. If it fails, the
