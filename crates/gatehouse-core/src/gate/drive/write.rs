@@ -19,7 +19,9 @@ use gatehouse_shared::tools::{limits, names};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{Ctx, DOC_MIME, DOWNLOAD_CAP, Done, Gate, SHEET_MIME, drive_done, pretty, sheets_text};
+use super::{
+    Ctx, DOC_MIME, DOWNLOAD_CAP, Done, DriveService, SHEET_MIME, drive_done, pretty, sheets_text,
+};
 use crate::approvals::{self, ChangeView, Verdict};
 use crate::drive::{Cell, DocText, DriveFile, NewFile, SheetTab};
 use crate::policy::AllowedBy;
@@ -116,7 +118,7 @@ fn find_all(hay: &[char], needle: &[char]) -> Vec<usize> {
         .collect()
 }
 
-impl Gate {
+impl DriveService {
     /// Checks 1 to 4 for an existing item, or for the folder of a new one.
     async fn clear_write(&self, ctx: &Ctx, id: &str) -> Result<Cleared, Done> {
         if !ctx.profile.allow_edits {

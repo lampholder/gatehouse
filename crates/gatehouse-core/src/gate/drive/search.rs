@@ -21,7 +21,7 @@ use super::*;
 use crate::drive::PARENTS_PER_QUERY;
 
 /// Folders walked under one root, at most.
-pub(super) const MAX_FOLDERS: usize = 2000;
+pub(in crate::gate) const MAX_FOLDERS: usize = 2000;
 /// A folder tree older than this is walked again.
 const TREE_TTL: Duration = Duration::from_secs(10 * 60);
 /// Drive calls one `search` call makes for results (walks not counted).
@@ -29,7 +29,7 @@ const MAX_CALLS: usize = 10;
 /// Files included on their own that one search looks at.
 pub(super) const MAX_FILE_ROOTS: usize = 20;
 
-pub(super) const BAD_TOKEN: &str =
+pub(in crate::gate) const BAD_TOKEN: &str =
     "[Gatehouse] The page token isn't valid any more. Run the search again.";
 
 /// What search keeps for one session.
@@ -95,7 +95,7 @@ struct Buffer {
     next: Option<String>,
 }
 
-impl Gate {
+impl DriveService {
     pub(super) fn clear_search(&self) {
         *self.search.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }

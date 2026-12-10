@@ -1,4 +1,5 @@
-//! The static MCP tool list (spec 6.1).
+//! The static MCP tool list (spec 6.1). Every service's tools are named
+//! `<service>_…`; only `gatehouse_status` isn't.
 //!
 //! The list doesn't depend on the active profile, so switching profiles never
 //! needs `tools/list_changed`. Both the app and the sidecar's fallback server
@@ -13,18 +14,40 @@ use serde_json::{Value, json};
 /// Tool names, so callers can match without string typos.
 pub mod names {
     pub const GATEHOUSE_STATUS: &str = "gatehouse_status";
-    pub const LIST_ROOTS: &str = "list_roots";
-    pub const LIST_FOLDER: &str = "list_folder";
-    pub const SEARCH: &str = "search";
-    pub const GET_METADATA: &str = "get_metadata";
-    pub const READ_FILE: &str = "read_file";
-    pub const EDIT_DOC: &str = "edit_doc";
-    pub const WRITE_SHEET: &str = "write_sheet";
-    pub const REPLACE_TEXT_FILE: &str = "replace_text_file";
-    pub const CREATE_FILE: &str = "create_file";
+    pub const LIST_ROOTS: &str = "drive_list_roots";
+    pub const LIST_FOLDER: &str = "drive_list_folder";
+    pub const SEARCH: &str = "drive_search";
+    pub const GET_METADATA: &str = "drive_get_metadata";
+    pub const READ_FILE: &str = "drive_read_file";
+    pub const EDIT_DOC: &str = "drive_edit_doc";
+    pub const WRITE_SHEET: &str = "drive_write_sheet";
+    pub const REPLACE_TEXT_FILE: &str = "drive_replace_text_file";
+    pub const CREATE_FILE: &str = "drive_create_file";
 
     /// The tools that change Drive.
     pub const EDITS: &[&str] = &[EDIT_DOC, WRITE_SHEET, REPLACE_TEXT_FILE, CREATE_FILE];
+
+    /// Every Drive tool.
+    pub const DRIVE: &[&str] = &[
+        LIST_ROOTS,
+        LIST_FOLDER,
+        SEARCH,
+        GET_METADATA,
+        READ_FILE,
+        EDIT_DOC,
+        WRITE_SHEET,
+        REPLACE_TEXT_FILE,
+        CREATE_FILE,
+    ];
+
+    /// The service a tool belongs to: the part of its name before the
+    /// first `_`. `None` for `gatehouse_status`.
+    pub fn service_of(tool: &str) -> Option<&str> {
+        if tool == GATEHOUSE_STATUS {
+            return None;
+        }
+        tool.split_once('_').map(|(service, _)| service)
+    }
 }
 
 /// Limits from spec 6.1 and Q3.
@@ -60,7 +83,9 @@ fn edits(destructive: bool) -> Value {
     })
 }
 
-const EDIT_NOTE: &str = " Works only when the active profile allows edits, and only on files     in it. The user may have to approve the change in Gatehouse first: if the reply says it's     waiting, call again with exactly the same arguments.";
+const EDIT_NOTE: &str = " Works only when the active profile allows Drive edits, and only on \
+    files in it. The user may have to approve the change in Gatehouse first: if the reply says \
+    it's waiting, call again with exactly the same arguments.";
 
 fn id_prop(what: &str) -> Value {
     json!({ "type": "string", "description": what, "pattern": "^[A-Za-z0-9_-]{1,256}$" })
@@ -84,8 +109,9 @@ pub fn tool_list() -> Vec<Value> {
         json!({
             "name": names::GATEHOUSE_STATUS,
             "title": "Gatehouse status",
-            "description": "Shows which Gatehouse profile is active, its access level, when the \
-                session ends and which Google account is signed in. Works when no session is active.",
+            "description": "Shows which Gatehouse profile is active, the services it includes and \
+                its access in each, when the session ends, and which accounts Gatehouse is \
+                signed in with. Works when no session is active.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
             "annotations": read_only()
         }),
@@ -93,7 +119,7 @@ pub fn tool_list() -> Vec<Value> {
             "name": names::LIST_ROOTS,
             "title": "List entry points",
             "description": "Lists the drives, folders and files the active profile includes, as \
-                starting points for list_folder and read_file.",
+                starting points for drive_list_folder and drive_read_file.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
             "annotations": read_only()
         }),
@@ -102,7 +128,7 @@ pub fn tool_list() -> Vec<Value> {
             "title": "List a folder",
             "description": "Lists the children of a folder or shared drive the active profile \
                 allows. Items the profile excludes are left out. A folder \
-                that's only partly included can't be listed; use list_roots instead. A \
+                that's only partly included can't be listed; use drive_list_roots instead. A \
                 shortcut whose target is outside the profile is marked resolvable: false. Each \
                 item has Drive's webViewLink, to give the user.",
             "inputSchema": {
@@ -284,7 +310,7 @@ mod tests {
                     tool["description"]
                         .as_str()
                         .unwrap()
-                        .contains("allows edits")
+                        .contains("allows Drive edits")
                 );
             }
         }
@@ -302,6 +328,20 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn every_tool_but_status_is_named_for_its_service() {
+        for tool in tool_list() {
+            let name = tool["name"].as_str().unwrap();
+            if name == names::GATEHOUSE_STATUS {
+                assert_eq!(names::service_of(name), None);
+                continue;
+            }
+            assert_eq!(names::service_of(name), Some("drive"), "{name}");
+            assert!(names::DRIVE.contains(&name), "{name}");
+        }
+        assert_eq!(names::DRIVE.len(), tool_list().len() - 1);
     }
 
     #[test]

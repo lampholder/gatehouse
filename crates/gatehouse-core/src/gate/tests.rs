@@ -1,10 +1,16 @@
+use super::drive::*;
 use super::*;
 use crate::audit::{Activity, AuditLog};
 use crate::drive::FOLDER_MIME;
 use crate::drive::fake::{self, FakeDrive};
+use crate::drive::{SearchScope, SheetTab};
+use crate::policy::{Effect, Rule, TargetKind};
 use crate::profiles::{ProfileEdit, SessionLength};
 use crate::session::Clock;
+use crate::state::GoogleStatus;
 use chrono::{DateTime, Duration, Local, TimeZone, Utc};
+use serde_json::{Value, json};
+use std::collections::HashSet;
 
 /// Product (shared drive)
 ///   Roadmap/   Q1 themes (doc), Budget (sheet), Pricing/ (excluded) → Price book
@@ -1571,7 +1577,7 @@ async fn a_doc_is_changed_in_place() {
     );
     let status = t.call(names::GATEHOUSE_STATUS, json!({})).await.text;
     assert!(
-        status.contains("Access: read and edit (changes go ahead without asking)"),
+        status.contains("Google Drive: read and edit (changes go ahead without asking)"),
         "{status}"
     );
 }
@@ -1698,7 +1704,7 @@ async fn a_change_waits_for_the_users_allow() {
     let v = t.core.snapshot().approvals[0].clone();
     assert_eq!(
         (v.tool.as_str(), v.target.as_str()),
-        ("edit_doc", "Q1 themes")
+        (names::EDIT_DOC, "Q1 themes")
     );
     assert_eq!(
         (v.removed.as_deref(), v.added.as_deref()),
