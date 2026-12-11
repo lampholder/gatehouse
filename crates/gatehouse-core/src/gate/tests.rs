@@ -1,10 +1,16 @@
+use super::drive::*;
 use super::*;
 use crate::audit::{Activity, AuditLog};
 use crate::drive::FOLDER_MIME;
 use crate::drive::fake::{self, FakeDrive};
-use crate::profiles::{ProfileEdit, SessionLength};
+use crate::drive::{SearchScope, SheetTab};
+use crate::policy::{Effect, Rule, TargetKind};
+use crate::profiles::{ProfileEdit, Services, SessionLength};
 use crate::session::Clock;
+use crate::state::GoogleStatus;
 use chrono::{DateTime, Duration, Local, TimeZone, Utc};
+use serde_json::{Value, json};
+use std::collections::HashSet;
 
 /// Product (shared drive)
 ///   Roadmap/   Q1 themes (doc), Budget (sheet), Pricing/ (excluded) → Price book
@@ -173,9 +179,7 @@ impl T {
                 id: p.id,
                 name: name.into(),
                 default_length: SessionLength::Hour,
-                rules,
-                allow_edits: edits.is_some(),
-                ask_before_edits: edits.unwrap_or(true),
+                services: Services::drive_only(rules, edits.is_some(), edits.unwrap_or(true)),
             })
             .await
             .unwrap()
@@ -340,9 +344,7 @@ async fn saved_changes_apply_on_the_next_call() {
             id: p.id,
             name: "Research".into(),
             default_length: SessionLength::Hour,
-            rules: vec![],
-            allow_edits: false,
-            ask_before_edits: true,
+            services: Services::default(),
         })
         .await
         .unwrap();
@@ -886,19 +888,21 @@ async fn page_tokens_only_work_where_they_were_given() {
             id: p.id.clone(),
             name: "Work".into(),
             default_length: SessionLength::Hour,
-            rules: {
-                let mut r = work();
-                r.push(rule(
-                    "f-c",
-                    TargetKind::Folder,
-                    Effect::Exclude,
-                    "Work › A › B › C",
-                    &["f-work", "f-a", "f-b"],
-                ));
-                r
-            },
-            allow_edits: false,
-            ask_before_edits: true,
+            services: Services::drive_only(
+                {
+                    let mut r = work();
+                    r.push(rule(
+                        "f-c",
+                        TargetKind::Folder,
+                        Effect::Exclude,
+                        "Work › A › B › C",
+                        &["f-work", "f-a", "f-b"],
+                    ));
+                    r
+                },
+                false,
+                true,
+            ),
         })
         .await
         .unwrap();
@@ -1571,7 +1575,7 @@ async fn a_doc_is_changed_in_place() {
     );
     let status = t.call(names::GATEHOUSE_STATUS, json!({})).await.text;
     assert!(
-        status.contains("Access: read and edit (changes go ahead without asking)"),
+        status.contains("Google Drive: read and edit (changes go ahead without asking)"),
         "{status}"
     );
 }
@@ -1698,7 +1702,7 @@ async fn a_change_waits_for_the_users_allow() {
     let v = t.core.snapshot().approvals[0].clone();
     assert_eq!(
         (v.tool.as_str(), v.target.as_str()),
-        ("edit_doc", "Q1 themes")
+        (names::EDIT_DOC, "Q1 themes")
     );
     assert_eq!(
         (v.removed.as_deref(), v.added.as_deref()),

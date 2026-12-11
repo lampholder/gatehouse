@@ -88,8 +88,10 @@ In the repository: Settings → Environments → **New environment** named
 | `APPLE_TEAM_ID` | Your Team ID | Yes |
 | `GOOGLE_CLIENT_ID` | The OAuth client ID (`….apps.googleusercontent.com`) | No |
 | `GOOGLE_CLIENT_SECRET` | The OAuth client secret | No |
+| `ATLASSIAN_CLIENT_ID` | The Atlassian OAuth 2.0 (3LO) app's client ID | No |
+| `ATLASSIAN_CLIENT_SECRET` | That app's secret | No |
 
-The Google values come from the Desktop-app OAuth client (step 5). The workflow refuses to build a release without them.
+The Google values come from the Desktop-app OAuth client (step 5). The workflow refuses to build a release without them. The Atlassian ones come from step 6; without them the workflow only warns, and that build can't sign in to Jira.
 
 GitHub secrets can't be read back, so these come from wherever you kept the
 originals (password manager, or Keychain Access for the `.p12`), not from the
@@ -133,6 +135,25 @@ proof of concept.
 
 The client secret ends up in the app binary. That's normal for desktop
 OAuth clients (PKCE protects the exchange), but it is still kept out of git.
+
+### 6. Atlassian OAuth app (Jira)
+
+Done once, in the [Atlassian developer console](https://developer.atlassian.com/console/myapps/):
+
+1. **Create → OAuth 2.0 integration**. Keep it private (not distributed).
+2. **Permissions → Jira API**: add the classic scopes `read:jira-work` and
+   `read:jira-user`. Gatehouse also asks for `offline_access`, which needs no
+   setting.
+3. **Authorization**: callback URL exactly `http://localhost:51735/callback`.
+   Gatehouse listens on that port only while a sign-in is in progress.
+4. **Settings**: copy the client ID and secret into the `release`
+   environment as `ATLASSIAN_CLIENT_ID` and `ATLASSIAN_CLIENT_SECRET`. For a
+   local build, `.env.local` takes them too, but needn't have them.
+
+At sign-in, choose one site on Atlassian's consent page. Gatehouse works
+with exactly one site per sign-in, and refuses a grant for none or several.
+Atlassian has no PKCE for this flow, so the secret protects the exchange;
+like Google's, it ends up in the app binary and stays out of git.
 
 ### Why it's set up this way
 

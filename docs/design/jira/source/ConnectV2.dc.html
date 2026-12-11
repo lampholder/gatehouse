@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Gatehouse: connection (Drive and Jira)</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/compound/styles.css">
+<link rel="stylesheet" href="ds/compound/components/bundle.css">
+<script src="ds/compound/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+[data-theme="light"]{--gh-tint-info:var(--cpd-color-bg-info-subtle);--gh-tint-critical:var(--cpd-color-bg-critical-subtle);--gh-tint-success:var(--cpd-color-bg-success-subtle)}
+[data-theme="dark"]{--gh-tint-info:color-mix(in srgb,var(--cpd-color-bg-info-subtle) 45%,var(--cpd-color-bg-canvas-default));--gh-tint-critical:color-mix(in srgb,var(--cpd-color-bg-critical-subtle) 45%,var(--cpd-color-bg-canvas-default));--gh-tint-success:color-mix(in srgb,var(--cpd-color-bg-success-subtle) 70%,var(--cpd-color-bg-canvas-default))}
+body{margin:0;background:var(--cpd-color-bg-canvas-default)}
+a{color:var(--cpd-color-text-link-external)}a:hover{color:var(--cpd-color-blue-1200)}
+.ic{display:inline-block;flex:none;width:20px;height:20px;background-color:currentColor;-webkit-mask-position:center;mask-position:center;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-size:contain;mask-size:contain}
+.i-lock-solid{-webkit-mask-image:url(ds/compound/assets/icons/lock-solid.svg);mask-image:url(ds/compound/assets/icons/lock-solid.svg)}
+.i-lock{-webkit-mask-image:url(ds/compound/assets/icons/lock.svg);mask-image:url(ds/compound/assets/icons/lock.svg)}
+.i-settings{-webkit-mask-image:url(ds/compound/assets/icons/settings.svg);mask-image:url(ds/compound/assets/icons/settings.svg)}
+.i-link{-webkit-mask-image:url(ds/compound/assets/icons/link.svg);mask-image:url(ds/compound/assets/icons/link.svg)}
+.i-overflow{-webkit-mask-image:url(ds/compound/assets/icons/overflow-horizontal.svg);mask-image:url(ds/compound/assets/icons/overflow-horizontal.svg)}
+.i-check-circle{-webkit-mask-image:url(ds/compound/assets/icons/check-circle-solid.svg);mask-image:url(ds/compound/assets/icons/check-circle-solid.svg)}
+.i-error{-webkit-mask-image:url(ds/compound/assets/icons/error.svg);mask-image:url(ds/compound/assets/icons/error.svg)}
+.i-info{-webkit-mask-image:url(ds/compound/assets/icons/info.svg);mask-image:url(ds/compound/assets/icons/info.svg)}
+.i-user{-webkit-mask-image:url(ds/compound/assets/icons/user-profile.svg);mask-image:url(ds/compound/assets/icons/user-profile.svg)}
+.navlink{text-decoration:none;color:var(--cpd-color-text-primary)}
+.navlink:hover{color:var(--cpd-color-text-primary);background:var(--cpd-color-bg-subtle-secondary)}
+.mono{font-family:var(--font-mono)}
+.svcadd:hover{background:var(--cpd-color-bg-action-secondary-hovered) !important}
+</style>
+</helmet>
+<div data-theme="{{theme}}" style="color-scheme: {{theme}}; min-height: 1560px; display: flex; flex-wrap: wrap; font-family: var(--font-sans); color: var(--cpd-color-text-primary); background: var(--cpd-color-bg-canvas-default)">
+
+  <nav aria-label="Gatehouse" style="flex: 1 1 260px; box-sizing: border-box; padding: 20px 16px; display: flex; flex-direction: column; gap: 20px; border-right: 1px solid var(--cpd-color-separator-primary); background: var(--cpd-color-gray-100)">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 0 8px">
+      <span style="width: 32px; height: 32px; border-radius: 8px; background: var(--cpd-color-bg-accent-rest); color: var(--cpd-color-icon-on-solid-primary); display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 18 18" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M2 16.5V3h2.5v3h3.25V3h2.5v3h3.25V3H16v13.5ZM6.5 16.5V11a2.5 2.5 0 0 1 5 0v5.5Z"></path></svg></span>
+      <span style="font: var(--cpd-font-body-lg-semibold); letter-spacing: var(--cpd-font-letter-spacing-body-lg)">Gatehouse</span>
+    </div>
+    <section aria-label="Live session" style="border-radius: 12px; padding: 14px; background: var(--cpd-color-gradient-subtle-linear); border: 1px solid var(--cpd-color-border-accent-subtle); display: flex; flex-direction: column; gap: 6px">
+      <div style="display: flex; align-items: center; gap: 6px; font: var(--cpd-font-body-sm-semibold); color: var(--cpd-color-text-success-primary)"><span style="width: 8px; height: 8px; border-radius: 50%; background: var(--cpd-color-bg-accent-rest)"></span>Live for Claude</div>
+      <div style="font: var(--cpd-font-body-md-semibold)">Product research</div>
+      <div style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Ends 15:40 · 1 h 12 min left</div>
+    </section>
+    <div style="display: flex; flex-direction: column; gap: 2px">
+      <a class="navlink" href="ProfileV2.dc.html" style="display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: 8px; font: var(--cpd-font-body-md-medium)"><span class="ic i-user" style="color: var(--cpd-color-icon-secondary)"></span>Profiles</a>
+      <a class="navlink" href="ActivityV2.dc.html" style="display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: 8px; font: var(--cpd-font-body-md-medium)"><span class="ic i-overflow" style="color: var(--cpd-color-icon-secondary)"></span>Activity</a>
+      <a class="navlink" href="#" aria-current="page" style="display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: 8px; font: var(--cpd-font-body-md-semibold); background: var(--cpd-color-bg-subtle-secondary)"><span class="ic i-link" style="color: var(--cpd-color-icon-primary)"></span>Connection</a>
+      <a class="navlink" href="#" style="display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: 8px; font: var(--cpd-font-body-md-medium)"><span class="ic i-settings" style="color: var(--cpd-color-icon-secondary)"></span>Settings</a>
+    </div>
+  </nav>
+
+  <main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 28px 32px 40px; display: flex; flex-direction: column; gap: 24px">
+    <header style="display: flex; flex-direction: column; gap: 6px">
+      <h1 style="margin: 0; font: var(--cpd-font-heading-lg-semibold); letter-spacing: var(--cpd-font-letter-spacing-heading-lg)">Connection</h1>
+      <p style="margin: 0; max-width: 720px; font: var(--cpd-font-body-md-regular); color: var(--cpd-color-text-secondary)">Gatehouse signs in to each service as you, and only passes Claude what the live profile allows. Claude never gets a token of its own.</p>
+    </header>
+
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px; align-items: start">
+
+      <section aria-labelledby="svc-h" style="grid-column: 1 / -1; border: 1px solid var(--cpd-color-separator-primary); border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 12px">
+        <div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px">
+          <h2 id="svc-h" style="margin: 0; font: var(--cpd-font-body-lg-semibold)">1. Services</h2>
+          <span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Each service signs in as you, separately, with its own token in the macOS Keychain.</span>
+        </div>
+        <div style="display: flex; flex-direction: column">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; column-gap: 16px; row-gap: 6px; min-height: 64px; padding: 8px 0; border-bottom: 1px solid var(--cpd-color-separator-secondary); ">
+            <span style="display: flex; align-items: center; gap: 10px; flex: 1 1 200px; font: var(--cpd-font-body-md-semibold); color: var(--cpd-color-text-primary)"><span style="width: 36px; height: 36px; border-radius: 8px; background: var(--cpd-color-bg-subtle-secondary); color: var(--cpd-color-icon-secondary); display: flex; align-items: center; justify-content: center; flex: none"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="13" width="18" height="7" rx="2"></rect><path d="M5 13 7.5 5h9l2.5 8"></path><path d="M7 16.5h.01M10.5 16.5h.01"></path></svg></span>Google Drive</span>
+            <span style="flex: 1 1 200px; font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Tom · element.io</span>
+            <span class="mono" style="flex: 1 1 140px; font-size: 14px; color: var(--cpd-color-text-secondary)">drive.readonly</span>
+            <x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Badge" kind="success">Signed in</x-import>
+            <x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Button" kind="tertiary" size="md">Sign out</x-import>
+          </div>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; column-gap: 16px; row-gap: 6px; min-height: 64px; padding: 8px 0; ">
+            <span style="display: flex; align-items: center; gap: 10px; flex: 1 1 200px; font: var(--cpd-font-body-md-semibold); color: var(--cpd-color-text-primary)"><span style="width: 36px; height: 36px; border-radius: 8px; background: var(--cpd-color-bg-subtle-secondary); color: var(--cpd-color-icon-secondary); display: flex; align-items: center; justify-content: center; flex: none"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v3a2 2 0 0 0 0 4v3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-3a2 2 0 0 0 0-4z"></path><path d="M15 6.5v11" stroke-dasharray="2 2.2"></path></svg></span>Jira</span>
+            <span style="flex: 1 1 200px; font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Tom · element.atlassian.net</span>
+            <span class="mono" style="flex: 1 1 140px; font-size: 14px; color: var(--cpd-color-text-secondary)">read:jira-work</span>
+            <x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Badge" kind="success">Signed in</x-import>
+            <x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Button" kind="tertiary" size="md">Sign out</x-import>
+          </div>
+        </div>
+        <button type="button" class="svcadd" style="display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 14px; border: 1px dashed var(--cpd-color-border-interactive-secondary); border-radius: 10px; background: transparent; text-align: left; cursor: pointer; color: var(--cpd-color-text-primary)">
+          <span style="width: 36px; height: 36px; border-radius: 8px; border: 1px dashed var(--cpd-color-border-interactive-secondary); box-sizing: border-box; color: var(--cpd-color-icon-secondary); display: flex; align-items: center; justify-content: center; flex: none"><span style="width: 18px; height: 18px; display: inline-block; background-color: currentColor; -webkit-mask: url(ds/compound/assets/icons/plus.svg) center/contain no-repeat; mask: url(ds/compound/assets/icons/plus.svg) center/contain no-repeat"></span></span>
+          <span style="display: flex; flex-direction: column"><span style="font: var(--cpd-font-body-md-semibold)">Add a service</span><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Each service brings its own scope editor, tools and risk labels. Profiles pick from all of them.</span></span>
+        </button>
+        <div style="display: flex; gap: 10px; align-items: flex-start; padding: 12px; border-radius: 8px; background: var(--gh-tint-info)">
+          <span class="ic i-info" style="color: var(--cpd-color-icon-info-primary); margin-top: 2px"></span>
+          <span style="font: var(--cpd-font-body-sm-regular)">Google and Atlassian permissions cover everything you can open. Your profiles are enforced by Gatehouse alone, and anything it can't place is refused.</span>
+        </div>
+      </section>
+
+      <section aria-labelledby="claude-h" style="border: 1px solid var(--cpd-color-separator-primary); border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 14px">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+          <h2 id="claude-h" style="margin: 0; font: var(--cpd-font-body-lg-semibold)">2. Claude Desktop</h2>
+          <x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Badge" kind="success">Connected</x-import>
+        </div>
+        <p style="margin: 0; font: var(--cpd-font-body-md-regular)">Claude starts a small helper over stdio. The helper talks to this app over a local socket only you can open.</p>
+        <pre class="mono" style="margin: 0; padding: 14px; border-radius: 8px; background: var(--cpd-color-bg-subtle-secondary); font-size: 14px; line-height: 1.5; white-space: pre-wrap; word-break: break-word">"mcpServers": {
+  "gatehouse": {
+    "command": "/Applications/Gatehouse.app/Contents/MacOS/gatehouse-mcp",
+    "args": ["--stdio"]
+  }
+}</pre>
+        <p style="margin: 0; font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Last call 14:28 · When Gatehouse is closed, every call is refused.</p>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap">
+          <x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Button" kind="secondary" size="md">Copy config</x-import>
+          <x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Button" kind="tertiary" size="md">Write it to Claude's config</x-import>
+        </div>
+      </section>
+
+      <section aria-labelledby="bypass-h" style="border: 1px solid var(--cpd-color-border-critical-subtle); border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 14px">
+        <h2 id="bypass-h" style="margin: 0; font: var(--cpd-font-body-lg-semibold)">3. Other ways in</h2>
+        <div style="display: flex; gap: 10px; align-items: flex-start">
+          <span class="ic i-check-circle" style="color: var(--cpd-color-icon-success-primary); margin-top: 2px"></span>
+          <div style="display: flex; flex-direction: column; gap: 2px"><span style="font: var(--cpd-font-body-md-semibold)">No other Drive or Jira servers in Claude's config</span><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Checked 14:25</span></div>
+        </div>
+        <div style="display: flex; gap: 10px; align-items: flex-start; padding: 12px; border-radius: 8px; background: var(--gh-tint-critical)">
+          <span class="ic i-error" style="color: var(--cpd-color-icon-critical-primary); margin-top: 2px"></span>
+          <div style="display: flex; flex-direction: column; gap: 4px">
+            <span style="font: var(--cpd-font-body-md-semibold)">Gatehouse can't see Claude's built-in Google Drive connector</span>
+            <span style="font: var(--cpd-font-body-sm-regular)">If it's on, Claude can read your whole Drive as you, and none of these profiles apply. Turn it off in Claude's connector settings. To enforce this for everyone, an organisation Owner can turn it off for Element.</span>
+          </div>
+        </div>
+        <div style="display: flex; gap: 10px; align-items: flex-start; padding: 12px; border-radius: 8px; background: var(--gh-tint-critical)">
+          <span class="ic i-error" style="color: var(--cpd-color-icon-critical-primary); margin-top: 2px"></span>
+          <div style="display: flex; flex-direction: column; gap: 4px">
+            <span style="font: var(--cpd-font-body-md-semibold)">Gatehouse can't see Claude's built-in Atlassian connector</span>
+            <span style="font: var(--cpd-font-body-sm-regular)">Same problem for Jira. This one has an organisation-wide fix: an Atlassian admin can remove Claude from the Rovo MCP server's allowed domains, which leaves Gatehouse as the only way in.</span>
+          </div>
+        </div>
+        <x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Button" kind="secondary" size="md">I've turned them off</x-import>
+      </section>
+
+      <section aria-labelledby="audit-h" style="border: 1px solid var(--cpd-color-separator-primary); border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 14px">
+        <h2 id="audit-h" style="margin: 0; font: var(--cpd-font-body-lg-semibold)">4. Audit outputs</h2>
+        <div style="display: flex; flex-direction: column; gap: 4px; padding-bottom: 12px; border-bottom: 1px solid var(--cpd-color-separator-secondary)">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px"><span style="font: var(--cpd-font-body-md-semibold)">Local log</span><x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Badge" kind="default">Always on</x-import></div>
+          <span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Append-only, each entry hashed with the one before. File IDs and decisions, never file content or search terms.</span>
+          <span class="mono" style="font-size: 14px; color: var(--cpd-color-text-secondary)">~/Library/Application Support/Gatehouse/audit.jsonl</span>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--cpd-color-separator-secondary)">
+          <x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Switch" default-checked="{{yes}}" label="Matrix room"></x-import>
+          <span class="mono" style="font-size: 14px">#gatehouse-audit:element.io</span>
+          <span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Encrypted room. Sends blocked calls and session changes as they happen, so you or Security can react. The Gatehouse bot can't redact its own messages.</span>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 6px">
+          <x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Switch" default-checked="{{yes}}" label="SIEM file"></x-import>
+          <span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Every event as JSON lines, for your endpoint agent to collect. Each service also logs these reads under your name, tagged with the Gatehouse app where it records that.</span>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":1560}}'>
+class Component extends DCLogic {
+  renderVals() { return { theme: this.props.theme ?? 'light', yes: true }; }
+}
+</script>
+</body>
+</html>

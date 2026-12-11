@@ -22,16 +22,20 @@ function counts(rules: Rule[], withExclusions: boolean): string[] {
 export const access = (edits: boolean): string => (edits ? "read and edit" : "read-only");
 
 /** The editor's summary line (spec 9.2). */
-export function summaryLine(rules: Rule[], edits: boolean): string {
+export function summaryLine(rules: Rule[], edits: boolean, jiraProjects = 0): string {
   const bits = counts(rules, true);
+  if (jiraProjects) bits.push(plural(jiraProjects, "Jira project"));
   const a = access(edits);
   return `${a[0].toUpperCase()}${a.slice(1)} · ${bits.length ? bits.join(", ") : "Nothing selected"}`;
 }
 
 /** The sidebar's one-liner (spec 9.1). */
 export function sidebarLine(p: Profile): string {
-  const bits = counts(p.rules, false);
-  return `${bits.length ? bits.join(", ") : "Nothing selected"} · ${access(p.allow_edits)}`;
+  const drive = p.services.drive;
+  const bits = counts(drive.rules, false);
+  const jira = p.services.jira?.projects.length ?? 0;
+  if (jira) bits.push(plural(jira, "Jira project"));
+  return `${bits.length ? bits.join(", ") : "Nothing selected"} · ${access(drive.access.edits)}`;
 }
 
 export const LENGTHS: { value: SessionLength; label: string }[] = [
@@ -51,10 +55,11 @@ export function changesFrom(before: Profile | undefined, after: Profile): string
   if (!!before.archived !== !!after.archived) out.push(after.archived ? "Archived" : "Unarchived");
   if (before.name !== after.name) out.push(`Renamed to "${after.name}"`);
   const key = (r: Rule) => `${r.effect}:${r.target_id}`;
-  const had = new Set(before.rules.map(key));
-  const has = new Set(after.rules.map(key));
-  const added = after.rules.filter((r) => !had.has(key(r)));
-  const removed = before.rules.filter((r) => !has.has(key(r)));
+  const [b, a] = [before.services.drive, after.services.drive];
+  const had = new Set(b.rules.map(key));
+  const has = new Set(a.rules.map(key));
+  const added = a.rules.filter((r) => !had.has(key(r)));
+  const removed = b.rules.filter((r) => !has.has(key(r)));
   const words = (rs: Rule[], include: string, exclude: string) => {
     const ins = rs.filter((r) => r.effect === "include").map(leaf);
     const outs = rs.filter((r) => r.effect === "exclude").map(leaf);
@@ -64,9 +69,20 @@ export function changesFrom(before: Profile | undefined, after: Profile): string
   };
   words(added, "Added", "Excluded");
   words(removed, "Removed", "Stopped excluding");
-  if (before.allow_edits !== after.allow_edits) out.push(after.allow_edits ? "Edits on" : "Edits off");
-  else if (after.allow_edits && before.ask_before_edits !== after.ask_before_edits)
-    out.push(after.ask_before_edits ? "Asks before each edit" : "Edits go ahead without asking");
+  const jiraKeys = (p: Profile) => new Map((p.services.jira?.projects ?? []).map((x) => [x.id, x.key]));
+  const [jb, ja] = [jiraKeys(before), jiraKeys(after)];
+  const jList = (keys: string[]) => (keys.length > 3 ? plural(keys.length, "Jira project") : keys.join(", "));
+  const jAdded = [...ja].filter(([id]) => !jb.has(id)).map(([, k]) => k);
+  const jRemoved = [...jb].filter(([id]) => !ja.has(id)).map(([, k]) => k);
+  if (jAdded.length) out.push(`Added ${jList(jAdded)}`);
+  if (jRemoved.length) out.push(`Removed ${jList(jRemoved)}`);
+  if ((before.services.jira?.narrow_jql ?? "") !== (after.services.jira?.narrow_jql ?? ""))
+    out.push(after.services.jira?.narrow_jql ? "Changed the Jira narrowing search" : "Removed the Jira narrowing search");
+  if (before.services.jira && after.services.jira && before.services.jira.linked !== after.services.jira.linked)
+    out.push(after.services.jira.linked === "hide" ? "Hides linked issues elsewhere" : "Shows keys of linked issues elsewhere");
+  if (b.access.edits !== a.access.edits) out.push(a.access.edits ? "Edits on" : "Edits off");
+  else if (a.access.edits && b.access.ask_before_edits !== a.access.ask_before_edits)
+    out.push(a.access.ask_before_edits ? "Asks before each edit" : "Edits go ahead without asking");
   if (before.default_length !== after.default_length) {
     const label = LENGTHS.find((l) => l.value === after.default_length)?.label ?? after.default_length;
     out.push(`Default length ${label}`);

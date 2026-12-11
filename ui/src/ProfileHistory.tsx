@@ -106,15 +106,17 @@ export function ProfileHistory({
                 {shown && (
                   <div className="gh-version-detail">
                     <p className="gh-small">
-                      {v.name} · {access(v.allow_edits)}
-                      {v.allow_edits && (v.ask_before_edits ? ", asks first" : ", without asking")} ·{" "}
+                      {v.name} · {access(v.services.drive.access.edits)}
+                      {v.services.drive.access.edits &&
+                        (v.services.drive.access.ask_before_edits ? ", asks first" : ", without asking")}{" "}
+                      ·{" "}
                       {LENGTHS.find((l) => l.value === v.default_length)?.label}
                     </p>
-                    {v.rules.length === 0 ? (
+                    {v.services.drive.rules.length === 0 ? (
                       <p className="gh-secondary gh-small">No rules.</p>
                     ) : (
                       <ul className="gh-rules">
-                        {[...v.rules]
+                        {[...v.services.drive.rules]
                           .sort((a, b) => a.display_path.localeCompare(b.display_path, "en-GB"))
                           .map((r) => (
                             <li key={r.id}>

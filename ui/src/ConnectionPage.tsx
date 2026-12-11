@@ -4,6 +4,7 @@ import CopyIcon from "@vector-im/compound-design-tokens/assets/web/icons/copy";
 
 import { inspectClaudeConfig, writeClaudeConfig, type ConfigInspection, type Status } from "./api";
 import { GoogleAccountCard } from "./GoogleAccount";
+import { JiraAccountCard } from "./JiraAccount";
 
 function formatTime(ms: number): string {
   return new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
@@ -39,6 +40,7 @@ export function ConnectionPage({ status, error }: { status: Status | null; error
       )}
 
       <GoogleAccountCard status={status} />
+      <JiraAccountCard status={status} />
 
       <section className="gh-card" aria-labelledby="claude-h">
         <div className="gh-card-head">

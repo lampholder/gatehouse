@@ -1,7 +1,10 @@
 //! The one-shot OAuth redirect listener (spec 4.1 steps 2 and 4).
 //!
-//! Binds `127.0.0.1` on a random port, never `0.0.0.0`. The first request to
-//! `/` decides the outcome: it must carry the `state` we sent, or sign-in
+//! Binds `127.0.0.1` on a random port, never `0.0.0.0`. (Atlassian needs
+//! one fixed callback URL, so its sign-in binds a fixed port on
+//! `localhost` instead: `127.0.0.1` and, if it can, `::1`, since a browser
+//! may try either.) The first request to the callback path decides the
+//! outcome: it must carry the `state` we sent, or sign-in
 //! fails. Requests for anything else (a browser asking for `/favicon.ico`)
 //! get a 404 and are otherwise ignored, and a connection that never sends a
 //! request (a browser preconnect) can't hold up the real one.
@@ -10,7 +13,7 @@
 //! passes, so it's the only network listener Gatehouse ever has, and only for
 //! the minutes a sign-in takes.
 
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -28,7 +31,13 @@ const MAX_REQUEST_BYTES: usize = 16 * 1024;
 
 pub struct Loopback {
     listener: TcpListener,
+    /// `::1` too, for a fixed `localhost` port.
+    v6: Option<TcpListener>,
     port: u16,
+    /// The callback path: `/` for Google.
+    path: &'static str,
+    /// The host in the redirect URI.
+    host: &'static str,
 }
 
 /// What the browser was redirected back with.
@@ -43,12 +52,41 @@ impl Loopback {
     pub async fn bind() -> std::io::Result<Self> {
         let listener = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).await?;
         let port = listener.local_addr()?.port();
-        Ok(Self { listener, port })
+        Ok(Self {
+            listener,
+            v6: None,
+            port,
+            path: "/",
+            host: "127.0.0.1",
+        })
     }
 
-    /// `http://127.0.0.1:<port>`, exactly as sent to Google.
+    /// Listens on `localhost:<port>` for a redirect to `path`. Fails if the
+    /// port is taken on `127.0.0.1`.
+    pub async fn bind_fixed(port: u16, path: &'static str) -> std::io::Result<Self> {
+        let listener = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port))).await?;
+        // Port 0 (tests) means whichever port 127.0.0.1 got.
+        let port = listener.local_addr()?.port();
+        let v6 = TcpListener::bind(SocketAddr::from((Ipv6Addr::LOCALHOST, port)))
+            .await
+            .ok();
+        Ok(Self {
+            listener,
+            v6,
+            port,
+            path,
+            host: "localhost",
+        })
+    }
+
+    /// `http://127.0.0.1:<port>` (Google), or `http://localhost:<port><path>`
+    /// for a fixed port: exactly as sent to the provider.
     pub fn redirect_uri(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
+        if self.path == "/" {
+            format!("http://{}:{}", self.host, self.port)
+        } else {
+            format!("http://{}:{}{}", self.host, self.port, self.path)
+        }
     }
 
     /// Waits for the redirect and returns the authorisation code.
@@ -62,7 +100,14 @@ impl Loopback {
         let deadline = tokio::time::sleep(timeout);
         tokio::pin!(deadline);
         let mut handlers = tokio::task::JoinSet::new();
+        let path = self.path;
         loop {
+            let v6 = async {
+                match &self.v6 {
+                    Some(l) => l.accept().await,
+                    None => std::future::pending().await,
+                }
+            };
             tokio::select! {
                 _ = &mut deadline => return Err(AuthError::TimedOut),
                 _ = cancel.cancelled() => return Err(AuthError::Cancelled),
@@ -72,7 +117,19 @@ impl Loopback {
                     let state = expected_state.to_owned();
                     handlers.spawn(async move {
                         if let Ok(Ok(cb)) =
-                            tokio::time::timeout(REQUEST_TIMEOUT, handle(stream, &state)).await
+                            tokio::time::timeout(REQUEST_TIMEOUT, handle(stream, &state, path)).await
+                        {
+                            let _ = tx.send(cb).await;
+                        }
+                    });
+                }
+                accepted = v6 => {
+                    let Ok((stream, _)) = accepted else { continue };
+                    let tx = tx.clone();
+                    let state = expected_state.to_owned();
+                    handlers.spawn(async move {
+                        if let Ok(Ok(cb)) =
+                            tokio::time::timeout(REQUEST_TIMEOUT, handle(stream, &state, path)).await
                         {
                             let _ = tx.send(cb).await;
                         }
@@ -91,7 +148,11 @@ impl Loopback {
 }
 
 /// Reads one request, answers it and works out what it was.
-async fn handle(mut stream: TcpStream, expected_state: &str) -> std::io::Result<Callback> {
+async fn handle(
+    mut stream: TcpStream,
+    expected_state: &str,
+    path: &str,
+) -> std::io::Result<Callback> {
     let head = read_head(&mut stream).await?;
     let target = head
         .lines()
@@ -105,7 +166,7 @@ async fn handle(mut stream: TcpStream, expected_state: &str) -> std::io::Result<
         })
         .unwrap_or_default();
 
-    let Some(result) = parse_redirect(&target, expected_state) else {
+    let Some(result) = parse_redirect(&target, expected_state, path) else {
         respond(&mut stream, "404 Not Found", "Not found.").await?;
         return Ok(Callback::Other);
     };
@@ -138,14 +199,18 @@ async fn read_head(stream: &mut TcpStream) -> std::io::Result<String> {
     Ok(String::from_utf8_lossy(&buf).into_owned())
 }
 
-/// `None` if the request isn't for `/`. Otherwise the code, or why there
+/// `None` if the request isn't for `path`. Otherwise the code, or why there
 /// isn't one.
-fn parse_redirect(target: &str, expected_state: &str) -> Option<Result<Secret, AuthError>> {
+fn parse_redirect(
+    target: &str,
+    expected_state: &str,
+    path: &str,
+) -> Option<Result<Secret, AuthError>> {
     let url = url::Url::parse("http://127.0.0.1")
         .ok()?
         .join(target)
         .ok()?;
-    if url.path() != "/" {
+    if url.path() != path {
         return None;
     }
     let mut code = None;
@@ -281,6 +346,33 @@ mod tests {
         get(port, "/?state=st&code=c").await;
         wait.await.unwrap().unwrap();
         assert!(TcpStream::connect(("127.0.0.1", port)).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_fixed_port_answers_only_its_path() {
+        // Port 0 stands in for Atlassian's fixed port.
+        let lb = Loopback::bind_fixed(0, "/callback").await.unwrap();
+        let port = lb.port;
+        assert_eq!(
+            lb.redirect_uri(),
+            format!("http://localhost:{port}/callback")
+        );
+        let wait =
+            tokio::spawn(lb.wait_for_code("st", Duration::from_secs(5), CancellationToken::new()));
+        assert!(
+            get(port, "/?state=st&code=c")
+                .await
+                .starts_with("HTTP/1.1 404")
+        );
+        get(port, "/callback?state=st&code=c2").await;
+        assert_eq!(wait.await.unwrap().unwrap().expose(), "c2");
+    }
+
+    #[tokio::test]
+    async fn a_taken_fixed_port_is_an_error() {
+        let taken = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = taken.local_addr().unwrap().port();
+        assert!(Loopback::bind_fixed(port, "/callback").await.is_err());
     }
 
     #[tokio::test]

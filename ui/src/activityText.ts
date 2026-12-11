@@ -7,6 +7,12 @@ export type Filter = "all" | "allowed" | "changes" | "blocked" | "sessions";
 /** The tools that change Drive (phase 6). */
 export const EDIT_TOOLS = ["edit_doc", "write_sheet", "replace_text_file", "create_file"];
 
+/**
+ * A Drive tool's name without its service prefix: "drive_read_file" and
+ * "read_file" (logged before tools had prefixes) both give "read_file".
+ */
+export const driveTool = (tool: string | null | undefined): string => (tool ?? "").replace(/^drive_/, "");
+
 export const FILTERS: { value: Filter; label: string }[] = [
   { value: "all", label: "All" },
   { value: "allowed", label: "Allowed" },
@@ -22,7 +28,7 @@ export function matches(a: Activity, f: Filter): boolean {
     case "allowed":
       return a.event === "tool_call" && a.decision === "allow";
     case "changes":
-      return a.event === "tool_call" && EDIT_TOOLS.includes(a.tool ?? "");
+      return a.event === "tool_call" && EDIT_TOOLS.includes(driveTool(a.tool));
     case "blocked":
       return a.event === "tool_call" && a.decision !== "allow";
     case "sessions":
@@ -47,8 +53,8 @@ export function pill(a: Activity): string {
   if (a.event === "tool_call") {
     switch (a.decision) {
       case "allow":
-        if (EDIT_TOOLS.includes(a.tool ?? "")) return a.reason === "approved_by_user" ? "Changed · you allowed" : "Changed";
-        return a.tool === "list_folder" && n(a, "hidden") > 0 ? `Allowed · ${n(a, "hidden")} hidden` : "Allowed";
+        if (EDIT_TOOLS.includes(driveTool(a.tool))) return a.reason === "approved_by_user" ? "Changed · you allowed" : "Changed";
+        return driveTool(a.tool) === "list_folder" && n(a, "hidden") > 0 ? `Allowed · ${n(a, "hidden")} hidden` : "Allowed";
       case "pending":
         return "Waiting for you";
       case "filtered":
@@ -155,7 +161,8 @@ function toolTarget(a: Activity): { title: string; sub: string } {
       : a.reason === "needs_sign_in"
         ? "Google sign-in needed"
         : null;
-  switch (a.tool) {
+  if (a.tool?.startsWith("jira_")) return jiraTarget(a);
+  switch (driveTool(a.tool)) {
     case "list_roots":
       return { title: "Top-level folders", sub: refused ?? `${n(a, "returned")} returned` };
     case "search": {
@@ -173,6 +180,33 @@ function toolTarget(a: Activity): { title: string; sub: string } {
     default:
       if (a.decision === "allow") return { title: a.target_name ?? `File ${shortId(id)}`, sub: a.profile_name ?? "" };
       return { title: id ? `File ${shortId(id)}` : "A file", sub: refused ?? "Requested by file ID" };
+  }
+}
+
+function jiraTarget(a: Activity): { title: string; sub: string } {
+  const refused =
+    a.decision === "refused_no_session"
+      ? "No session was live"
+      : a.reason === "needs_sign_in"
+        ? "Jira sign-in needed"
+        : null;
+  switch (a.tool) {
+    case "jira_list_projects":
+      return { title: "Jira projects", sub: refused ?? "The profile's projects" };
+    case "jira_search": {
+      const title = a.query !== null ? `JQL: ${a.query || "(everything in the profile)"}` : `A Jira search of ${a.query_len ?? "?"} characters`;
+      const hidden = n(a, "hidden");
+      const sub =
+        refused ??
+        (a.counts ? `${n(a, "returned")} issues returned${hidden ? `, ${hidden} outside the profile dropped` : ""}` : "");
+      return { title, sub };
+    }
+    default: {
+      const id = a.file_ids[0];
+      const what = a.tool === "jira_get_comments" ? "Comments" : "Issue";
+      if (a.decision === "allow") return { title: a.target_name ?? `${what} ${id ?? ""}`.trim(), sub: a.profile_name ?? "" };
+      return { title: id ? `Jira issue ${id}` : "A Jira issue", sub: refused ?? "Requested by key" };
+    }
   }
 }
 
@@ -200,6 +234,11 @@ const REASONS: Record<string, string> = {
   lookup_failed: "Google Drive returned an error, so Gatehouse couldn't confirm it's in the profile.",
   unsupported_type: "It's in the profile, but Gatehouse can't read this file type yet.",
   no_session: "No session was live, so nothing was looked up.",
+  not_in_profile: "It isn't in any of the profile's places or Jira projects, so it's refused.",
+  narrowed_out: "It's in one of the profile's Jira projects, but the profile's narrowing search leaves it out.",
+  wrong_site: "The profile is for another Jira site than the one Gatehouse is signed in to.",
+  bad_query: "The Jira search wasn't one Gatehouse could safely run, or Jira refused it.",
+  bad_profile: "The profile's narrowing search isn't valid, so Jira calls were refused.",
   needs_sign_in: "Google needs you to sign in again, so nothing was looked up.",
   audit_unavailable: "Gatehouse couldn't write its audit log, so the call was refused. Nothing is passed to Claude unless it's logged first.",
 };
@@ -207,7 +246,7 @@ const REASONS: Record<string, string> = {
 /** The detail panel's "Why", in plain words. */
 export function why(a: Activity, profiles: Profile[]): string {
   if (a.event !== "tool_call") return target(a).sub;
-  const rule = profiles.find((p) => p.id === a.profile_id)?.rules.find((r) => r.id === a.rule_id);
+  const rule = profiles.find((p) => p.id === a.profile_id)?.services.drive.rules.find((r) => r.id === a.rule_id);
   if (a.reason === "rule_include" && a.rule_id) {
     return rule
       ? `Matched rule: include ${rule.display_path}.`
@@ -230,8 +269,8 @@ export function why(a: Activity, profiles: Profile[]): string {
     return rule ? `You allowed it. In the profile through: include ${rule.display_path}.` : "You allowed it.";
   }
   if (a.decision === "allow") {
-    if (a.tool === "search") return "Every result was in the profile.";
-    if (a.tool === "list_roots") return "The include rules in the live profile.";
+    if (driveTool(a.tool) === "search") return "Every result was in the profile.";
+    if (driveTool(a.tool) === "list_roots") return "The include rules in the live profile.";
     return "In the live profile.";
   }
   return (a.reason && REASONS[a.reason]) ?? "Something went wrong answering this call.";

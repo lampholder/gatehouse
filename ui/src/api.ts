@@ -10,6 +10,13 @@ export type GoogleStatus =
   | { state: "signed_in"; email: string; name: string }
   | { state: "needs_sign_in"; email: string };
 
+export type JiraStatus =
+  | { state: "not_configured" }
+  | { state: "signed_out" }
+  | { state: "signing_in" }
+  | { state: "signed_in"; name: string; site_url: string; site_name: string }
+  | { state: "needs_sign_in"; name: string; site_url: string };
+
 export interface Status {
   claude_connections: number;
   last_call_ms: number | null;
@@ -19,6 +26,8 @@ export interface Status {
   google_error: string | null;
   /** Google granted edit access (the drive scope). */
   google_can_edit: boolean;
+  jira: JiraStatus;
+  jira_error: string | null;
   /** Changes Claude asked to make that wait for an answer, oldest first. */
   approvals: ChangeView[];
   /** The live session, if any. */
@@ -66,6 +75,29 @@ export const answerChange = (id: number, allow: boolean): Promise<void> => invok
 /** Opens the change's file (or folder) in Drive, in the browser. */
 export const openChange = (id: number): Promise<void> => invoke("open_change", { id });
 export const cancelSignIn = (): Promise<void> => invoke("cancel_sign_in");
+
+/** Starts Jira sign-in in the browser; progress arrives as status. */
+export const jiraSignIn = (): Promise<void> => invoke("jira_sign_in");
+export const jiraCancelSignIn = (): Promise<void> => invoke("jira_cancel_sign_in");
+export const jiraSignOut = (): Promise<void> => invoke("jira_sign_out");
+
+export interface JiraSite {
+  cloud_id: string;
+  url: string;
+  name: string;
+}
+
+export interface JiraProject {
+  id: string;
+  key: string;
+  name: string;
+  /** software, service_desk, business… */
+  type_key: string;
+  issue_count: number | null;
+}
+
+/** Every project the signed-in user can see on the site. */
+export const jiraProjects = (): Promise<{ site: JiraSite; projects: JiraProject[] }> => invoke("jira_projects");
 
 /** Claude Desktop's config, read without changing it (spec 8). */
 export interface ConfigInspection {
@@ -138,15 +170,43 @@ export interface Profile {
   /** 1 when made; one more for each save that changed it. */
   version: number;
   name: string;
-  allow_edits: boolean;
-  ask_before_edits: boolean;
   default_length: SessionLength;
-  rules: Rule[];
+  /** What the profile gives Claude in each service. */
+  services: Services;
   created_at: string;
   updated_at: string;
   /** Kept with its history, but can't be started or changed. Absent while false. */
   archived?: boolean;
 }
+
+export interface Services {
+  drive: DriveScope;
+  /** Absent until the profile includes a Jira project. */
+  jira?: JiraScope;
+}
+
+export interface JiraScope {
+  site: { cloud_id: string; url: string };
+  /** By id; the key is for display and may be out of date. */
+  projects: { id: string; key: string }[];
+  /** JQL inside the projects; it can only narrow. */
+  narrow_jql?: string;
+  /** Linked issues in other projects: their key only, or nothing. */
+  linked: "key_only" | "hide";
+}
+
+export interface DriveScope {
+  rules: Rule[];
+  access: {
+    /** Claude may change and create files in scope. */
+    edits: boolean;
+    /** With edits on, each change waits for Allow. */
+    ask_before_edits: boolean;
+  };
+}
+
+/** The services a profile can include. */
+export type ServiceId = keyof Services;
 
 export interface ProfileList {
   profiles: Profile[];
@@ -182,17 +242,13 @@ export interface RowView {
 
 export const listProfiles = (): Promise<ProfileList> => invoke<ProfileList>("list_profiles");
 export const createProfile = (): Promise<Profile> => invoke<Profile>("create_profile");
-export const saveProfile = (
-  p: Pick<Profile, "id" | "name" | "default_length" | "rules" | "allow_edits" | "ask_before_edits">,
-): Promise<Profile> =>
+export const saveProfile = (p: Pick<Profile, "id" | "name" | "default_length" | "services">): Promise<Profile> =>
   invoke<Profile>("save_profile", {
     profile: {
       id: p.id,
       name: p.name,
       default_length: p.default_length,
-      rules: p.rules,
-      allow_edits: p.allow_edits,
-      ask_before_edits: p.ask_before_edits,
+      services: p.services,
     },
   });
 export const duplicateProfile = (id: string): Promise<Profile> => invoke<Profile>("duplicate_profile", { id });

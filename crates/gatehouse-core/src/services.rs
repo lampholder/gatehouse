@@ -8,6 +8,8 @@ use crate::audit::{AuditLog, Entry};
 use crate::auth::{Auth, OAuthClient};
 use crate::drive::DriveClient;
 use crate::gate::Gate;
+use crate::jira::JiraClient;
+use crate::jira::auth::JiraAuth;
 use crate::profiles::ProfileStore;
 use crate::secrets::SecretStore;
 use crate::session::Sessions;
@@ -18,6 +20,8 @@ pub struct Services {
     pub core: Core,
     pub auth: Arc<Auth>,
     pub drive: Arc<DriveClient>,
+    pub jira_auth: Arc<JiraAuth>,
+    pub jira: Arc<JiraClient>,
     pub profiles: Arc<ProfileStore>,
     pub sessions: Arc<Sessions>,
     pub gate: Arc<Gate>,
@@ -46,15 +50,35 @@ impl Services {
         dir: Option<PathBuf>,
         default_audit_dir: Option<PathBuf>,
     ) -> Self {
+        Self::with_clients(client, None, store, dir, default_audit_dir).await
+    }
+
+    /// As [`Services::new`], with Atlassian's OAuth client for Jira too.
+    pub async fn with_clients(
+        client: Option<OAuthClient>,
+        atlassian: Option<OAuthClient>,
+        store: Arc<dyn SecretStore>,
+        dir: Option<PathBuf>,
+        default_audit_dir: Option<PathBuf>,
+    ) -> Self {
         let core = Core::new();
         let auth = Arc::new(Auth::new(
             core.clone(),
             client,
+            store.clone(),
+            dir.clone(),
+            Auth::http_client(),
+            Default::default(),
+        ));
+        let jira_auth = Arc::new(JiraAuth::new(
+            core.clone(),
+            atlassian,
             store,
             dir.clone(),
             Auth::http_client(),
             Default::default(),
         ));
+        let jira = Arc::new(JiraClient::new(jira_auth.clone()));
         let drive = Arc::new(DriveClient::new(auth.clone()));
         let settings = Arc::new(SettingsStore::load(dir.as_deref()));
         let audit = Arc::new(open_audit(
@@ -65,17 +89,22 @@ impl Services {
         ));
         let profiles = Arc::new(ProfileStore::load(dir).await);
         let sessions = Arc::new(Sessions::new(core.clone()).with_audit(audit.clone()));
-        let gate = Arc::new(Gate::new(
-            core.clone(),
-            sessions.clone(),
-            profiles.clone(),
-            drive.clone(),
-            audit.clone(),
-        ));
+        let gate = Arc::new(
+            Gate::new(
+                core.clone(),
+                sessions.clone(),
+                profiles.clone(),
+                drive.clone(),
+                audit.clone(),
+            )
+            .with_jira(jira.clone()),
+        );
         Self {
             core,
             auth,
             drive,
+            jira_auth,
+            jira,
             profiles,
             sessions,
             gate,
@@ -134,6 +163,7 @@ impl Services {
         }
         tokio::spawn(self.sessions.clone().run_timer());
         self.auth.load().await;
+        self.jira_auth.load().await;
         tokio::spawn(audit_sign_ins(self.core.clone(), self.audit.clone()));
         tokio::spawn(watch_sessions(self.core.clone(), self.gate.clone()));
     }
@@ -380,9 +410,11 @@ mod tests {
             id: p.id.clone(),
             name: p.name.clone(),
             default_length: p.default_length,
-            rules: p.rules.clone(),
-            allow_edits: edits,
-            ask_before_edits: true,
+            services: crate::profiles::Services::drive_only(
+                p.services.drive.rules.clone(),
+                edits,
+                true,
+            ),
         };
         let saves = |s: &Services| {
             s.audit
@@ -399,10 +431,10 @@ mod tests {
         assert_eq!(saves(&s), [(Some(2), None)]);
         assert_eq!(s.sessions.current().unwrap().profile_version, 2);
         let v3 = s.restore_profile(&p.id, 1).await.unwrap();
-        assert_eq!((v3.version, v3.allow_edits), (3, false));
+        assert_eq!((v3.version, v3.services.drive.access.edits), (3, false));
         assert_eq!(saves(&s)[0], (Some(3), Some("restored_v1".into())));
         assert_eq!(s.sessions.current().unwrap().profile_version, 3);
-        assert!(v2.allow_edits);
+        assert!(v2.services.drive.access.edits);
     }
 
     #[tokio::test]

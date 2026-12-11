@@ -117,7 +117,7 @@ async fn app_running_calls_reach_the_app() {
     let r = c
         .request(
             "tools/call",
-            json!({"name": "read_file", "arguments": {"file_id": "abc"}}),
+            json!({"name": "drive_read_file", "arguments": {"file_id": "abc"}}),
         )
         .await;
     assert_eq!(r["result"]["isError"], true);
@@ -125,7 +125,7 @@ async fn app_running_calls_reach_the_app() {
     // ...and the refusal is in the audit log.
     let last = &gate.audit().recent()[0].entry;
     assert_eq!(last.event, "tool_call");
-    assert_eq!(last.tool.as_deref(), Some("read_file"));
+    assert_eq!(last.tool.as_deref(), Some("drive_read_file"));
     assert_eq!(last.decision.as_deref(), Some("refused_no_session"));
     assert_eq!(last.file_ids, Vec::<String>::new());
     server.shutdown().await;

@@ -16,6 +16,7 @@ pub mod claude_config;
 pub mod drive;
 mod fsutil;
 pub mod gate;
+pub mod jira;
 pub mod mcp_server;
 pub mod policy;
 pub mod profiles;
