@@ -758,7 +758,7 @@ the window except the service tab bar.
 - Not checked on a Mac yet: that an existing `profiles.json` moves to
   version 2 with its backup, and the tab bar in light and dark.
 
-## Unreleased: J1 and J2, Jira sign-in and read tools (Jira handoff, part two)
+## 0.6.0: J1 and J2, Jira sign-in and read tools (Jira handoff, part two)
 
 - **Sign-in** (`jira/auth.rs`). Atlassian OAuth 2.0 (3LO) in the system
   browser, back to `http://localhost:51735/callback` (127.0.0.1 and ::1).
