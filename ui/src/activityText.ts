@@ -234,6 +234,7 @@ const REASONS: Record<string, string> = {
   lookup_failed: "Google Drive returned an error, so Gatehouse couldn't confirm it's in the profile.",
   unsupported_type: "It's in the profile, but Gatehouse can't read this file type yet.",
   no_session: "No session was live, so nothing was looked up.",
+  service_not_in_profile: "The profile doesn't include this service at all, so nothing was looked up.",
   not_in_profile: "It isn't in any of the profile's places or Jira projects, so it's refused.",
   narrowed_out: "It's in one of the profile's Jira projects, but the profile's narrowing search leaves it out.",
   wrong_site: "The profile is for another Jira site than the one Gatehouse is signed in to.",

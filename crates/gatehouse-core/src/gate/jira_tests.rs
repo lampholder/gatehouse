@@ -165,7 +165,16 @@ async fn a_profile_without_jira_refuses_jira_calls() {
         .call(names::JIRA_GET_ISSUE, json!({"key": "PROD-1"}))
         .await;
     assert!(r.is_error);
-    assert!(r.text.contains("doesn't include any Jira projects"));
+    assert!(
+        r.text
+            .contains("Jira isn't in the active profile (Jira work)"),
+        "{}",
+        r.text
+    );
+    assert_eq!(
+        j.last().entry.reason.as_deref(),
+        Some("service_not_in_profile")
+    );
 }
 
 #[tokio::test]

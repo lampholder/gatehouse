@@ -55,6 +55,16 @@ pub mod names {
         CREATE_FILE,
     ];
 
+    /// The current name of a tool from before 0.5.0, when the Drive tools
+    /// had no `drive_` prefix. Clients that connected to an older Gatehouse
+    /// and never asked for the list again still call these.
+    pub fn renamed(old: &str) -> Option<&'static str> {
+        DRIVE
+            .iter()
+            .find(|new| new.strip_prefix("drive_") == Some(old))
+            .copied()
+    }
+
     /// The service a tool belongs to: the part of its name before the
     /// first `_`. `None` for `gatehouse_status`.
     pub fn service_of(tool: &str) -> Option<&str> {
@@ -397,6 +407,15 @@ mod tests {
             }
         }
         assert_eq!(names::EDITS.len(), 4);
+    }
+
+    #[test]
+    fn old_drive_names_map_to_the_new_ones() {
+        assert_eq!(names::renamed("list_roots"), Some(names::LIST_ROOTS));
+        assert_eq!(names::renamed("search"), Some(names::SEARCH));
+        assert_eq!(names::renamed("drive_search"), None);
+        assert_eq!(names::renamed("jira_search"), None);
+        assert_eq!(names::renamed("delete_file"), None);
     }
 
     #[test]

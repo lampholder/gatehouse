@@ -810,3 +810,21 @@ the window except the service tab bar.
   tokens; Connected apps in the Atlassian account settings removes the
   grant).
 - Not checked on a Mac yet: all of it against a real site.
+
+## 0.6.1: stale tool lists
+
+Found in testing 0.6.0 from Claude Desktop: the client still had the tool
+list from 0.4 (`list_roots`, `search`…), never asked again, and got
+"Unknown tool" for every call. Gatehouse's list was already the same in
+every state, and the sidecar already sends `tools/list_changed` after it
+reconnects; this client didn't act on it.
+
+- **Old names still work.** The pre-0.5.0 Drive names run as their
+  `drive_` tools and are logged under the new name. The reply starts with a
+  line saying the client's list is out of date and that restarting Claude
+  refreshes it. No name Gatehouse has shipped is an unknown tool any more.
+- **A service the profile leaves out is refused by the gate,** before the
+  service is asked or sign-in is checked: "Google Drive isn't in the active
+  profile (Jira Test), so this call is refused. Call gatehouse_status…".
+  Reason `service_not_in_profile`. Drive counts as included when the
+  profile has at least one include rule; Jira when it has a project.

@@ -8,6 +8,11 @@ pub const NOT_RUNNING: &str =
 pub const NO_SESSION: &str =
     "[Gatehouse] No active profile. Ask the user to start a session in Gatehouse.";
 
+/// Added to a reply to a tool called by its name from before 0.5.0.
+pub const STALE_TOOL_LIST: &str = "[Gatehouse] This client's tool list is out of date: \
+Gatehouse's Drive tools are named drive_… now, and it has Jira tools too (jira_…). \
+The call below ran under its new name. Tell the user that restarting Claude refreshes the list.";
+
 /// Returned when the Google refresh token has been revoked or expired (spec 4.1 step 7).
 pub const NEEDS_SIGN_IN: &str = "Gatehouse needs the user to sign in to Google again.";
 

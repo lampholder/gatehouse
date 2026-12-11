@@ -275,6 +275,13 @@ impl Gate {
 
     /// Runs `tool`. `None` for a tool that doesn't exist.
     pub async fn call(&self, conn: &Mutex<Conn>, tool: &str, args: Value) -> Option<Reply> {
+        // A client still holding the tool list from before 0.5.0: run the
+        // call under the new name, and say why.
+        if let Some(new) = names::renamed(tool) {
+            let mut reply = Box::pin(self.call(conn, new, args)).await?;
+            reply.text = format!("{}\n{}", messages::STALE_TOOL_LIST, reply.text);
+            return Some(reply);
+        }
         self.core.record_call();
         if tool == names::GATEHOUSE_STATUS {
             return Some(Reply {
@@ -302,9 +309,13 @@ impl Gate {
         let (done, ctx) = match self.context(conn).await {
             Err(done) => (done, None),
             Ok(ctx) => {
-                let done = match service.connected() {
-                    Err(d) => d,
-                    Ok(()) => service.call(&ctx, tool, args).await,
+                let done = if !service.in_profile(&ctx.profile) {
+                    not_in_profile(service, &ctx.profile)
+                } else {
+                    match service.connected() {
+                        Err(d) => d,
+                        Ok(()) => service.call(&ctx, tool, args).await,
+                    }
                 };
                 (done, Some(ctx))
             }
@@ -466,6 +477,21 @@ impl Gate {
             "read-only"
         }
     }
+}
+
+/// A call to a service the live profile doesn't include. Nothing is looked
+/// up.
+fn not_in_profile(service: &dyn Service, profile: &Profile) -> Done {
+    Done::error(
+        format!(
+            "[Gatehouse] {} isn't in the active profile ({}), so this call is refused. Call gatehouse_status to see what the profile includes; the user can add {} to it or start another profile in Gatehouse.",
+            service.display_name(),
+            profile.name,
+            service.display_name()
+        ),
+        "deny",
+        Some("service_not_in_profile"),
+    )
 }
 
 mod drive;
