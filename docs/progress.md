@@ -728,7 +728,7 @@ M4b, as spec 5.5.
 - Not checked on a Mac: over a full-screen app, on a normal desktop,
   Escape and Tab, clicking away hides it, and a waiting change opening it.
 
-## J0: services (Jira handoff, part one)
+## 0.5.0: J0, services (Jira handoff, part one)
 
 The groundwork for Jira (`JIRA-HANDOFF.md` section 2), with Drive the only
 service. Nothing changes for Claude except the tool names, and nothing in
