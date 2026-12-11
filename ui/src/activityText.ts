@@ -161,6 +161,7 @@ function toolTarget(a: Activity): { title: string; sub: string } {
       : a.reason === "needs_sign_in"
         ? "Google sign-in needed"
         : null;
+  if (a.tool?.startsWith("jira_")) return jiraTarget(a);
   switch (driveTool(a.tool)) {
     case "list_roots":
       return { title: "Top-level folders", sub: refused ?? `${n(a, "returned")} returned` };
@@ -179,6 +180,33 @@ function toolTarget(a: Activity): { title: string; sub: string } {
     default:
       if (a.decision === "allow") return { title: a.target_name ?? `File ${shortId(id)}`, sub: a.profile_name ?? "" };
       return { title: id ? `File ${shortId(id)}` : "A file", sub: refused ?? "Requested by file ID" };
+  }
+}
+
+function jiraTarget(a: Activity): { title: string; sub: string } {
+  const refused =
+    a.decision === "refused_no_session"
+      ? "No session was live"
+      : a.reason === "needs_sign_in"
+        ? "Jira sign-in needed"
+        : null;
+  switch (a.tool) {
+    case "jira_list_projects":
+      return { title: "Jira projects", sub: refused ?? "The profile's projects" };
+    case "jira_search": {
+      const title = a.query !== null ? `JQL: ${a.query || "(everything in the profile)"}` : `A Jira search of ${a.query_len ?? "?"} characters`;
+      const hidden = n(a, "hidden");
+      const sub =
+        refused ??
+        (a.counts ? `${n(a, "returned")} issues returned${hidden ? `, ${hidden} outside the profile dropped` : ""}` : "");
+      return { title, sub };
+    }
+    default: {
+      const id = a.file_ids[0];
+      const what = a.tool === "jira_get_comments" ? "Comments" : "Issue";
+      if (a.decision === "allow") return { title: a.target_name ?? `${what} ${id ?? ""}`.trim(), sub: a.profile_name ?? "" };
+      return { title: id ? `Jira issue ${id}` : "A Jira issue", sub: refused ?? "Requested by key" };
+    }
   }
 }
 
@@ -206,6 +234,11 @@ const REASONS: Record<string, string> = {
   lookup_failed: "Google Drive returned an error, so Gatehouse couldn't confirm it's in the profile.",
   unsupported_type: "It's in the profile, but Gatehouse can't read this file type yet.",
   no_session: "No session was live, so nothing was looked up.",
+  not_in_profile: "It isn't in any of the profile's places or Jira projects, so it's refused.",
+  narrowed_out: "It's in one of the profile's Jira projects, but the profile's narrowing search leaves it out.",
+  wrong_site: "The profile is for another Jira site than the one Gatehouse is signed in to.",
+  bad_query: "The Jira search wasn't one Gatehouse could safely run, or Jira refused it.",
+  bad_profile: "The profile's narrowing search isn't valid, so Jira calls were refused.",
   needs_sign_in: "Google needs you to sign in again, so nothing was looked up.",
   audit_unavailable: "Gatehouse couldn't write its audit log, so the call was refused. Nothing is passed to Claude unless it's logged first.",
 };

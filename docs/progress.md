@@ -757,3 +757,56 @@ the window except the service tab bar.
   service filters in J5) and the header summary naming services.
 - Not checked on a Mac yet: that an existing `profiles.json` moves to
   version 2 with its backup, and the tab bar in light and dark.
+
+## Unreleased: J1 and J2, Jira sign-in and read tools (Jira handoff, part two)
+
+- **Sign-in** (`jira/auth.rs`). Atlassian OAuth 2.0 (3LO) in the system
+  browser, back to `http://localhost:51735/callback` (127.0.0.1 and ::1).
+  No PKCE exists for it, so `state` is random, single use and compared
+  exactly. Asks for `read:jira-work read:jira-user offline_access`, and
+  refuses a grant without read access or for anything but exactly one Jira
+  site. Refresh tokens rotate: refreshes are one at a time and each new
+  token goes to the Keychain (`jira:<accountId>`) before it's used. A
+  refused refresh means "Sign in again". The account and site are in
+  `jira-account.json`, with no token.
+- **Client** (`jira/mod.rs`). REST v3 through `api.atlassian.com/ex/jira/
+  <cloudId>`; a 401 refreshes once, 429 and 5xx are retried, a 400 passes
+  Jira's message on.
+- **Profiles**. `services.jira`: the site, projects by id (keys only for
+  display), an optional narrowing search, and `linked`: `key_only` or
+  `hide`. Checked on every save: numeric ids, at most 200 projects, and
+  narrowing JQL that parses (balanced, no ORDER BY). A scope with nothing in
+  it is dropped. Profiles without Jira are unchanged on disk.
+- **Tools**: `jira_list_projects`, `jira_search`, `jira_get_issue`,
+  `jira_get_comments`, all read-only (`gate/jira.rs`).
+  - Searches run as `project in (<ids>) AND (<narrowing>) AND (<Claude's
+    conditions>) ORDER BY <Claude's order>`. Claude's JQL is refused before
+    Jira sees it if a bracket closes before it opens, a string is unclosed,
+    or there are two ORDER BYs, so it can't escape the wrapper. Every result's
+    project is checked again.
+  - Issues are fetched fresh and refused unless their project id is in the
+    profile, and, with a narrowing search, unless it still matches. Not
+    found and not allowed read the same.
+  - Fields include every custom field by name; ADF becomes text;
+    attachments are names and sizes only. Comments say who wrote them:
+    `[colleague]`, `[customer]` or `[integration]`, and "internal" for
+    service desk internal notes. Everything is inside `BEGIN/END JIRA
+    CONTENT` markers that the text can't close.
+  - Linked issues, parents and sub-tasks in other projects keep only their
+    key, or are dropped. Keys inside free text are left.
+  - The log keeps issue ids and the JQL's length; the JQL itself stays in
+    memory for Activity.
+  - Known leak, accepted like Drive's `key_only`: Jira's own 400 messages
+    can say whether a project key outside the profile exists.
+- **Window**. A Jira card on Connection (sign in, sign out, cancel); a Jira
+  tab in the editor listing the site's projects (key, name, type, issue
+  count, "Customers write here" on service desks) with a filter, the
+  narrowing search with the "labels aren't access controls" note, and the
+  linked-issues choice. Activity describes Jira calls.
+- **Release**. `ATLASSIAN_CLIENT_ID`/`SECRET` compiled in like Google's;
+  the workflow warns, not fails, without them. See `release.md` step 6.
+- Not yet: comments from Claude (J3), the service filter in Activity, and
+  revoking the grant at Atlassian on sign-out (signing out forgets the
+  tokens; Connected apps in the Atlassian account settings removes the
+  grant).
+- Not checked on a Mac yet: all of it against a real site.

@@ -15,6 +15,7 @@ import {
   editorToggle,
   saveProfile,
   type EditorNode,
+  type JiraScope,
   type Profile,
   type Rule,
   type ServiceId,
@@ -26,6 +27,7 @@ import { DriveTree } from "./DriveTree";
 import { ProfileHistory } from "./ProfileHistory";
 import { startEditSignIn, startSignIn } from "./GoogleAccount";
 import { LENGTHS, summaryLine } from "./profileText";
+import { JiraProjectsPane, JiraSide, tidyJira } from "./JiraEditor";
 import { SERVICES } from "./services";
 
 interface Draft {
@@ -34,6 +36,7 @@ interface Draft {
   rules: Rule[];
   allow_edits: boolean;
   ask_before_edits: boolean;
+  jira: JiraScope | undefined;
 }
 
 const draftOf = (p: Profile): Draft => ({
@@ -42,10 +45,12 @@ const draftOf = (p: Profile): Draft => ({
   rules: p.services.drive.rules,
   allow_edits: p.services.drive.access.edits,
   ask_before_edits: p.services.drive.access.ask_before_edits,
+  jira: tidyJira(p.services.jira),
 });
 
 const servicesOf = (d: Draft): Services => ({
   drive: { rules: d.rules, access: { edits: d.allow_edits, ask_before_edits: d.ask_before_edits } },
+  ...(d.jira ? { jira: d.jira } : {}),
 });
 
 function sameDraft(a: Draft, b: Draft): boolean {
@@ -54,7 +59,8 @@ function sameDraft(a: Draft, b: Draft): boolean {
     a.default_length === b.default_length &&
     a.allow_edits === b.allow_edits &&
     a.ask_before_edits === b.ask_before_edits &&
-    JSON.stringify(a.rules) === JSON.stringify(b.rules)
+    JSON.stringify(a.rules) === JSON.stringify(b.rules) &&
+    JSON.stringify(a.jira ?? null) === JSON.stringify(b.jira ?? null)
   );
 }
 
@@ -179,7 +185,7 @@ export function ProfileEditor({
           </label>
           <p className="gh-secondary">
             {archived && "Archived · "}
-            {summaryLine(draft.rules, draft.allow_edits)} · Version {profile.version}
+            {summaryLine(draft.rules, draft.allow_edits, draft.jira?.projects.length)} · Version {profile.version}
             {dirty && " (unsaved changes)"} ·{" "}
             <button type="button" className="gh-link" onClick={onActivity}>
               Activity
@@ -282,12 +288,20 @@ export function ProfileEditor({
       </div>
       {addingService && (
         <Alert type="info" title="More services are planned" onClose={() => setAddingService(false)}>
-          Google Drive is the only one so far. Jira is next.
+          Google Drive and Jira so far. Every profile has a tab for each.
         </Alert>
       )}
 
-      {service === "drive" && (
-        <div className="gh-editor">
+      <div className="gh-editor">
+        {service === "jira" && (
+          <JiraProjectsPane
+            status={status}
+            scope={draft.jira}
+            frozen={frozen}
+            onChange={(jira) => setDraft((d) => ({ ...d, jira }))}
+          />
+        )}
+        {service === "drive" && (
           <div className="gh-editor-tree">
             {g?.state === "signed_in" ? (
               <DriveTree key={g.email} rules={draft.rules} onToggle={toggle} busy={busy || frozen} />
@@ -304,8 +318,18 @@ export function ProfileEditor({
               </Alert>
             )}
           </div>
+        )}
 
-          <aside className="gh-editor-side">
+        <aside className="gh-editor-side">
+          {service === "jira" && (
+            <JiraSide
+              scope={draft.jira}
+              frozen={frozen}
+              onChange={(jira) => setDraft((d) => ({ ...d, jira }))}
+            />
+          )}
+          {service === "drive" && (
+            <>
             <section className="gh-card" aria-labelledby="acc-h">
               <div className="gh-card-head">
                 <h2 id="acc-h" className="gh-h2">
@@ -406,6 +430,8 @@ export function ProfileEditor({
                 </span>
               </p>
             </section>
+            </>
+          )}
 
             <section className="gh-card" aria-labelledby="len-h">
               <h2 id="len-h" className="gh-h2">
@@ -441,7 +467,6 @@ export function ProfileEditor({
             />
           </aside>
         </div>
-      )}
     </>
   );
 }

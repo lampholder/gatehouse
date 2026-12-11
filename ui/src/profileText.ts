@@ -22,8 +22,9 @@ function counts(rules: Rule[], withExclusions: boolean): string[] {
 export const access = (edits: boolean): string => (edits ? "read and edit" : "read-only");
 
 /** The editor's summary line (spec 9.2). */
-export function summaryLine(rules: Rule[], edits: boolean): string {
+export function summaryLine(rules: Rule[], edits: boolean, jiraProjects = 0): string {
   const bits = counts(rules, true);
+  if (jiraProjects) bits.push(plural(jiraProjects, "Jira project"));
   const a = access(edits);
   return `${a[0].toUpperCase()}${a.slice(1)} · ${bits.length ? bits.join(", ") : "Nothing selected"}`;
 }
@@ -32,6 +33,8 @@ export function summaryLine(rules: Rule[], edits: boolean): string {
 export function sidebarLine(p: Profile): string {
   const drive = p.services.drive;
   const bits = counts(drive.rules, false);
+  const jira = p.services.jira?.projects.length ?? 0;
+  if (jira) bits.push(plural(jira, "Jira project"));
   return `${bits.length ? bits.join(", ") : "Nothing selected"} · ${access(drive.access.edits)}`;
 }
 
@@ -66,6 +69,17 @@ export function changesFrom(before: Profile | undefined, after: Profile): string
   };
   words(added, "Added", "Excluded");
   words(removed, "Removed", "Stopped excluding");
+  const jiraKeys = (p: Profile) => new Map((p.services.jira?.projects ?? []).map((x) => [x.id, x.key]));
+  const [jb, ja] = [jiraKeys(before), jiraKeys(after)];
+  const jList = (keys: string[]) => (keys.length > 3 ? plural(keys.length, "Jira project") : keys.join(", "));
+  const jAdded = [...ja].filter(([id]) => !jb.has(id)).map(([, k]) => k);
+  const jRemoved = [...jb].filter(([id]) => !ja.has(id)).map(([, k]) => k);
+  if (jAdded.length) out.push(`Added ${jList(jAdded)}`);
+  if (jRemoved.length) out.push(`Removed ${jList(jRemoved)}`);
+  if ((before.services.jira?.narrow_jql ?? "") !== (after.services.jira?.narrow_jql ?? ""))
+    out.push(after.services.jira?.narrow_jql ? "Changed the Jira narrowing search" : "Removed the Jira narrowing search");
+  if (before.services.jira && after.services.jira && before.services.jira.linked !== after.services.jira.linked)
+    out.push(after.services.jira.linked === "hide" ? "Hides linked issues elsewhere" : "Shows keys of linked issues elsewhere");
   if (b.access.edits !== a.access.edits) out.push(a.access.edits ? "Edits on" : "Edits off");
   else if (a.access.edits && b.access.ask_before_edits !== a.access.ask_before_edits)
     out.push(a.access.ask_before_edits ? "Asks before each edit" : "Edits go ahead without asking");

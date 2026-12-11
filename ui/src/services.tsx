@@ -33,11 +33,34 @@ const driveIcon = (
   </svg>
 );
 
+const jiraIcon = (
+  <svg
+    width="18"
+    height="18"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <rect x="4" y="4" width="16" height="16" rx="3" />
+    <path d="m8.5 12 2.5 2.5 4.5-5" />
+  </svg>
+);
+
 export const SERVICES: ServiceDef[] = [
   {
     id: "drive",
     name: "Google Drive",
     icon: driveIcon,
     count: (s) => plural(s.drive.rules.length, "rule"),
+  },
+  {
+    id: "jira",
+    name: "Jira",
+    icon: jiraIcon,
+    count: (s) => plural(s.jira?.projects.length ?? 0, "project"),
   },
 ];
