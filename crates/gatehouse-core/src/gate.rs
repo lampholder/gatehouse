@@ -31,6 +31,7 @@ use crate::session::{EndReason, Sessions, local_hhmm};
 use crate::state::Core;
 
 use drive::{DriveService, REFUSED};
+use jira::JiraService;
 
 pub use drive::{BEGIN, END, wrap};
 
@@ -54,6 +55,7 @@ pub struct Gate {
     profiles: Arc<ProfileStore>,
     audit: Arc<AuditLog>,
     drive: DriveService,
+    jira: JiraService,
 }
 
 /// A future a service's call returns.
@@ -220,6 +222,7 @@ impl Gate {
     ) -> Self {
         Self {
             drive: DriveService::new(core.clone(), drive),
+            jira: JiraService::new(core.clone(), None),
             core,
             sessions,
             profiles,
@@ -233,13 +236,19 @@ impl Gate {
         self
     }
 
+    /// Connects Jira. Without it, Jira's tools say Jira isn't connected.
+    pub fn with_jira(mut self, api: Arc<dyn crate::jira::JiraApi>) -> Self {
+        self.jira = JiraService::new(self.core.clone(), Some(api));
+        self
+    }
+
     pub fn approvals(&self) -> &Arc<Approvals> {
         &self.drive.approvals
     }
 
     /// Every service, in the order the UI and status list them.
-    fn services(&self) -> [&dyn Service; 1] {
-        [&self.drive]
+    fn services(&self) -> [&dyn Service; 2] {
+        [&self.drive, &self.jira]
     }
 
     /// The session started, ended or switched: every service forgets what
@@ -460,6 +469,10 @@ impl Gate {
 }
 
 mod drive;
+mod jira;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod jira_tests;

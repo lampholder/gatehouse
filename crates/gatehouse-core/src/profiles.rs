@@ -81,6 +81,9 @@ pub struct Profile {
 pub struct Services {
     #[serde(default)]
     pub drive: DriveScope,
+    /// Absent until the profile includes a Jira project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jira: Option<JiraScope>,
 }
 
 impl Services {
@@ -94,9 +97,51 @@ impl Services {
                     ask_before_edits,
                 },
             },
+            jira: None,
         }
     }
 }
+
+/// Jira (Jira handoff 2.2): the projects are the boundary, on one site.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JiraScope {
+    pub site: JiraSiteRef,
+    /// By id, which never changes; the key is for display and may be out
+    /// of date.
+    pub projects: Vec<JiraProjectRef>,
+    /// Optional JQL applied inside the projects. It can only narrow.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub narrow_jql: String,
+    #[serde(default)]
+    pub linked: LinkedIssues,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JiraSiteRef {
+    pub cloud_id: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JiraProjectRef {
+    pub id: String,
+    pub key: String,
+}
+
+/// What Claude sees of linked issues, parents and sub-tasks in projects
+/// outside the profile.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkedIssues {
+    /// The key, and nothing else.
+    #[default]
+    KeyOnly,
+    /// Nothing: the link is removed.
+    Hide,
+}
+
+/// At most this many Jira projects in one profile.
+pub const MAX_JIRA_PROJECTS: usize = 200;
 
 /// Google Drive: the rules, and whether Claude may change files.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,15 +198,9 @@ struct ProfileIn {
 
 impl From<ProfileIn> for Profile {
     fn from(p: ProfileIn) -> Self {
-        let services = p.services.unwrap_or(Services {
-            drive: DriveScope {
-                rules: p.rules,
-                access: DriveAccess {
-                    edits: p.allow_edits,
-                    ask_before_edits: p.ask_before_edits,
-                },
-            },
-        });
+        let services = p
+            .services
+            .unwrap_or_else(|| Services::drive_only(p.rules, p.allow_edits, p.ask_before_edits));
         Self {
             id: p.id,
             version: p.version,
@@ -478,6 +517,7 @@ impl ProfileStore {
                             .collect(),
                         ..src.services.drive.clone()
                     },
+                    jira: src.services.jira.clone(),
                 },
                 created_at: now(),
                 updated_at: now(),
@@ -702,7 +742,42 @@ fn valid_name(name: &str) -> Result<String, ProfileError> {
 
 fn valid_services(mut services: Services) -> Result<Services, ProfileError> {
     services.drive.rules = valid_rules(std::mem::take(&mut services.drive.rules))?;
+    services.jira = match services.jira.take() {
+        Some(j) => valid_jira(j)?,
+        None => None,
+    };
     Ok(services)
+}
+
+/// A Jira scope with nothing in it is no scope.
+fn valid_jira(mut j: JiraScope) -> Result<Option<JiraScope>, ProfileError> {
+    let bad = |m: &str| Err(ProfileError::Invalid(m.to_owned()));
+    if j.site.cloud_id.trim().is_empty() {
+        return bad("The Jira site is missing.");
+    }
+    if j.projects.len() > MAX_JIRA_PROJECTS {
+        return Err(ProfileError::Invalid(format!(
+            "A profile can have at most {MAX_JIRA_PROJECTS} Jira projects."
+        )));
+    }
+    for p in &j.projects {
+        if p.id.is_empty() || p.id.len() > 20 || !p.id.bytes().all(|b| b.is_ascii_digit()) {
+            return bad("A Jira project's id isn't valid.");
+        }
+    }
+    let mut seen = HashSet::new();
+    j.projects.retain(|p| seen.insert(p.id.clone()));
+    j.narrow_jql = j.narrow_jql.trim().to_owned();
+    if !j.narrow_jql.is_empty() {
+        match crate::jira::jql::split(&j.narrow_jql, crate::jira::jql::MAX_NARROW_CHARS) {
+            Ok(split) if split.order.is_empty() => {}
+            Ok(_) => return bad("The narrowing search can't have ORDER BY."),
+            Err(e) => {
+                return Err(ProfileError::Invalid(format!("The narrowing search: {e}")));
+            }
+        }
+    }
+    Ok((!j.projects.is_empty() || !j.narrow_jql.is_empty()).then_some(j))
 }
 
 fn valid_rules(rules: Vec<Rule>) -> Result<Vec<Rule>, ProfileError> {
@@ -1097,6 +1172,64 @@ mod tests {
             std::fs::read(dir.path().join(V1_BACKUP_NAME)).unwrap(),
             b"kept"
         );
+    }
+
+    fn jira(ids: &[&str]) -> JiraScope {
+        JiraScope {
+            site: JiraSiteRef {
+                cloud_id: "cloud-1".into(),
+                url: "https://example.atlassian.net".into(),
+            },
+            projects: ids
+                .iter()
+                .map(|id| JiraProjectRef {
+                    id: id.to_string(),
+                    key: format!("K{id}"),
+                })
+                .collect(),
+            narrow_jql: String::new(),
+            linked: LinkedIssues::KeyOnly,
+        }
+    }
+
+    #[tokio::test]
+    async fn jira_scopes_are_checked_and_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = store(&dir).await;
+        let p = s.create().await.unwrap();
+        let mut e = edit(&p);
+        e.services.jira = Some(jira(&["10001", "10001", "10002"]));
+        let saved = s.save(e.clone()).await.unwrap();
+        let j = saved.services.jira.clone().unwrap();
+        // Duplicates go.
+        assert_eq!(j.projects.len(), 2);
+        assert_eq!(saved.version, 2);
+
+        let mut bad = e.clone();
+        bad.services.jira.as_mut().unwrap().projects[0].id = "10001 OR 1".into();
+        assert!(matches!(s.save(bad).await, Err(ProfileError::Invalid(_))));
+        for narrow in ["a) OR (b", "status = Done ORDER BY key", "\"x"] {
+            let mut bad = e.clone();
+            bad.services.jira.as_mut().unwrap().narrow_jql = narrow.into();
+            assert!(
+                matches!(s.save(bad).await, Err(ProfileError::Invalid(_))),
+                "{narrow}"
+            );
+        }
+        let mut ok = e.clone();
+        ok.services.jira.as_mut().unwrap().narrow_jql = "  status != Done ".into();
+        let saved = s.save(ok).await.unwrap();
+        assert_eq!(saved.services.jira.unwrap().narrow_jql, "status != Done");
+
+        // An empty Jira scope is no Jira scope.
+        let mut empty = e.clone();
+        empty.services.jira = Some(jira(&[]));
+        assert_eq!(s.save(empty).await.unwrap().services.jira, None);
+
+        // On disk, a profile without Jira has no jira key at all.
+        let json: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.path().join(FILE_NAME)).unwrap()).unwrap();
+        assert!(json["profiles"][0]["services"].get("jira").is_none());
     }
 
     #[tokio::test]
