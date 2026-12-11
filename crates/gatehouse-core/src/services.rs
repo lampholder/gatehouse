@@ -8,6 +8,8 @@ use crate::audit::{AuditLog, Entry};
 use crate::auth::{Auth, OAuthClient};
 use crate::drive::DriveClient;
 use crate::gate::Gate;
+use crate::jira::JiraClient;
+use crate::jira::auth::JiraAuth;
 use crate::profiles::ProfileStore;
 use crate::secrets::SecretStore;
 use crate::session::Sessions;
@@ -18,6 +20,8 @@ pub struct Services {
     pub core: Core,
     pub auth: Arc<Auth>,
     pub drive: Arc<DriveClient>,
+    pub jira_auth: Arc<JiraAuth>,
+    pub jira: Arc<JiraClient>,
     pub profiles: Arc<ProfileStore>,
     pub sessions: Arc<Sessions>,
     pub gate: Arc<Gate>,
@@ -46,15 +50,35 @@ impl Services {
         dir: Option<PathBuf>,
         default_audit_dir: Option<PathBuf>,
     ) -> Self {
+        Self::with_clients(client, None, store, dir, default_audit_dir).await
+    }
+
+    /// As [`Services::new`], with Atlassian's OAuth client for Jira too.
+    pub async fn with_clients(
+        client: Option<OAuthClient>,
+        atlassian: Option<OAuthClient>,
+        store: Arc<dyn SecretStore>,
+        dir: Option<PathBuf>,
+        default_audit_dir: Option<PathBuf>,
+    ) -> Self {
         let core = Core::new();
         let auth = Arc::new(Auth::new(
             core.clone(),
             client,
+            store.clone(),
+            dir.clone(),
+            Auth::http_client(),
+            Default::default(),
+        ));
+        let jira_auth = Arc::new(JiraAuth::new(
+            core.clone(),
+            atlassian,
             store,
             dir.clone(),
             Auth::http_client(),
             Default::default(),
         ));
+        let jira = Arc::new(JiraClient::new(jira_auth.clone()));
         let drive = Arc::new(DriveClient::new(auth.clone()));
         let settings = Arc::new(SettingsStore::load(dir.as_deref()));
         let audit = Arc::new(open_audit(
@@ -65,17 +89,22 @@ impl Services {
         ));
         let profiles = Arc::new(ProfileStore::load(dir).await);
         let sessions = Arc::new(Sessions::new(core.clone()).with_audit(audit.clone()));
-        let gate = Arc::new(Gate::new(
-            core.clone(),
-            sessions.clone(),
-            profiles.clone(),
-            drive.clone(),
-            audit.clone(),
-        ));
+        let gate = Arc::new(
+            Gate::new(
+                core.clone(),
+                sessions.clone(),
+                profiles.clone(),
+                drive.clone(),
+                audit.clone(),
+            )
+            .with_jira(jira.clone()),
+        );
         Self {
             core,
             auth,
             drive,
+            jira_auth,
+            jira,
             profiles,
             sessions,
             gate,
@@ -134,6 +163,7 @@ impl Services {
         }
         tokio::spawn(self.sessions.clone().run_timer());
         self.auth.load().await;
+        self.jira_auth.load().await;
         tokio::spawn(audit_sign_ins(self.core.clone(), self.audit.clone()));
         tokio::spawn(watch_sessions(self.core.clone(), self.gate.clone()));
     }

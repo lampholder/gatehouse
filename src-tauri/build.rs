@@ -1,14 +1,20 @@
-//! Tauri build step, plus the Google OAuth client.
+//! Tauri build step, plus the Google and Atlassian OAuth clients.
 //!
 //! The client ID and secret are compiled in (spec 4.1). They come from the
-//! environment (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`; the release
+//! environment (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and for Jira
+//! `ATLASSIAN_CLIENT_ID`, `ATLASSIAN_CLIENT_SECRET`; the release
 //! workflow sets these from the `release` environment's secrets) or, for
 //! local builds, from `.env.local` at the repository root, which is
-//! gitignored. Without them the app builds but sign-in is disabled.
+//! gitignored. Without them the app builds but that sign-in is disabled.
 
 use std::path::Path;
 
-const VARS: [&str; 2] = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"];
+const VARS: [&str; 4] = [
+    "GOOGLE_CLIENT_ID",
+    "GOOGLE_CLIENT_SECRET",
+    "ATLASSIAN_CLIENT_ID",
+    "ATLASSIAN_CLIENT_SECRET",
+];
 
 fn main() {
     let env_file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.env.local");
@@ -33,6 +39,10 @@ fn main() {
             "get_status",
             "sign_in",
             "cancel_sign_in",
+            "jira_sign_in",
+            "jira_cancel_sign_in",
+            "jira_sign_out",
+            "jira_projects",
             "sign_out",
             "browse",
             "list_profiles",

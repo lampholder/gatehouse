@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-jira-sign-out"
+description = "Enables the jira_sign_out command without any pre-configured scope."
+commands.allow = ["jira_sign_out"]
+
+[[permission]]
+identifier = "deny-jira-sign-out"
+description = "Denies the jira_sign_out command without any pre-configured scope."
+commands.deny = ["jira_sign_out"]

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The main window may read status, start and cancel Google sign-in, sign out, browse Drive, read and change profiles and their version history (restoring an old version saves it as a new one), start, extend and end sessions, read, check and export the audit log, choose its folder (with the system picker) and show it in Finder, allow or decline a change Claude asked to make, and add Gatehouse to Claude Desktop's config after showing the change. Nothing else; it never sees a token.",
+  "description": "The main window may read status, start and cancel Google and Jira sign-in, sign out of either, browse Drive, list the Jira projects the user can see, read and change profiles and their version history (restoring an old version saves it as a new one), start, extend and end sessions, read, check and export the audit log, choose its folder (with the system picker) and show it in Finder, allow or decline a change Claude asked to make, and add Gatehouse to Claude Desktop's config after showing the change. Nothing else; it never sees a token.",
   "windows": [
     "main"
   ],
@@ -12,6 +12,10 @@
     "allow-sign-in",
     "allow-cancel-sign-in",
     "allow-sign-out",
+    "allow-jira-sign-in",
+    "allow-jira-cancel-sign-in",
+    "allow-jira-sign-out",
+    "allow-jira-projects",
     "allow-browse",
     "allow-list-profiles",
     "allow-create-profile",
