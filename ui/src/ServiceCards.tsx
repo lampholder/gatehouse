@@ -15,9 +15,9 @@ import {
   type Rule,
   type Status,
 } from "./api";
-import { driveSummary, jiraSummary, ROOT_LABEL, rootOf, type Root } from "./profileText";
+import { driveSummary, ROOT_LABEL, rootOf, type Root } from "./profileText";
 import { SERVICES } from "./services";
-import { YesNo, partsFrom, andList } from "./Trifecta";
+import { YesNo, PartChips, andList } from "./Trifecta";
 
 /** Rules shown on a card before "and N more". */
 const CARD_RULES = 5;
@@ -38,7 +38,6 @@ function CardHead({
   frozen: boolean;
 }) {
   const svc = SERVICES.find((s) => s.id === id)!;
-  const tags = partsFrom(rating, id);
   return (
     <>
       <div className="gh-scard-head">
@@ -47,7 +46,9 @@ function CardHead({
         </span>
         <div className="gh-scard-title">
           <h3 className="gh-scard-name">{svc.name}</h3>
-          <span className="gh-secondary">{summary}</span>
+          <span className="gh-scard-summary" title={summary}>
+            {summary}
+          </span>
         </div>
         {!frozen && (
           <Button kind="secondary" size="md" onClick={onEdit}>
@@ -55,15 +56,7 @@ function CardHead({
           </Button>
         )}
       </div>
-      {tags.length > 0 && (
-        <div className="gh-scard-tags">
-          {tags.map((t) => (
-            <span key={t} className="gh-tag">
-              {t}
-            </span>
-          ))}
-        </div>
-      )}
+      <PartChips rating={rating} service={id} />
     </>
   );
 }
@@ -210,13 +203,22 @@ export function JiraCard({
   const shown = j.projects.slice(0, CARD_RULES);
   return (
     <section className="gh-scard" aria-label="Jira">
-      <CardHead id="jira" summary={jiraSummary(profile.services)} rating={rating} onEdit={onEdit} frozen={frozen} />
+      <CardHead
+        id="jira"
+        summary={`${j.projects.length} ${j.projects.length === 1 ? "project" : "projects"}`}
+        rating={rating}
+        onEdit={onEdit}
+        frozen={frozen}
+      />
       <CanDo
         items={[
           { label: "Read issues and comments", yes: true },
-          { label: "Add comments", yes: false },
+          { label: "Add comments", yes: !!j.access?.comments },
+          ...(j.access?.set_labels
+            ? [{ label: "Set labels", yes: true, sub: (j.access.labels ?? []).join(", ") }]
+            : []),
         ]}
-        never="Never: create, edit, move, assign or delete issues."
+        never="Never: create, move, assign or delete issues, remove labels, or change any other field."
       />
       <div className="gh-scard-section">
         <h4 className="gh-scard-label">Can reach</h4>
@@ -225,7 +227,7 @@ export function JiraCard({
             const p = known[ref.id];
             return (
               <li key={ref.id} className="gh-reach-row">
-                <span className="gh-jira-key gh-mono">{p?.key ?? ref.key}</span>
+                <span className="gh-keypill">{p?.key ?? ref.key}</span>
                 <span className="gh-reach-text">
                   <span className="gh-reach-name">{p?.name ?? ""}</span>
                 </span>
@@ -242,12 +244,15 @@ export function JiraCard({
             and {j.projects.length - CARD_RULES} more
           </button>
         )}
-        {j.narrow_jql && (
-          <p className="gh-secondary gh-small">
-            Narrowed to <span className="gh-mono">{j.narrow_jql}</span>
-          </p>
-        )}
-        {j.linked === "hide" && <p className="gh-secondary gh-small">Linked issues elsewhere: hidden</p>}
+        <p className="gh-secondary gh-small">
+          On {j.site.url.replace(/^https?:\/\//, "")}
+          {j.narrow_jql && (
+            <>
+              , narrowed to <span className="gh-mono">{j.narrow_jql}</span>
+            </>
+          )}
+          {j.linked === "hide" && ". Linked issues elsewhere are hidden"}
+        </p>
       </div>
     </section>
   );

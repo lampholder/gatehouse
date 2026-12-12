@@ -14,7 +14,7 @@ export type JiraStatus =
   | { state: "not_configured" }
   | { state: "signed_out" }
   | { state: "signing_in" }
-  | { state: "signed_in"; name: string; site_url: string; site_name: string }
+  | { state: "signed_in"; name: string; site_url: string; site_name: string; can_write: boolean }
   | { state: "needs_sign_in"; name: string; site_url: string };
 
 export interface Status {
@@ -43,6 +43,10 @@ export interface SessionView {
   profile_id: string;
   started_at_ms: number;
   ends_at_ms: number;
+  /** Distinct files and issues Claude has read this session. */
+  items_read: number;
+  /** Calls Gatehouse refused this session. */
+  blocked: number;
 }
 
 export const getStatus = (): Promise<Status> => invoke<Status>("get_status");
@@ -77,7 +81,8 @@ export const openChange = (id: number): Promise<void> => invoke("open_change", {
 export const cancelSignIn = (): Promise<void> => invoke("cancel_sign_in");
 
 /** Starts Jira sign-in in the browser; progress arrives as status. */
-export const jiraSignIn = (): Promise<void> => invoke("jira_sign_in");
+/** With `write`, asks Atlassian for permission to comment and add labels too. */
+export const jiraSignIn = (write = false): Promise<void> => invoke("jira_sign_in", { write });
 export const jiraCancelSignIn = (): Promise<void> => invoke("jira_cancel_sign_in");
 export const jiraSignOut = (): Promise<void> => invoke("jira_sign_out");
 
@@ -193,6 +198,16 @@ export interface JiraScope {
   narrow_jql?: string;
   /** Linked issues in other projects: their key only, or nothing. */
   linked: "key_only" | "hide";
+  /** What Claude may change. Absent while everything is off. */
+  access?: JiraAccess;
+}
+
+export interface JiraAccess {
+  /** Comments: internal notes only in service desks. */
+  comments: boolean;
+  /** Add labels from `labels`; never remove one. */
+  set_labels: boolean;
+  labels?: string[];
 }
 
 export interface DriveScope {
@@ -265,8 +280,6 @@ export const editorRows = (rules: Rule[], nodes: EditorNode[]): Promise<RowView[
   invoke<RowView[]>("editor_rows", { rules, nodes });
 export const editorToggle = (rules: Rule[], node: EditorNode): Promise<Rule[]> =>
   invoke<Rule[]>("editor_toggle", { rules, node });
-export const editorRemoveRule = (rules: Rule[], ruleId: string): Promise<Rule[]> =>
-  invoke<Rule[]>("editor_remove_rule", { rules, ruleId });
 
 // -- Risk rating (the lethal trifecta) ------------------------------------------
 
@@ -290,7 +303,8 @@ export interface Rating {
 /** Every profile's rating from what Gatehouse already knows, by id. */
 export const profileRatings = (): Promise<Record<string, Rating>> => invoke("profile_ratings");
 /** The rating `services` would have, looking up what isn't known yet. */
-export const rateServices = (services: Services): Promise<Rating> => invoke("rate_services", { services });
+export const rateServices = (services: Services, marks?: Record<string, boolean>): Promise<Rating> =>
+  invoke("rate_services", { services, marks: marks ?? null });
 
 export interface JiraFlags {
   outsiders: boolean;
@@ -298,6 +312,8 @@ export interface JiraFlags {
   marked: boolean;
   /** Only projects that aren't detected or sampled can be marked or unmarked. */
   can_mark: boolean;
+  /** Why it can't be switched off. */
+  locked: "service_desk" | "detected" | null;
   sampled_at: string | null;
 }
 
@@ -318,7 +334,7 @@ export const endSession = (): Promise<void> => invoke("end_session");
 export const openMain = (page: string): Promise<void> => invoke("open_main", { page });
 export const closeTray = (): Promise<void> => invoke("close_tray");
 /** Fits the tray window's height to its content (Rust clamps it). */
-export const sizeTray = (height: number): Promise<void> => invoke("size_tray", { height });
+export const sizeTray = (height: number, wide = false): Promise<void> => invoke("size_tray", { height, wide });
 
 export const onProfilesChanged = (cb: () => void): Promise<UnlistenFn> => listen("profiles-changed", () => cb());
 export const onNavigate = (cb: (page: string) => void): Promise<UnlistenFn> =>

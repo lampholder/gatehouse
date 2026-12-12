@@ -28,7 +28,10 @@ export function matches(a: Activity, f: Filter): boolean {
     case "allowed":
       return a.event === "tool_call" && a.decision === "allow";
     case "changes":
-      return a.event === "tool_call" && EDIT_TOOLS.includes(driveTool(a.tool));
+      return (
+        a.event === "tool_call" &&
+        (EDIT_TOOLS.includes(driveTool(a.tool)) || a.tool === "jira_add_comment" || a.tool === "jira_add_labels")
+      );
     case "blocked":
       return a.event === "tool_call" && a.decision !== "allow";
     case "sessions":
@@ -202,6 +205,20 @@ function jiraTarget(a: Activity): { title: string; sub: string } {
         (a.counts ? `${n(a, "returned")} issues returned${hidden ? `, ${hidden} outside the profile dropped` : ""}` : "");
       return { title, sub };
     }
+    case "jira_add_comment":
+    case "jira_add_labels": {
+      const id = a.file_ids[0];
+      const comment = a.tool === "jira_add_comment";
+      const did = comment
+        ? a.detail === "internal_note"
+          ? `Internal note, ${a.query_len ?? "?"} characters`
+          : `Comment, ${a.query_len ?? "?"} characters`
+        : a.detail && a.decision === "allow"
+          ? `Labels added: ${a.detail}`
+          : "Labels";
+      if (a.decision === "allow") return { title: a.target_name ?? `Issue ${id ?? ""}`.trim(), sub: did };
+      return { title: id ? `Jira issue ${id}` : "A Jira issue", sub: refused ?? did };
+    }
     default: {
       const id = a.file_ids[0];
       const what = a.tool === "jira_get_comments" ? "Comments" : "Issue";
@@ -239,6 +256,16 @@ const REASONS: Record<string, string> = {
   not_in_profile: "It isn't in any of the profile's places or Jira projects, so it's refused.",
   narrowed_out: "It's in one of the profile's Jira projects, but the profile's narrowing search leaves it out.",
   wrong_site: "The profile is for another Jira site than the one Gatehouse is signed in to.",
+  comments_off: "The profile doesn't allow Jira comments.",
+  bad_comment: "The comment was empty or too long.",
+  needs_write_access:
+    "Gatehouse doesn't have Atlassian's permission to change Jira yet. Give it on the profile's Edit Jira access screen.",
+  comment_not_internal:
+    "Jira didn't confirm the note was internal, so Gatehouse deleted it straight away. If the log says the delete failed, remove the comment in Jira.",
+  labels_off: "The profile doesn't allow setting Jira labels.",
+  labels_in_narrowing: "The profile's narrowing search uses labels, so labels can't be set.",
+  label_not_allowed: "Claude asked for a label that isn't on the profile's list, so nothing was added.",
+  bad_labels: "Claude asked for too many labels, or none.",
   bad_query: "The Jira search wasn't one Gatehouse could safely run, or Jira refused it.",
   bad_profile: "The profile's narrowing search isn't valid, so Jira calls were refused.",
   needs_sign_in: "Google needs you to sign in again, so nothing was looked up.",

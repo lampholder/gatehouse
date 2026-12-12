@@ -1,13 +1,12 @@
-// The tray window (spec 9.5): status, the live card (Add 30 min, End
-// session), links. Starting happens only on a profile's page in the main
-// window, with its rating in view (rework handoff 6.3). While Claude
-// is waiting for a change to be allowed, it shows only that change.
+// The menu bar popup (rework handoff 2.6): only the live card, or a quiet
+// "No session" card. Starting happens only on a profile's page, next to
+// its rating. A change waiting for Allow comes first, on its own: without
+// it nothing Claude asked to change could go ahead.
 import { useEffect, useRef, useState } from "react";
 
 import { closeTray, sizeTray, getStatus, listProfiles, onProfilesChanged, onStatus, openMain, type Profile, type Status } from "./api";
-import { ChangeCard, Changes } from "./ChangeCard";
-import { LiveCard } from "./Switcher";
-import { Mark } from "./Mark";
+import { ChangeCard } from "./ChangeCard";
+import { LiveCard, NoSessionCard } from "./LiveCard";
 
 export function TrayPopover() {
   const [status, setStatus] = useState<Status | null>(null);
@@ -34,7 +33,6 @@ export function TrayPopover() {
     };
   }, []);
 
-  const connected = (status?.claude_connections ?? 0) > 0;
   const waiting = (status?.approvals ?? []).filter((c) => c.answer === null);
   const asking = waiting.length > 0;
 
@@ -42,7 +40,7 @@ export function TrayPopover() {
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (asking) {
-      void sizeTray(10_000);
+      void sizeTray(10_000, true);
       return;
     }
     const el = body.current;
@@ -68,47 +66,22 @@ export function TrayPopover() {
     );
   }
 
+  const open = (page: string) => void openMain(page);
   return (
     <div className="gh-tray" ref={body}>
-      <header className="gh-tray-head">
-        <div className="gh-brand">
-          <span className="gh-mark gh-mark--small" aria-hidden="true">
-            <Mark size={18} />
-          </span>
-          <span className="gh-brand-name">Gatehouse</span>
-        </div>
-        <span className={connected ? "gh-claude gh-claude--on" : "gh-claude"}>
-          <span className="gh-claude-dot" aria-hidden="true" />
-          {connected ? "Claude connected" : "Claude not connected"}
-        </span>
-      </header>
-
-      {status && <Changes changes={status.approvals} />}
       {error && <p className="gh-note gh-note--critical gh-small">{error}</p>}
-      {status?.google.state !== "signed_in" && status && (
-        <p className="gh-note gh-note--info gh-small">
-          Sign in to Google in Gatehouse before Claude can read anything.
-        </p>
-      )}
       {status?.session ? (
-        <LiveCard status={status} profiles={profiles} onError={setError} />
+        <LiveCard
+          status={status}
+          profiles={profiles}
+          onError={setError}
+          onOpen={(id) => open(`profile:${id}`)}
+          onBlocked={(id, since) => open(`blocked:${id}:${since}`)}
+          onEnded={() => void closeTray()}
+        />
       ) : (
-        status && (
-          <section className="gh-live" aria-label="No session">
-            <div className="gh-live-title">Nothing live</div>
-            <p className="gh-secondary gh-small">Claude can't reach anything. Start a profile in Gatehouse.</p>
-          </section>
-        )
+        status && <NoSessionCard onOpen={() => open("connection")} />
       )}
-
-      <footer className="gh-tray-links">
-        <button type="button" className="gh-link" onClick={() => void openMain("connection")}>
-          Open Gatehouse
-        </button>
-        <button type="button" className="gh-link" onClick={() => void openMain("activity")}>
-          Activity
-        </button>
-      </footer>
     </div>
   );
 }

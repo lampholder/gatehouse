@@ -24,7 +24,7 @@
       {
         "label": "tray",
         "title": "Gatehouse",
-        "width": 400,
+        "width": 300,
         "height": 640,
         "visible": false,
         "decorations": false,

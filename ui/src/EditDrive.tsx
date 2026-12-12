@@ -2,8 +2,7 @@
 // nothing changes for Claude until Save. The core checks and tidies the
 // rules again on save, and refuses red or (while live) a higher rating.
 import { useEffect, useState } from "react";
-import { Alert, Button, ToggleInput } from "@vector-im/compound-web";
-import ChevronLeftIcon from "@vector-im/compound-design-tokens/assets/web/icons/chevron-left";
+import { Alert, Button } from "@vector-im/compound-web";
 import InfoIcon from "@vector-im/compound-design-tokens/assets/web/icons/info";
 
 import {
@@ -18,7 +17,7 @@ import {
 import { DriveTree } from "./DriveTree";
 import { startEditSignIn, startSignIn } from "./GoogleAccount";
 import { SaveBar, useDraftRating, type Chip } from "./SaveBar";
-import { YesNo } from "./Trifecta";
+import { CapList, CapRow, EditHeader, alwaysOn, switchControl } from "./EditParts";
 
 const leaf = (r: Rule) => r.display_path.split("›").pop()?.trim() || r.display_path;
 const keyOf = (r: Rule) => `${r.effect}:${r.target_id}`;
@@ -106,14 +105,7 @@ export function EditDrive({
 
   return (
     <div className="gh-editscreen">
-      <button type="button" className="gh-back" onClick={onBack}>
-        <ChevronLeftIcon width={20} height={20} aria-hidden="true" />
-        {profile.name}
-      </button>
-      <h1 className="gh-ppage-name">Edit Google Drive access</h1>
-      <p className="gh-ppage-sub">
-        {profile.name}, version {profile.version}. Nothing changes for Claude until you save.
-      </p>
+      <EditHeader title="Edit Google Drive access" profile={profile} onBack={onBack} />
       {error && (
         <Alert type="critical" title="That didn't work">
           {error}
@@ -124,41 +116,25 @@ export function EditDrive({
         <h2 id="can-do-h" className="gh-h3">
           What Claude can do
         </h2>
-        <div className="gh-cando gh-cando--edit">
-          <span className="gh-cando-item">
-            <YesNo yes />
-            Read files
-          </span>
-          <label className="gh-cando-item">
-            <ToggleInput
-              checked={draft.access.edits}
-              disabled={frozen}
-              onChange={(e) => setAccess({ edits: e.target.checked })}
+        <CapList>
+          <CapRow name="Read files" description="Open and search the files ticked below." control={alwaysOn} />
+          <CapRow
+            name="Edit files"
+            description="Only files ticked below, and never anything shared outside your organisation or with anyone who has the link."
+            control={switchControl(draft.access.edits, frozen, (on) =>
+              setAccess(on ? { edits: true, ask_before_edits: true } : { edits: false }),
+            )}
+          />
+          {draft.access.edits && (
+            <CapRow
+              sub
+              name="Ask me before each change"
+              description="Gatehouse shows each change in the menu bar and waits for Allow."
+              control={switchControl(draft.access.ask_before_edits, frozen, (on) => setAccess({ ask_before_edits: on }))}
             />
-            Edit files
-          </label>
-        </div>
-        {draft.access.edits && (
-          <label className="gh-toggle-row gh-toggle-row--sub">
-            <ToggleInput
-              checked={draft.access.ask_before_edits}
-              disabled={frozen}
-              onChange={(e) => setAccess({ ask_before_edits: e.target.checked })}
-            />
-            <span>
-              Ask me before each change
-              <span className="gh-secondary gh-small gh-block">
-                {draft.access.ask_before_edits
-                  ? "Gatehouse shows each change in the menu bar and waits for Allow."
-                  : "Changes go ahead straight away. Every one is in Activity, and Drive's version history can undo it."}
-              </span>
-            </span>
-          </label>
-        )}
-        <p className="gh-secondary gh-small">
-          Edits apply only to files ticked below, and never to anything shared outside your organisation or with anyone
-          who has the link. Never: share, change permissions, move or delete.
-        </p>
+          )}
+        </CapList>
+        <p className="gh-secondary gh-small">Never: share, change permissions, move or delete.</p>
         {draft.access.edits && g?.state === "signed_in" && !status?.google_can_edit && (
           <Alert type="info" title="Gatehouse needs edit access">
             <div className="gh-alert-body">

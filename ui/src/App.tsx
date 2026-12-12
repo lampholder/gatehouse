@@ -27,6 +27,10 @@ import { ReauthBanner } from "./GoogleAccount";
 /** The tray names pages as "profile:<id>", "activity" or "connection". */
 function pageOf(name: string): Page {
   if (name.startsWith("profile:")) return { kind: "profile", id: name.slice(8) };
+  if (name.startsWith("blocked:")) {
+    const [, id, since] = name.split(":");
+    return { kind: "activity", profile: id, blocked: true, since: Number(since) || undefined };
+  }
   if (name === "activity" || name === "settings") return { kind: name };
   return { kind: "connection" };
 }
@@ -217,10 +221,12 @@ export function App() {
         )}
         {page.kind === "activity" && (
           <ActivityPage
-            key={page.profile ?? ""}
+            key={`${page.profile ?? ""}:${page.since ?? ""}`}
             status={status}
             profiles={profiles}
             initialProfile={page.profile ?? null}
+            initialFilter={page.blocked ? "blocked" : "all"}
+            initialSince={page.since ?? null}
             onOpenVersion={(id, version) => go({ kind: "profile", id, version })}
           />
         )}

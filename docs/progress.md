@@ -903,3 +903,54 @@ the file format stays, default session length and switching are gone, and
   the session to save this"). The core enforces both again.
 - Removed: `ProfileEditor.tsx`, the switcher, the default-length card.
   `default_length` is still saved, unchanged, to keep the file format.
+
+## Unreleased: J4 (Jira writes) and the second rework handoff
+
+`REWORK-HANDOFF.md` second version, with the owner's rulings: build Jira
+comments and Set labels now; labels count as External communication where
+outsiders write (Q4); the outsider switch stays on the Jira edit screen
+(Q5).
+
+- **`jira_add_comment`** (Jira handoff 4.4). Allowed only when the profile
+  has comments on and the issue passes the usual checks. The text ends
+  with "Posted by Claude through Gatehouse for <name>." In a service desk
+  it's posted through the service desk API as an internal note
+  (`public: false`), then read back through `sd.public.comment`; if Jira
+  doesn't confirm it's internal, it's deleted at once and the call fails
+  (`comment_not_internal`, detail `deleted` or `delete_failed`). The log
+  keeps the comment's length, never its text.
+- **`jira_add_labels`** (rework handoff 4.2). Only labels on the profile's
+  list; one that isn't refuses the whole call. Jira's `add` operation, so
+  nothing is removed or replaced. Refused, and refused on save, while the
+  narrowing search mentions labels (checked conservatively: any `labels`
+  word or string). The log keeps the label names.
+- **Writes are sent once.** Retried only on a 401 before refreshing the
+  token or a 429, never after a lost connection or a server error.
+- **Permission.** The write scopes (`write:jira-work`,
+  `write:servicedesk-request`) are asked for only from Give permission on
+  the Jira edit screen, and asked for again on every later sign-in so
+  they're never lost. Without them, both tools refuse with
+  `needs_write_access`.
+- **Rating.** Comments are a way out in any included project where
+  outsiders write that isn't a service desk; labels in any project where
+  outsiders write. Unchecked projects count.
+- **Live card** (2.1.1), shared by the sidebar and the menu bar popup:
+  "Live", time left, the name (the whole card opens the profile), the bar,
+  "N items read · N blocked" (distinct items read; refusals this session,
+  linking to Activity filtered to them) or "Claude isn't connected", and
+  Add 30 min / End session that wrap rather than squash.
+- **Menu bar popup** (2.6): only the card, 300 wide; "No session" when
+  nothing's live. Changes waiting for Allow still come first (wider).
+- **Profile page**: one 40px title row lined up with the logo; Live tag
+  only when live. Trifecta section title with the caveat beside it, and
+  a panel led by the rating word. Service cards line up section by
+  section (subgrid), show all three parts as chips, and Jira's card says
+  "On <site>, narrowed to …".
+- **Edit screens**: round back button in the title row; "What Claude can
+  do" as a settings list. Jira: Add comments (with the locked
+  internal-notes row), Set labels with its label list; the project table
+  with fixed columns, reasons, and the outsider column (locked "Always"
+  for service desks and detected projects, a switch otherwise). Marks
+  are saved with the rest and previewed in the rating.
+- Fixed a 0.7.0 regression: Activity's detail headings had lost their
+  style.

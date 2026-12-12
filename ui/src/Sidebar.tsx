@@ -6,8 +6,8 @@ import ChevronIcon from "@vector-im/compound-design-tokens/assets/web/icons/chev
 import { useState, type ComponentType, type SVGAttributes } from "react";
 
 import type { Profile, Rating, ServiceId, Status } from "./api";
-import { servicesLine } from "./profileText";
-import { LiveCard } from "./Switcher";
+import { canLine, servicesLine } from "./profileText";
+import { LiveCard } from "./LiveCard";
 import { Mark } from "./Mark";
 import { RatingPill } from "./Trifecta";
 
@@ -16,8 +16,9 @@ export type Page =
   | { kind: "profile"; id: string; version?: number }
   /** A service's edit screen for a profile. */
   | { kind: "edit"; id: string; service: ServiceId }
-  /** `profile`: Activity for that profile only. */
-  | { kind: "activity"; profile?: string }
+  /** `profile`: Activity for that profile only; `blocked` from `since`
+   * (ms): one session's refusals, from the live card. */
+  | { kind: "activity"; profile?: string; blocked?: boolean; since?: number }
   | { kind: "connection" }
   | { kind: "settings" };
 
@@ -67,6 +68,7 @@ export function Sidebar({
           <span className="gh-profile-name">{p.name}</span>
           <span className="gh-profile-sub">
             {servicesLine(p.services)}
+            {canLine(p.services) && ` · ${canLine(p.services)}`}
             {r && !p.archived && <RatingPill level={r.level} />}
           </span>
         </span>
@@ -78,7 +80,7 @@ export function Sidebar({
     <nav className="gh-sidebar" aria-label="Gatehouse">
       <div className="gh-brand">
         <span className="gh-mark" aria-hidden="true">
-          <Mark size={20} />
+          <Mark size={26} />
         </span>
         <span className="gh-brand-name">Gatehouse</span>
       </div>
@@ -89,6 +91,7 @@ export function Sidebar({
           profiles={profiles}
           onError={setError}
           onOpen={(id) => onNavigate({ kind: "profile", id })}
+          onBlocked={(id, since) => onNavigate({ kind: "activity", profile: id, blocked: true, since })}
         />
       )}
       {error && (

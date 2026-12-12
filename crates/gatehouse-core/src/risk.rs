@@ -397,6 +397,30 @@ impl Rater {
         rate(services, &self.facts(services).await)
     }
 
+    /// `rate`, as if the user's own outsider marks were `marks` (project id
+    /// to marked): the edit screen's preview before they're saved.
+    pub async fn rate_with_marks(
+        &self,
+        services: &Services,
+        marks: &std::collections::HashMap<String, bool>,
+    ) -> Rating {
+        let mut facts = self.facts(services).await;
+        for (id, marked) in marks {
+            if let Some(f) = facts.jira_flags.get_mut(id) {
+                f.marked = *marked;
+            } else if *marked {
+                facts.jira_flags.insert(
+                    id.clone(),
+                    ProjectFlags {
+                        marked: true,
+                        ..Default::default()
+                    },
+                );
+            }
+        }
+        rate(services, &facts)
+    }
+
     /// Rates `services` from what's already known, with no lookups: for
     /// lists, where waiting on Drive or Jira isn't worth it.
     pub fn rate_cached(&self, services: &Services) -> Rating {

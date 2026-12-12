@@ -474,8 +474,12 @@ async fn profile_ratings(
 async fn rate_services(
     state: tauri::State<'_, AppState>,
     services: gatehouse_core::profiles::Services,
+    marks: Option<std::collections::HashMap<String, bool>>,
 ) -> Result<gatehouse_core::risk::Rating, String> {
-    Ok(state.services.rate(&services).await)
+    Ok(match marks {
+        Some(m) if !m.is_empty() => state.services.rate_with_marks(&services, &m).await,
+        _ => state.services.rate(&services).await,
+    })
 }
 
 /// What Gatehouse knows about who writes in these projects, by id.
@@ -640,20 +644,27 @@ fn close_tray(app: AppHandle) {
     hide_tray_window(&app);
 }
 
-/// The tray popover's height, for the content it shows now. Its width and
-/// top edge (under the menu bar) stay put.
-const TRAY_WIDTH: f64 = 400.0;
+/// The tray popover's size, for the content it shows now: 300 wide for the
+/// live card (rework handoff 2.6), 400 for a change waiting for Allow. Its
+/// top edge (under the menu bar) stays put.
+const TRAY_WIDTH: f64 = 300.0;
+const TRAY_WIDE: f64 = 400.0;
 const TRAY_MAX_HEIGHT: f64 = 640.0;
 
 #[tauri::command]
-fn size_tray(app: AppHandle, height: f64) {
+fn size_tray(app: AppHandle, height: f64, wide: Option<bool>) {
     if let Some(w) = app.get_webview_window(TRAY_WINDOW) {
         let h = if height.is_finite() {
             height.clamp(120.0, TRAY_MAX_HEIGHT)
         } else {
             TRAY_MAX_HEIGHT
         };
-        let _ = w.set_size(tauri::LogicalSize::new(TRAY_WIDTH, h.ceil()));
+        let width = if wide.unwrap_or(false) {
+            TRAY_WIDE
+        } else {
+            TRAY_WIDTH
+        };
+        let _ = w.set_size(tauri::LogicalSize::new(width, h.ceil()));
     }
 }
 

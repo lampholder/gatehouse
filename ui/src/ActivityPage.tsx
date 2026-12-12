@@ -21,18 +21,24 @@ export function ActivityPage({
   status,
   profiles,
   initialProfile,
+  initialFilter = "all",
+  initialSince = null,
   onOpenVersion,
 }: {
   status: Status | null;
   profiles: Profile[];
   /** Start on this profile's entries. */
   initialProfile: string | null;
+  initialFilter?: Filter;
+  /** Only entries from this time (ms) on: one session's, from the live card. */
+  initialSince?: number | null;
   onOpenVersion: (profileId: string, version: number) => void;
 }) {
   const [items, setItems] = useState<Activity[]>([]);
   /** A profile id, or null for every entry. */
   const [profile, setProfile] = useState<string | null>(initialProfile);
-  const [filter, setFilter] = useState<Filter>("all");
+  const [filter, setFilter] = useState<Filter>(initialFilter);
+  const [since, setSince] = useState<number | null>(initialSince);
   const [selected, setSelected] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [exported, setExported] = useState<string | null>(null);
@@ -70,7 +76,10 @@ export function ActivityPage({
     return [...seen].filter(([id]) => !known.has(id));
   }, [seen, profiles]);
 
-  const shown = useMemo(() => items.filter((a) => matches(a, filter)), [items, filter]);
+  const shown = useMemo(
+    () => items.filter((a) => matches(a, filter) && (since === null || Date.parse(a.ts) >= since)),
+    [items, filter, since],
+  );
   const current = shown.find((a) => a.seq === selected) ?? shown[0];
 
   const audit = status?.audit;
@@ -187,6 +196,14 @@ export function ActivityPage({
             </button>
           ))}
         </div>
+        {since !== null && (
+          <span className="gh-secondary gh-small">
+            This session only ·{" "}
+            <button type="button" className="gh-link" onClick={() => setSince(null)}>
+              Show earlier
+            </button>
+          </span>
+        )}
       </div>
 
       <div className="gh-activity">
