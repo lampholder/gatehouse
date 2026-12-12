@@ -42,6 +42,16 @@ pub enum Level {
     Red,
 }
 
+impl Level {
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Green => "Green",
+            Self::Amber => "Amber",
+            Self::Red => "Red",
+        }
+    }
+}
+
 /// One reason a part is present, and the service it comes from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Reason {

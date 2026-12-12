@@ -241,14 +241,32 @@ impl Services {
         Ok(flags)
     }
 
-    /// Refuses `services` if they'd be rated red.
-    async fn refuse_red(
+    /// Refuses a change of `profile_id`'s access to `services` if they'd be
+    /// rated red, or if the profile is live and its rating would go up
+    /// (rework handoff 6.2): what Claude read under the old version stays in
+    /// the chat, so a new part would combine with it.
+    async fn check_change(
         &self,
+        current: Option<&crate::profiles::Profile>,
         services: &crate::profiles::Services,
     ) -> Result<(), crate::profiles::ProfileError> {
         let rating = self.rater.rate(services).await;
         if rating.level == Level::Red {
             return Err(crate::profiles::ProfileError::Red(rating.words()));
+        }
+        if let Some(p) = current
+            && self
+                .sessions
+                .current()
+                .is_some_and(|live| live.profile_id == p.id)
+        {
+            let before = self.rater.rate(&p.services).await;
+            if rating.level > before.level {
+                return Err(crate::profiles::ProfileError::RaisesLiveRating(
+                    before.level.word().to_owned(),
+                    rating.level.word().to_owned(),
+                ));
+            }
         }
         Ok(())
     }
@@ -262,10 +280,22 @@ impl Services {
         let current = self.profiles.get(&edit.id).await;
         let before = current.as_ref().map(|p| p.version);
         // Only a change of access is rated: a rename always saves.
-        if current.is_none_or(|p| p.services != edit.services) {
-            self.refuse_red(&edit.services).await?;
+        if current.as_ref().is_none_or(|p| p.services != edit.services) {
+            self.check_change(current.as_ref(), &edit.services).await?;
         }
         let saved = self.profiles.save(edit).await?;
+        if let Some(c) = &current
+            && c.version == saved.version
+            && c.name != saved.name
+        {
+            // A rename: not a version, but the stamps show the name.
+            self.audit.note(
+                Entry::event("profile_renamed")
+                    .profile(&saved.id, &saved.name)
+                    .version(saved.version),
+            );
+            self.sessions.profile_saved(&saved);
+        }
         self.apply_saved(before, &saved, None);
         Ok(saved)
     }
@@ -284,7 +314,8 @@ impl Services {
             .into_iter()
             .find(|p| p.version == version)
             .ok_or(crate::profiles::ProfileError::NoSuchVersion)?;
-        self.refuse_red(&old.services).await?;
+        let current = self.profiles.get(id).await;
+        self.check_change(current.as_ref(), &old.services).await?;
         let saved = self.profiles.restore(id, version).await?;
         self.apply_saved(before, &saved, Some(format!("restored_v{version}")));
         Ok(saved)
@@ -629,6 +660,60 @@ mod tests {
             .unwrap();
         assert_eq!(s.sessions.current().unwrap().profile_version, back.version);
         assert_eq!(s.ratings().await[&p.id].level, Level::Amber);
+    }
+
+    #[tokio::test]
+    async fn a_live_profile_can_narrow_but_not_widen() {
+        let tmp = tempfile::tempdir().unwrap();
+        let s = services(&tmp.path().join("app"), &tmp.path().join("Logs")).await;
+        let p = s.profiles.create().await.unwrap();
+        let edit = |rules: Vec<crate::policy::Rule>, name: &str| crate::profiles::ProfileEdit {
+            id: p.id.clone(),
+            name: name.into(),
+            default_length: p.default_length,
+            services: crate::profiles::Services::drive_only(rules, false, true),
+        };
+        s.start_session(&p.id, crate::profiles::SessionLength::Hour)
+            .await
+            .unwrap();
+        // Green (nothing) to amber (a folder whose owner can't be checked):
+        // refused while live.
+        let r = s.save_profile(edit(vec![included_folder()], "P")).await;
+        assert!(
+            matches!(&r, Err(crate::profiles::ProfileError::RaisesLiveRating(a, b)) if a == "Green" && b == "Amber"),
+            "{r:?}"
+        );
+        // A rename is fine, and reaches the stamp without a new version.
+        let renamed = s.save_profile(edit(vec![], "Renamed")).await.unwrap();
+        assert_eq!(renamed.version, p.version);
+        let live = s.sessions.current().unwrap();
+        assert_eq!((live.profile_name.as_str(), live.profile_version), ("Renamed", p.version));
+        assert!(s
+            .audit
+            .recent()
+            .iter()
+            .any(|a| a.entry.event == "profile_renamed"));
+        // Not live: it saves.
+        s.sessions.end();
+        let v2 = s
+            .save_profile(edit(vec![included_folder()], "Renamed"))
+            .await
+            .unwrap();
+        assert_eq!(v2.version, p.version + 1);
+        // Live again: narrowing restarts in place, keeping the end time.
+        s.start_session(&p.id, crate::profiles::SessionLength::Hour)
+            .await
+            .unwrap();
+        let ends = s.sessions.current().unwrap().ends_at;
+        let v3 = s.save_profile(edit(vec![], "Renamed")).await.unwrap();
+        let live = s.sessions.current().unwrap();
+        assert_eq!((live.profile_version, live.ends_at), (v3.version, ends));
+        // And starting another profile while this one is live is refused.
+        let other = s.profiles.create().await.unwrap();
+        let r = s
+            .start_session(&other.id, crate::profiles::SessionLength::Hour)
+            .await;
+        assert!(r.unwrap_err().contains("End its session first"));
     }
 
     #[tokio::test]

@@ -187,6 +187,8 @@ impl T {
 
     async fn start(&self, name: &str, rules: Vec<Rule>) -> Profile {
         let p = self.profile(name, rules).await;
+        // No switching: end whatever is live first.
+        self.sessions.end();
         self.sessions.start(&p, SessionLength::Hour).unwrap();
         p
     }

@@ -256,6 +256,11 @@ pub enum ProfileError {
     #[error("{0}")]
     Invalid(String),
     /// The risk rating would be red; says which three parts combine.
+    /// Saving would raise a live profile's rating (rework handoff 6.2).
+    #[error(
+        "This change raises the rating from {0} to {1}, and the profile is live. What Claude already read stays in open chats, so end the session to save this."
+    )]
+    RaisesLiveRating(String, String),
     #[error(
         "Gatehouse can't save a profile rated red. It would combine {0}. Remove one of the three to save it."
     )]
@@ -480,9 +485,15 @@ impl ProfileStore {
                 .find(|p| p.id == edit.id)
                 .ok_or(ProfileError::NotFound)?;
             let services = valid_services(edit.services)?;
-            let unchanged =
-                p.name == name && p.default_length == edit.default_length && p.services == services;
-            if unchanged {
+            if p.services == services {
+                // A rename isn't a new version (rework handoff 5.1): the
+                // name lives on the profile. Older versions keep the name
+                // they were saved with.
+                if p.name != name || p.default_length != edit.default_length {
+                    p.name = name;
+                    p.default_length = edit.default_length;
+                    p.updated_at = now();
+                }
                 return Ok(p.clone());
             }
             p.name = name;
@@ -586,8 +597,12 @@ impl ProfileStore {
             .find(|p| p.version == version)
             .ok_or(ProfileError::NoSuchVersion)?;
         self.save(ProfileEdit {
+            name: self
+                .get(id)
+                .await
+                .map(|p| p.name)
+                .unwrap_or(old.name),
             id: old.id,
-            name: old.name,
             default_length: old.default_length,
             services: old.services,
         })
@@ -1028,6 +1043,7 @@ mod tests {
         let p = s.create().await.unwrap();
         let mut e = edit(&p);
         e.name = "Research".into();
+        e.services.drive.access.edits = true;
         let v2 = s.save(e).await.unwrap();
         let v3 = s.set_archived(&p.id, true).await.unwrap();
         assert_eq!((v3.version, v3.archived), (3, true));
@@ -1069,12 +1085,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_rename_is_not_a_version_and_restores_keep_the_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = store(&dir).await;
+        let p = s.create().await.unwrap();
+        let mut e = edit(&p);
+        e.name = "Research".into();
+        let renamed = s.save(e.clone()).await.unwrap();
+        assert_eq!((renamed.version, renamed.name.as_str()), (1, "Research"));
+        e.services.drive.access.edits = true;
+        let v2 = s.save(e.clone()).await.unwrap();
+        assert_eq!(v2.version, 2);
+        e.name = "Research 2".into();
+        assert_eq!(s.save(e).await.unwrap().version, 2);
+        let v3 = s.restore(&p.id, 1).await.unwrap();
+        assert_eq!((v3.version, v3.name.as_str()), (3, "Research 2"));
+        assert!(!v3.services.drive.access.edits);
+        // Survives a reload.
+        drop(s);
+        let s = store(&dir).await;
+        assert_eq!(s.get(&p.id).await.unwrap().name, "Research 2");
+    }
+
+    #[tokio::test]
     async fn deleted_profiles_come_back_archived() {
         let dir = tempfile::tempdir().unwrap();
         let s = store(&dir).await;
         let gone = s.create().await.unwrap();
         let mut e = edit(&gone);
         e.name = "Old research".into();
+        e.services.drive.access.edits = true;
         s.save(e).await.unwrap();
         let kept = s.create().await.unwrap();
         drop(s);
