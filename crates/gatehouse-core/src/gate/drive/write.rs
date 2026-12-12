@@ -19,7 +19,9 @@ use gatehouse_shared::tools::{limits, names};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{Ctx, DOC_MIME, DOWNLOAD_CAP, Done, Gate, SHEET_MIME, drive_done, pretty, sheets_text};
+use super::{
+    Ctx, DOC_MIME, DOWNLOAD_CAP, Done, DriveService, SHEET_MIME, drive_done, pretty, sheets_text,
+};
 use crate::approvals::{self, ChangeView, Verdict};
 use crate::drive::{Cell, DocText, DriveFile, NewFile, SheetTab};
 use crate::policy::AllowedBy;
@@ -116,10 +118,10 @@ fn find_all(hay: &[char], needle: &[char]) -> Vec<usize> {
         .collect()
 }
 
-impl Gate {
+impl DriveService {
     /// Checks 1 to 4 for an existing item, or for the folder of a new one.
     async fn clear_write(&self, ctx: &Ctx, id: &str) -> Result<Cleared, Done> {
-        if !ctx.profile.allow_edits {
+        if !ctx.profile.services.drive.access.edits {
             return Err(Done::error(EDITS_OFF, "deny", Some("edits_off")).with_ids(&[id]));
         }
         let snap = self.core.snapshot();
@@ -180,7 +182,7 @@ impl Gate {
         view: ChangeView,
         ids: &[&str],
     ) -> Result<bool, Done> {
-        if !ctx.profile.ask_before_edits {
+        if !ctx.profile.services.drive.access.ask_before_edits {
             return Ok(false);
         }
         let key = approvals::key(&ctx.profile.id, tool, args);
@@ -400,7 +402,7 @@ impl Gate {
         );
         view.link = file.web_view_link.clone();
         view.added = Some(approvals::preview(&a.content));
-        if ctx.profile.ask_before_edits
+        if ctx.profile.services.drive.access.ask_before_edits
             && let Ok(old) = self.resolver.api().download(&file.id, DOWNLOAD_CAP).await
         {
             view.removed = Some(approvals::preview(&String::from_utf8_lossy(&old.bytes)));

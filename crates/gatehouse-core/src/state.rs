@@ -26,6 +26,8 @@ pub struct Snapshot {
     pub google_error: Option<String>,
     /// Google granted edit access (the `drive` scope).
     pub google_can_edit: bool,
+    pub jira: JiraStatus,
+    pub jira_error: Option<String>,
     /// The live session, if any (spec 7.1).
     pub session: Option<crate::session::SessionView>,
     /// The audit log's chain status (spec 7.2). `None` before it's open.
@@ -56,6 +58,25 @@ pub enum GoogleStatus {
 }
 
 /// Handle to the core state. Clone freely.
+/// Jira sign-in (Jira handoff 3). The site is the one Gatehouse uses.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum JiraStatus {
+    NotConfigured,
+    #[default]
+    SignedOut,
+    SigningIn,
+    SignedIn {
+        name: String,
+        site_url: String,
+        site_name: String,
+    },
+    NeedsSignIn {
+        name: String,
+        site_url: String,
+    },
+}
+
 #[derive(Clone)]
 pub struct Core {
     inner: Arc<Inner>,

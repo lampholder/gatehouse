@@ -1,5 +1,6 @@
-// The tray window (spec 9.5): status, the live card with End now, links.
-// Starting or switching sessions happens in the main window. While Claude
+// The tray window (spec 9.5): status, the live card (Add 30 min, End
+// session), links. Starting happens only on a profile's page in the main
+// window, with its rating in view (rework handoff 6.3). While Claude
 // is waiting for a change to be allowed, it shows only that change.
 import { useEffect, useRef, useState } from "react";
 
@@ -90,12 +91,12 @@ export function TrayPopover() {
         </p>
       )}
       {status?.session ? (
-        <LiveCard status={status} profiles={profiles} onError={setError} endOnly />
+        <LiveCard status={status} profiles={profiles} onError={setError} />
       ) : (
         status && (
           <section className="gh-live" aria-label="No session">
             <div className="gh-live-title">Nothing live</div>
-            <p className="gh-secondary gh-small">Claude can't reach Drive. Start a session in Gatehouse.</p>
+            <p className="gh-secondary gh-small">Claude can't reach anything. Start a profile in Gatehouse.</p>
           </section>
         )
       )}

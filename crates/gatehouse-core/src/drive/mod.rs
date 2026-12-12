@@ -30,7 +30,7 @@ pub const SHORTCUT_MIME: &str = "application/vnd.google-apps.shortcut";
 
 /// The standard file projection (spec 5.1).
 pub const FILE_FIELDS: &str = "id,name,mimeType,parents,driveId,trashed,size,modifiedTime,\
-webViewLink,shortcutDetails(targetId,targetMimeType)";
+webViewLink,shortcutDetails(targetId,targetMimeType),owners(emailAddress)";
 
 const PAGE_SIZE: &str = "100";
 const MAX_ATTEMPTS: u32 = 3;
@@ -61,6 +61,17 @@ pub struct DriveFile {
     /// Drive's own link to the item, for any file type.
     pub web_view_link: Option<String>,
     pub shortcut_details: Option<ShortcutDetails>,
+    /// Who owns it. Drive gives owners for My Drive items only; items in
+    /// a shared drive belong to the drive. Used for the risk rating, never
+    /// shown to Claude.
+    #[serde(default, skip_serializing)]
+    pub owners: Vec<Owner>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Owner {
+    pub email_address: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -614,6 +625,7 @@ mod tests {
                 target_id: Some("t".into()),
                 target_mime_type: Some(t.into()),
             }),
+            owners: vec![],
         };
         let item: BrowseItem = f(SHORTCUT_MIME, Some(FOLDER_MIME)).into();
         assert_eq!(

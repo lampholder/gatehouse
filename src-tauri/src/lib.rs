@@ -59,6 +59,20 @@ fn oauth_client() -> Option<OAuthClient> {
     }
 }
 
+/// Atlassian's OAuth client for Jira, compiled in like Google's.
+fn atlassian_client() -> Option<OAuthClient> {
+    match (
+        option_env!("ATLASSIAN_CLIENT_ID"),
+        option_env!("ATLASSIAN_CLIENT_SECRET"),
+    ) {
+        (Some(id), Some(secret)) => Some(OAuthClient {
+            client_id: id.to_owned(),
+            client_secret: Secret::new(secret.to_owned()),
+        }),
+        _ => None,
+    }
+}
+
 /// Everything the UI shows about the app. Contains no secrets.
 #[derive(Clone, Serialize)]
 struct Status {
@@ -131,6 +145,59 @@ async fn sign_out(state: tauri::State<'_, AppState>) -> Result<(), String> {
         .sign_out()
         .await
         .map_err(|e| e.to_string())
+}
+
+/// Starts Jira sign-in in the system browser and returns straight away;
+/// progress and errors arrive through `status-changed`.
+#[tauri::command]
+fn jira_sign_in(app: AppHandle, state: tauri::State<'_, AppState>) {
+    let auth = state.services.jira_auth.clone();
+    tauri::async_runtime::spawn(async move {
+        let opener = app.clone();
+        let result = auth
+            .sign_in(move |url| {
+                opener
+                    .opener()
+                    .open_url(url, None::<&str>)
+                    .map_err(|e| e.to_string())
+            })
+            .await;
+        if result.is_ok() {
+            show_main_window(&app);
+        }
+    });
+}
+
+#[tauri::command]
+fn jira_cancel_sign_in(state: tauri::State<'_, AppState>) {
+    state.services.jira_auth.cancel_sign_in();
+}
+
+#[tauri::command]
+async fn jira_sign_out(state: tauri::State<'_, AppState>) -> Result<(), String> {
+    state
+        .services
+        .jira_auth
+        .sign_out()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// The signed-in site and every project the user can see there, for the
+/// profile editor. Names go to the UI only.
+#[derive(Serialize)]
+struct JiraProjects {
+    site: gatehouse_core::jira::Site,
+    projects: Vec<gatehouse_core::jira::Project>,
+}
+
+#[tauri::command]
+async fn jira_projects(state: tauri::State<'_, AppState>) -> Result<JiraProjects, String> {
+    use gatehouse_core::jira::JiraApi;
+    let jira = &state.services.jira;
+    let site = jira.site().ok_or("Sign in to Jira first.")?;
+    let projects = jira.projects().await.map_err(|e| e.to_string())?;
+    Ok(JiraProjects { site, projects })
 }
 
 /// One page of the Drive browse tree. Names go to the UI only; they're
@@ -379,24 +446,98 @@ fn editor_remove_rule(rules: Vec<Rule>, rule_id: String) -> Vec<Rule> {
 
 // -- Sessions (spec 7.1) -----------------------------------------------------
 
-/// Starts `profile_id` for `length`, replacing any live session.
+/// Starts `profile_id` for `length`, replacing any live session, unless
+/// it's rated red.
 #[tauri::command]
 async fn start_session(
     state: tauri::State<'_, AppState>,
     profile_id: String,
     length: SessionLength,
 ) -> Result<(), String> {
-    let s = &state.services;
-    let profile = s
-        .profiles
-        .get_active(&profile_id)
-        .await
-        .ok_or("That profile is archived, or doesn't exist any more.")?;
-    s.sessions
-        .start(&profile, length)
-        .map_err(|e| e.to_string())?;
-    s.gate.session_changed();
-    Ok(())
+    state.services.start_session(&profile_id, length).await
+}
+
+// -- Risk rating (Jira handoff 6) --------------------------------------------
+
+/// Every profile's rating from what's already known, by profile id.
+#[tauri::command]
+async fn profile_ratings(
+    state: tauri::State<'_, AppState>,
+) -> Result<std::collections::HashMap<String, gatehouse_core::risk::Rating>, String> {
+    Ok(state.services.ratings().await)
+}
+
+/// The rating `services` would have, looking up what isn't known yet: for
+/// the editor, before saving.
+#[tauri::command]
+async fn rate_services(
+    state: tauri::State<'_, AppState>,
+    services: gatehouse_core::profiles::Services,
+) -> Result<gatehouse_core::risk::Rating, String> {
+    Ok(state.services.rate(&services).await)
+}
+
+/// What Gatehouse knows about who writes in these projects, by id.
+#[tauri::command]
+fn jira_project_flags(
+    state: tauri::State<'_, AppState>,
+    cloud_id: String,
+    project_ids: Vec<String>,
+) -> std::collections::HashMap<String, JiraFlagsView> {
+    let store = state.services.rater.outsiders();
+    project_ids
+        .into_iter()
+        .filter_map(|id| {
+            let f = store.get(&cloud_id, &id)?;
+            Some((id, JiraFlagsView::from(&f)))
+        })
+        .collect()
+}
+
+#[derive(Serialize)]
+struct JiraFlagsView {
+    outsiders: bool,
+    /// Why outsiders write here, or why not ("No customer or integration
+    /// authors in the last 50 issues").
+    reasons: Vec<String>,
+    marked: bool,
+    /// The user can mark (or unmark) only what isn't detected or sampled.
+    can_mark: bool,
+    sampled_at: Option<String>,
+}
+
+impl From<&gatehouse_core::jira::outsiders::ProjectFlags> for JiraFlagsView {
+    fn from(f: &gatehouse_core::jira::outsiders::ProjectFlags) -> Self {
+        let mut reasons = f.reasons();
+        if reasons.is_empty()
+            && let Some(s) = &f.sample
+        {
+            reasons.push(s.reason.clone());
+        }
+        let sampled = f.sample.as_ref().is_some_and(|s| s.outsiders);
+        Self {
+            outsiders: f.outsiders(),
+            reasons,
+            marked: f.marked,
+            can_mark: !f.service_desk && !sampled,
+            sampled_at: f.sample.as_ref().map(|s| s.at.to_rfc3339()),
+        }
+    }
+}
+
+/// Marks a Jira project as one where outsiders write, or undoes the mark.
+#[tauri::command]
+async fn jira_mark_outsiders(
+    state: tauri::State<'_, AppState>,
+    cloud_id: String,
+    project_id: String,
+    marked: bool,
+) -> Result<JiraFlagsView, String> {
+    let f = state
+        .services
+        .mark_jira_outsiders(&cloud_id, &project_id, marked)
+        .await?;
+    Ok(JiraFlagsView::from(&f))
 }
 
 #[tauri::command]
@@ -767,8 +908,13 @@ pub fn run() {
     if client.is_none() {
         tracing::warn!("no Google client compiled in; sign-in is disabled (see docs/release.md)");
     }
-    let services = tauri::async_runtime::block_on(Services::new(
+    let atlassian = atlassian_client();
+    if atlassian.is_none() {
+        tracing::warn!("no Atlassian client compiled in; Jira is disabled (see docs/release.md)");
+    }
+    let services = tauri::async_runtime::block_on(Services::with_clients(
         client,
+        atlassian,
         secrets::platform_store(),
         gatehouse_shared::paths::app_support_dir(),
         gatehouse_shared::paths::default_audit_dir(),
@@ -799,6 +945,10 @@ pub fn run() {
             get_status,
             sign_in,
             cancel_sign_in,
+            jira_sign_in,
+            jira_cancel_sign_in,
+            jira_sign_out,
+            jira_projects,
             sign_out,
             browse,
             list_profiles,
@@ -812,6 +962,10 @@ pub fn run() {
             editor_toggle,
             editor_remove_rule,
             start_session,
+            profile_ratings,
+            rate_services,
+            jira_project_flags,
+            jira_mark_outsiders,
             extend_session,
             end_session,
             open_main,

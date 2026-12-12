@@ -1,10 +1,16 @@
+use super::drive::*;
 use super::*;
 use crate::audit::{Activity, AuditLog};
 use crate::drive::FOLDER_MIME;
 use crate::drive::fake::{self, FakeDrive};
-use crate::profiles::{ProfileEdit, SessionLength};
+use crate::drive::{SearchScope, SheetTab};
+use crate::policy::{Effect, Rule, TargetKind};
+use crate::profiles::{ProfileEdit, Services, SessionLength};
 use crate::session::Clock;
+use crate::state::GoogleStatus;
 use chrono::{DateTime, Duration, Local, TimeZone, Utc};
+use serde_json::{Value, json};
+use std::collections::HashSet;
 
 /// Product (shared drive)
 ///   Roadmap/   Q1 themes (doc), Budget (sheet), Pricing/ (excluded) → Price book
@@ -173,9 +179,7 @@ impl T {
                 id: p.id,
                 name: name.into(),
                 default_length: SessionLength::Hour,
-                rules,
-                allow_edits: edits.is_some(),
-                ask_before_edits: edits.unwrap_or(true),
+                services: Services::drive_only(rules, edits.is_some(), edits.unwrap_or(true)),
             })
             .await
             .unwrap()
@@ -183,6 +187,8 @@ impl T {
 
     async fn start(&self, name: &str, rules: Vec<Rule>) -> Profile {
         let p = self.profile(name, rules).await;
+        // No switching: end whatever is live first.
+        self.sessions.end();
         self.sessions.start(&p, SessionLength::Hour).unwrap();
         p
     }
@@ -340,9 +346,7 @@ async fn saved_changes_apply_on_the_next_call() {
             id: p.id,
             name: "Research".into(),
             default_length: SessionLength::Hour,
-            rules: vec![],
-            allow_edits: false,
-            ask_before_edits: true,
+            services: Services::default(),
         })
         .await
         .unwrap();
@@ -484,14 +488,68 @@ async fn list_roots_says_when_a_path_is_a_shortcuts() {
 async fn a_profile_with_no_rules_sees_nothing() {
     let t = T::new().await;
     t.start("Empty", Vec::new()).await;
-    let b = body(&t.call(names::LIST_ROOTS, json!({})).await);
-    assert_eq!(b["roots"], json!([]));
-    let r = t
-        .call(names::READ_FILE, json!({"file_id": "x-diary"}))
-        .await;
-    assert!(r.is_error);
-    assert!(!r.text.contains("dear diary"));
-    assert_eq!(t.last().reason.as_deref(), Some("no_matching_rule"));
+    for (tool, args) in [
+        (names::LIST_ROOTS, json!({})),
+        (names::READ_FILE, json!({"file_id": "x-diary"})),
+    ] {
+        let r = t.call(tool, args).await;
+        assert!(r.is_error);
+        assert!(!r.text.contains("dear diary"));
+        assert!(
+            r.text
+                .contains("Google Drive isn't in the active profile (Empty)"),
+            "{}",
+            r.text
+        );
+        assert!(r.text.contains("gatehouse_status"));
+        assert_eq!(t.last().reason.as_deref(), Some("service_not_in_profile"));
+        assert_eq!(t.last().decision.as_deref(), Some("deny"));
+    }
+}
+
+#[tokio::test]
+async fn old_tool_names_still_work_and_say_the_list_is_stale() {
+    let t = T::new().await;
+    t.start("Research", research()).await;
+    let r = t.call("list_roots", json!({})).await;
+    assert!(!r.is_error, "{}", r.text);
+    assert!(
+        r.text
+            .starts_with(gatehouse_shared::messages::STALE_TOOL_LIST)
+    );
+    assert!(r.text.contains("Product"), "{}", r.text);
+    // Logged under the new name.
+    assert_eq!(
+        t.last_activity().entry.tool.as_deref(),
+        Some(names::LIST_ROOTS)
+    );
+    // Anything else unknown is still unknown.
+    assert!(
+        t.gate
+            .call(&t.conn, "delete_file", json!({}))
+            .await
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn no_tool_gatehouse_ships_is_unknown_without_a_session() {
+    let t = T::new().await;
+    for tool in gatehouse_shared::tools::tool_list() {
+        let name = tool["name"].as_str().unwrap();
+        let r = t.gate.call(&t.conn, name, json!({})).await;
+        assert!(r.is_some(), "{name}");
+    }
+    for old in [
+        "list_roots",
+        "list_folder",
+        "search",
+        "get_metadata",
+        "read_file",
+    ] {
+        let r = t.gate.call(&t.conn, old, json!({})).await.unwrap();
+        assert!(r.text.contains(gatehouse_shared::messages::NO_SESSION));
+    }
 }
 
 #[tokio::test]
@@ -886,19 +944,21 @@ async fn page_tokens_only_work_where_they_were_given() {
             id: p.id.clone(),
             name: "Work".into(),
             default_length: SessionLength::Hour,
-            rules: {
-                let mut r = work();
-                r.push(rule(
-                    "f-c",
-                    TargetKind::Folder,
-                    Effect::Exclude,
-                    "Work › A › B › C",
-                    &["f-work", "f-a", "f-b"],
-                ));
-                r
-            },
-            allow_edits: false,
-            ask_before_edits: true,
+            services: Services::drive_only(
+                {
+                    let mut r = work();
+                    r.push(rule(
+                        "f-c",
+                        TargetKind::Folder,
+                        Effect::Exclude,
+                        "Work › A › B › C",
+                        &["f-work", "f-a", "f-b"],
+                    ));
+                    r
+                },
+                false,
+                true,
+            ),
         })
         .await
         .unwrap();
@@ -1001,8 +1061,8 @@ async fn a_walk_that_stops_early_says_so() {
 async fn search_with_nothing_included_asks_google_nothing() {
     let t = T::new().await;
     t.start("Empty", vec![]).await;
-    let b = body(&t.call(names::SEARCH, json!({"query": "e"})).await);
-    assert_eq!(b, json!({"results": [], "returned": 0}));
+    let r = t.call(names::SEARCH, json!({"query": "e"})).await;
+    assert!(r.is_error);
     assert!(t.drive.searches.lock().unwrap().is_empty());
 }
 
@@ -1571,7 +1631,7 @@ async fn a_doc_is_changed_in_place() {
     );
     let status = t.call(names::GATEHOUSE_STATUS, json!({})).await.text;
     assert!(
-        status.contains("Access: read and edit (changes go ahead without asking)"),
+        status.contains("Google Drive: read and edit (changes go ahead without asking)"),
         "{status}"
     );
 }
@@ -1698,7 +1758,7 @@ async fn a_change_waits_for_the_users_allow() {
     let v = t.core.snapshot().approvals[0].clone();
     assert_eq!(
         (v.tool.as_str(), v.target.as_str()),
-        ("edit_doc", "Q1 themes")
+        (names::EDIT_DOC, "Q1 themes")
     );
     assert_eq!(
         (v.removed.as_deref(), v.added.as_deref()),

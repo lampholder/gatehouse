@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-profile-ratings"
+description = "Enables the profile_ratings command without any pre-configured scope."
+commands.allow = ["profile_ratings"]
+
+[[permission]]
+identifier = "deny-profile-ratings"
+description = "Denies the profile_ratings command without any pre-configured scope."
+commands.deny = ["profile_ratings"]

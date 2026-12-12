@@ -1,38 +1,10 @@
-// Words about profiles, shared by the sidebar and the editor.
+// Words about profiles, shared by the sidebar, profile page and edit screens.
 import type { Profile, Rule, SessionLength } from "./api";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/** "1 drive, 1 folder, 2 files" (+ ", 1 exclusion" if asked). */
-function counts(rules: Rule[], withExclusions: boolean): string[] {
-  const c = { drive: 0, folder: 0, file: 0, out: 0 };
-  for (const r of rules) {
-    if (r.effect === "include") c[r.target_kind]++;
-    else c.out++;
-  }
-  const bits: string[] = [];
-  if (c.drive) bits.push(plural(c.drive, "drive"));
-  if (c.folder) bits.push(plural(c.folder, "folder"));
-  if (c.file) bits.push(plural(c.file, "file"));
-  if (withExclusions && c.out) bits.push(plural(c.out, "exclusion"));
-  return bits;
-}
-
 /** "read-only" or "read and edit". */
 export const access = (edits: boolean): string => (edits ? "read and edit" : "read-only");
-
-/** The editor's summary line (spec 9.2). */
-export function summaryLine(rules: Rule[], edits: boolean): string {
-  const bits = counts(rules, true);
-  const a = access(edits);
-  return `${a[0].toUpperCase()}${a.slice(1)} · ${bits.length ? bits.join(", ") : "Nothing selected"}`;
-}
-
-/** The sidebar's one-liner (spec 9.1). */
-export function sidebarLine(p: Profile): string {
-  const bits = counts(p.rules, false);
-  return `${bits.length ? bits.join(", ") : "Nothing selected"} · ${access(p.allow_edits)}`;
-}
 
 export const LENGTHS: { value: SessionLength; label: string }[] = [
   { value: "30m", label: "30 min" },
@@ -51,10 +23,11 @@ export function changesFrom(before: Profile | undefined, after: Profile): string
   if (!!before.archived !== !!after.archived) out.push(after.archived ? "Archived" : "Unarchived");
   if (before.name !== after.name) out.push(`Renamed to "${after.name}"`);
   const key = (r: Rule) => `${r.effect}:${r.target_id}`;
-  const had = new Set(before.rules.map(key));
-  const has = new Set(after.rules.map(key));
-  const added = after.rules.filter((r) => !had.has(key(r)));
-  const removed = before.rules.filter((r) => !has.has(key(r)));
+  const [b, a] = [before.services.drive, after.services.drive];
+  const had = new Set(b.rules.map(key));
+  const has = new Set(a.rules.map(key));
+  const added = a.rules.filter((r) => !had.has(key(r)));
+  const removed = b.rules.filter((r) => !has.has(key(r)));
   const words = (rs: Rule[], include: string, exclude: string) => {
     const ins = rs.filter((r) => r.effect === "include").map(leaf);
     const outs = rs.filter((r) => r.effect === "exclude").map(leaf);
@@ -64,12 +37,68 @@ export function changesFrom(before: Profile | undefined, after: Profile): string
   };
   words(added, "Added", "Excluded");
   words(removed, "Removed", "Stopped excluding");
-  if (before.allow_edits !== after.allow_edits) out.push(after.allow_edits ? "Edits on" : "Edits off");
-  else if (after.allow_edits && before.ask_before_edits !== after.ask_before_edits)
-    out.push(after.ask_before_edits ? "Asks before each edit" : "Edits go ahead without asking");
+  const jiraKeys = (p: Profile) => new Map((p.services.jira?.projects ?? []).map((x) => [x.id, x.key]));
+  const [jb, ja] = [jiraKeys(before), jiraKeys(after)];
+  const jList = (keys: string[]) => (keys.length > 3 ? plural(keys.length, "Jira project") : keys.join(", "));
+  const jAdded = [...ja].filter(([id]) => !jb.has(id)).map(([, k]) => k);
+  const jRemoved = [...jb].filter(([id]) => !ja.has(id)).map(([, k]) => k);
+  if (jAdded.length) out.push(`Added ${jList(jAdded)}`);
+  if (jRemoved.length) out.push(`Removed ${jList(jRemoved)}`);
+  if ((before.services.jira?.narrow_jql ?? "") !== (after.services.jira?.narrow_jql ?? ""))
+    out.push(after.services.jira?.narrow_jql ? "Changed the Jira narrowing search" : "Removed the Jira narrowing search");
+  if (before.services.jira && after.services.jira && before.services.jira.linked !== after.services.jira.linked)
+    out.push(after.services.jira.linked === "hide" ? "Hides linked issues elsewhere" : "Shows keys of linked issues elsewhere");
+  if (b.access.edits !== a.access.edits) out.push(a.access.edits ? "Edits on" : "Edits off");
+  else if (a.access.edits && b.access.ask_before_edits !== a.access.ask_before_edits)
+    out.push(a.access.ask_before_edits ? "Asks before each edit" : "Edits go ahead without asking");
   if (before.default_length !== after.default_length) {
     const label = LENGTHS.find((l) => l.value === after.default_length)?.label ?? after.default_length;
     out.push(`Default length ${label}`);
   }
   return out.length ? out.join("; ") : "No visible change";
+}
+
+// -- Rework (profile page and edit screens) ----------------------------------
+
+export type Root = "shared_drives" | "my_drive" | "shared_with_me";
+
+/** Which top-level place a rule is under. */
+export function rootOf(r: Rule): Root {
+  if (r.drive_id) return "shared_drives";
+  if (r.display_path.startsWith("My Drive")) return "my_drive";
+  return "shared_with_me";
+}
+
+export const ROOT_LABEL: Record<Root, string> = {
+  shared_drives: "Shared drives",
+  my_drive: "My Drive",
+  shared_with_me: "Shared with me",
+};
+
+/** Drive is in the profile when it includes something. */
+export const hasDrive = (s: Profile["services"]): boolean => s.drive.rules.some((r) => r.effect === "include");
+export const hasJira = (s: Profile["services"]): boolean => (s.jira?.projects.length ?? 0) > 0;
+
+/** "Drive and Jira", "Drive", "No services yet". */
+export function servicesLine(s: Profile["services"]): string {
+  const names = [hasDrive(s) && "Drive", hasJira(s) && "Jira"].filter(Boolean) as string[];
+  return names.length ? names.join(" and ") : "No services yet";
+}
+
+/** "read-only", or "read and write" if any service can change anything. */
+export const accessLine = (s: Profile["services"]): string =>
+  hasDrive(s) && s.drive.access.edits ? "read and write" : "read-only";
+
+/** "3 included · 1 exception". */
+export function driveSummary(rules: Rule[]): string {
+  const ins = rules.filter((r) => r.effect === "include").length;
+  const outs = rules.length - ins;
+  return [`${ins} included`, outs ? plural(outs, "exception") : ""].filter(Boolean).join(" · ");
+}
+
+/** "example.atlassian.net · 3 projects". */
+export function jiraSummary(s: Profile["services"]): string {
+  const j = s.jira;
+  if (!j) return "No projects";
+  return `${j.site.url.replace(/^https?:\/\//, "")} · ${plural(j.projects.length, "project")}`;
 }

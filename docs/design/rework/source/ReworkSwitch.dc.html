@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Gatehouse: start while another is live (rework)</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/compound/styles.css">
+<link rel="stylesheet" href="ds/compound/components/bundle.css">
+<script src="ds/compound/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+[data-theme="light"]{--gh-tint-info:var(--cpd-color-bg-info-subtle);--gh-tint-critical:var(--cpd-color-bg-critical-subtle);--gh-tint-success:var(--cpd-color-bg-success-subtle)}
+[data-theme="dark"]{--gh-tint-info:color-mix(in srgb,var(--cpd-color-bg-info-subtle) 45%,var(--cpd-color-bg-canvas-default));--gh-tint-critical:color-mix(in srgb,var(--cpd-color-bg-critical-subtle) 45%,var(--cpd-color-bg-canvas-default));--gh-tint-success:color-mix(in srgb,var(--cpd-color-bg-success-subtle) 70%,var(--cpd-color-bg-canvas-default))}
+body{margin:0;background:var(--cpd-color-bg-canvas-default)}
+a{color:var(--cpd-color-text-link-external)}a:hover{color:var(--cpd-color-blue-1200)}
+.ic{display:inline-block;flex:none;width:20px;height:20px;background-color:currentColor;-webkit-mask-position:center;mask-position:center;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-size:contain;mask-size:contain}
+.i-lock{-webkit-mask-image:url(ds/compound/assets/icons/lock.svg);mask-image:url(ds/compound/assets/icons/lock.svg)}
+.i-search{-webkit-mask-image:url(ds/compound/assets/icons/search.svg);mask-image:url(ds/compound/assets/icons/search.svg)}
+.i-check{-webkit-mask-image:url(ds/compound/assets/icons/check.svg);mask-image:url(ds/compound/assets/icons/check.svg)}
+.i-close{-webkit-mask-image:url(ds/compound/assets/icons/close.svg);mask-image:url(ds/compound/assets/icons/close.svg)}
+.i-chevron-down{-webkit-mask-image:url(ds/compound/assets/icons/chevron-down.svg);mask-image:url(ds/compound/assets/icons/chevron-down.svg)}
+.i-chevron-right{-webkit-mask-image:url(ds/compound/assets/icons/chevron-right.svg);mask-image:url(ds/compound/assets/icons/chevron-right.svg)}
+.i-info{-webkit-mask-image:url(ds/compound/assets/icons/info.svg);mask-image:url(ds/compound/assets/icons/info.svg)}
+.i-settings{-webkit-mask-image:url(ds/compound/assets/icons/settings.svg);mask-image:url(ds/compound/assets/icons/settings.svg)}
+.i-plus{-webkit-mask-image:url(ds/compound/assets/icons/plus.svg);mask-image:url(ds/compound/assets/icons/plus.svg)}
+.i-link{-webkit-mask-image:url(ds/compound/assets/icons/link.svg);mask-image:url(ds/compound/assets/icons/link.svg)}
+.i-overflow{-webkit-mask-image:url(ds/compound/assets/icons/overflow-horizontal.svg);mask-image:url(ds/compound/assets/icons/overflow-horizontal.svg)}
+.i-user{-webkit-mask-image:url(ds/compound/assets/icons/user-profile.svg);mask-image:url(ds/compound/assets/icons/user-profile.svg)}
+.i-error{-webkit-mask-image:url(ds/compound/assets/icons/error.svg);mask-image:url(ds/compound/assets/icons/error.svg)}
+.i-none{background-color:transparent}
+.i-dash{-webkit-mask-image:none;mask-image:none;width:10px !important;height:2px !important;border-radius:1px}
+.hov:hover{background:var(--cpd-color-bg-action-secondary-hovered) !important}
+.navlink{text-decoration:none;color:var(--cpd-color-text-primary)}
+.navlink:hover{color:var(--cpd-color-text-primary);background:var(--cpd-color-bg-subtle-secondary)}
+.mono{font-family:var(--font-mono)}
+</style>
+</helmet>
+<div data-theme="{{theme}}" style="color-scheme: {{theme}}; min-height: 660px; display: flex; flex-wrap: wrap; font-family: var(--font-sans); color: var(--cpd-color-text-primary); background: var(--cpd-color-bg-canvas-default)"><nav aria-label="Gatehouse" style="flex: 1 1 280px; box-sizing: border-box; padding: 20px 14px; display: flex; flex-direction: column; gap: 18px; border-right: 1px solid var(--cpd-color-separator-primary); background: var(--cpd-color-gray-100)">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 0 8px">
+      <span style="width: 32px; height: 32px; border-radius: 8px; background: var(--cpd-color-bg-accent-rest); color: var(--cpd-color-icon-on-solid-primary); display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 18 18" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M2 16.5V3h2.5v3h3.25V3h2.5v3h3.25V3H16v13.5ZM6.5 16.5V11a2.5 2.5 0 0 1 5 0v5.5Z"></path></svg></span>
+      <span style="font: var(--cpd-font-body-lg-semibold); letter-spacing: var(--cpd-font-letter-spacing-body-lg)">Gatehouse</span>
+    </div>
+    <section aria-label="Live session" style="border-radius: 12px; padding: 12px 14px; background: var(--cpd-color-gradient-subtle-linear); border: 1px solid var(--cpd-color-border-accent-subtle); display: flex; flex-direction: column; gap: 6px">
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px"><span style="display: flex; align-items: center; gap: 6px; font: var(--cpd-font-body-sm-semibold); color: var(--cpd-color-text-success-primary)"><span style="width: 8px; height: 8px; border-radius: 50%; background: var(--cpd-color-bg-accent-rest)"></span>Live for Claude</span><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">47 min left</span></div>
+      <div style="font: var(--cpd-font-body-md-semibold)">Product research</div>
+      <div style="height: 4px; border-radius: 2px; background: var(--cpd-color-alpha-gray-400)"><div style="width: 22%; height: 4px; border-radius: 2px; background: var(--cpd-color-bg-accent-rest)"></div></div>
+      <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 6px">
+        <button type="button" class="hov" style="min-height: 36px; padding: 0 8px; border: 1px solid var(--cpd-color-border-interactive-secondary); border-radius: 9999px; background: var(--cpd-color-bg-canvas-default); color: var(--cpd-color-text-primary); font: var(--cpd-font-body-sm-semibold); cursor: pointer; white-space: nowrap">Add 30 min</button>
+        <button type="button" class="hov" style="min-height: 36px; padding: 0 8px; border: 1px solid var(--cpd-color-border-critical-subtle); border-radius: 9999px; background: var(--cpd-color-bg-canvas-default); color: var(--cpd-color-text-critical-primary); font: var(--cpd-font-body-sm-semibold); cursor: pointer; white-space: nowrap">End session</button>
+      </div>
+    </section>
+    <div style="display: flex; flex-direction: column; gap: 4px">
+      <div style="display: flex; align-items: center; justify-content: space-between; padding: 0 8px 4px">
+        <h2 style="margin: 0; font: var(--cpd-font-body-sm-semibold); color: var(--cpd-color-text-secondary)">Profiles</h2>
+        <button type="button" class="hov" aria-label="New profile" style="width: 32px; height: 32px; border: 0; border-radius: 50%; background: transparent; color: var(--cpd-color-icon-secondary); display: flex; align-items: center; justify-content: center; cursor: pointer"><span class="ic i-plus"></span></button>
+      </div>
+      <div style="display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 0; border-radius: 8px; background: transparent">
+          <a class="navlink" href="ReworkProfile.dc.html"  style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 8px">
+            <span style="font: var(--cpd-font-body-md-medium)">Product research</span>
+            <span style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap"><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Drive and Jira</span><span style="display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 9999px; background: var(--cpd-color-orange-300); color: var(--cpd-color-orange-1100); font: var(--cpd-font-body-xs-semibold); white-space: nowrap">Amber</span></span>
+          </a>
+          <span style="display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 9999px; background: var(--cpd-color-bg-accent-rest); color: var(--cpd-color-text-on-solid-primary); font: var(--cpd-font-body-xs-semibold); white-space: nowrap">Live</span>
+        </div><div style="display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 0; border-radius: 8px; background: var(--cpd-color-bg-subtle-secondary)">
+          <a class="navlink" href="ReworkSwitch.dc.html" aria-current="page" style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 8px">
+            <span style="font: var(--cpd-font-body-md-semibold)">Customer Success playbooks</span>
+            <span style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap"><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Drive</span><span style="display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 9999px; background: var(--cpd-color-bg-success-subtle); color: var(--cpd-color-text-success-primary); font: var(--cpd-font-body-xs-semibold); white-space: nowrap">Green</span></span>
+          </a>
+          
+        </div><div style="display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 0; border-radius: 8px; background: transparent">
+          <a class="navlink" href="#"  style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 8px">
+            <span style="font: var(--cpd-font-body-md-medium)">Battlecard refresh</span>
+            <span style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap"><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Drive and Jira · can comment</span><span style="display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 9999px; background: var(--cpd-color-orange-300); color: var(--cpd-color-orange-1100); font: var(--cpd-font-body-xs-semibold); white-space: nowrap">Amber</span></span>
+          </a>
+          
+        </div>
+      <button type="button" class="hov" aria-expanded="false" style="display: flex; align-items: center; gap: 6px; min-height: 36px; margin-top: 6px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--cpd-color-text-secondary); font: var(--cpd-font-body-sm-medium); cursor: pointer; text-align: left"><span class="ic i-chevron-right" style="width: 16px; height: 16px"></span>Archived (1)</button>
+    </div>
+    <div style="margin-top: auto; display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--cpd-color-separator-primary); padding-top: 12px"><a class="navlink" href="ActivityV2.dc.html" style="display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: 8px; font: var(--cpd-font-body-md-medium)"><span class="ic i-overflow" style="color: var(--cpd-color-icon-secondary)"></span>Activity</a><a class="navlink" href="ConnectV2.dc.html" style="display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: 8px; font: var(--cpd-font-body-md-medium)"><span class="ic i-link" style="color: var(--cpd-color-icon-secondary)"></span>Connection</a><a class="navlink" href="#" style="display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: 8px; font: var(--cpd-font-body-md-medium)"><span class="ic i-settings" style="color: var(--cpd-color-icon-secondary)"></span>Settings</a></div>
+  </nav><main style="flex: 999 1 640px; min-width: 0; box-sizing: border-box; padding: 28px 32px 40px; display: flex; flex-direction: column; gap: 20px">
+    <header style="display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px">
+      <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0">
+        <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap"><h1 style="margin: 0; font: var(--cpd-font-heading-lg-semibold); letter-spacing: var(--cpd-font-letter-spacing-heading-lg)">Customer Success playbooks</h1><span style="display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 9999px; background: var(--cpd-color-bg-subtle-secondary); color: var(--cpd-color-text-secondary); font: var(--cpd-font-body-xs-semibold); white-space: nowrap">Not running</span></div>
+        <p style="margin: 0; font: var(--cpd-font-body-md-regular); color: var(--cpd-color-text-secondary)">Version 2 · Drive · read-only</p>
+      </div>
+      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
+        <div style="display: flex; align-items: center">
+          <button type="button" disabled style="min-height: 40px; padding: 0 18px 0 16px; border: 0; border-radius: 9999px 0 0 9999px; background: var(--cpd-color-bg-action-primary-disabled); color: var(--cpd-color-text-on-solid-primary); display: flex; align-items: center; gap: 8px; font: var(--cpd-font-body-md-semibold); cursor: not-allowed"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"></path></svg>Start for 1 hour</button>
+          <button type="button" disabled aria-label="Choose how long" style="min-height: 40px; width: 40px; border: 0; border-left: 1px solid var(--cpd-color-alpha-gray-700); border-radius: 0 9999px 9999px 0; background: var(--cpd-color-bg-action-primary-disabled); color: var(--cpd-color-text-on-solid-primary); display: flex; align-items: center; justify-content: center; cursor: not-allowed"><span class="ic i-chevron-down" style="width: 18px; height: 18px"></span></button>
+        </div>
+        <button type="button" class="hov" aria-label="More: duplicate, rename, delete" style="width: 40px; height: 40px; border: 1px solid var(--cpd-color-border-interactive-secondary); border-radius: 50%; background: transparent; color: var(--cpd-color-icon-primary); display: flex; align-items: center; justify-content: center; cursor: pointer"><span class="ic i-overflow"></span></button>
+      </div>
+    </header>
+    <section aria-labelledby="risk-h" aria-describedby="risk-d" style="border: 1px solid var(--cpd-color-separator-primary); border-radius: 12px; padding: 10px 16px 12px; display: flex; flex-direction: column; gap: 8px; background: var(--cpd-color-bg-canvas-default)">
+      <div style="display: flex; gap: 12px; align-items: center">
+        <h2 id="risk-h" style="flex: none; margin: 0; font: var(--cpd-font-body-xs-semibold); letter-spacing: 0.04em; text-transform: uppercase; color: var(--cpd-color-text-secondary)">Lethal trifecta</h2>
+        <p id="risk-d" style="flex: 1 1 auto; min-width: 0; margin: 0; font: var(--cpd-font-body-xs-regular); color: var(--cpd-color-text-secondary)">Counts only what Gatehouse grants. Claude's other tools in the same chat, such as web search, can add the rest.</p>
+        <span style="flex: none; display: inline-flex; align-items: baseline; gap: 5px; padding: 2px 10px; border-radius: 8px; background: var(--cpd-color-bg-success-subtle); color: var(--cpd-color-text-success-primary)"><span style="font: var(--cpd-font-body-md-semibold)">Green</span><span style="font: var(--cpd-font-body-xs-semibold)">1 of 3</span></span>
+      </div>
+      <ol aria-label="What adds up to this rating" style="list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 20px"><li style="flex: 1 1 220px; min-width: 0; display: grid; grid-template-columns: 22px minmax(0, 1fr); column-gap: 8px; align-items: center">
+            <span style="width: 22px; height: 22px; border-radius: 50%; background: var(--cpd-color-bg-success-subtle); color: var(--cpd-color-text-success-primary); display: flex; align-items: center; justify-content: center"><span class="ic i-check" style="width: 14px; height: 14px"></span></span>
+            <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="font: var(--cpd-font-body-sm-semibold); color: var(--cpd-color-text-primary)">Private data<span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">: yes</span></span><span style="font: var(--cpd-font-body-xs-regular); color: var(--cpd-color-text-secondary)"> · 1 Drive folder</span></span>
+          </li><li style="flex: 1 1 220px; min-width: 0; display: grid; grid-template-columns: 22px minmax(0, 1fr); column-gap: 8px; align-items: center">
+            <span style="width: 22px; height: 22px; box-sizing: border-box; border-radius: 50%; border: 1.5px dashed var(--cpd-color-border-interactive-secondary); color: var(--cpd-color-icon-tertiary); display: flex; align-items: center; justify-content: center"><span class="ic i-close" style="width: 12px; height: 12px"></span></span>
+            <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="font: var(--cpd-font-body-sm-medium); color: var(--cpd-color-text-secondary)">Untrusted content<span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">: no</span></span><span style="font: var(--cpd-font-body-xs-regular); color: var(--cpd-color-text-secondary)"> · colleagues only</span></span>
+          </li><li style="flex: 1 1 220px; min-width: 0; display: grid; grid-template-columns: 22px minmax(0, 1fr); column-gap: 8px; align-items: center">
+            <span style="width: 22px; height: 22px; box-sizing: border-box; border-radius: 50%; border: 1.5px dashed var(--cpd-color-border-interactive-secondary); color: var(--cpd-color-icon-tertiary); display: flex; align-items: center; justify-content: center"><span class="ic i-close" style="width: 12px; height: 12px"></span></span>
+            <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="font: var(--cpd-font-body-sm-medium); color: var(--cpd-color-text-secondary)">External communication<span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">: no</span></span><span style="font: var(--cpd-font-body-xs-regular); color: var(--cpd-color-text-secondary)"> · read-only</span></span>
+          </li></ol>
+    </section>
+    <section aria-labelledby="src-h" style="display: flex; flex-direction: column; gap: 10px">
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap"><h2 id="src-h" style="margin: 0; font: var(--cpd-font-body-md-semibold)">Services</h2><button type="button" class="hov" style="display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px; border: 1px solid var(--cpd-color-border-interactive-secondary); border-radius: 9999px; background: transparent; color: var(--cpd-color-text-primary); font: var(--cpd-font-body-sm-semibold); cursor: pointer"><span class="ic i-plus" style="width: 16px; height: 16px"></span>Add a service</button></div>
+      <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); gap: 16px; align-items: start"><article aria-label="Google Drive" style="border: 1px solid var(--cpd-color-separator-primary); border-radius: 12px; padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0">
+        <div style="display: flex; align-items: center; gap: 12px">
+          <span style="width: 36px; height: 36px; border-radius: 8px; background: var(--cpd-color-bg-subtle-secondary); color: var(--cpd-color-icon-secondary); display: flex; align-items: center; justify-content: center; flex: none"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="13" width="18" height="7" rx="2"></rect><path d="M5 13 7.5 5h9l2.5 8"></path><path d="M7 16.5h.01M10.5 16.5h.01"></path></svg></span>
+          <span style="flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0"><span style="font: var(--cpd-font-body-lg-semibold)">Google Drive</span><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">1 included</span></span>
+          <a href="#" class="hov" style="display: inline-flex; align-items: center; min-height: 36px; padding: 0 16px; border: 1px solid var(--cpd-color-border-interactive-secondary); border-radius: 9999px; color: var(--cpd-color-text-primary); text-decoration: none; font: var(--cpd-font-body-sm-semibold)">Edit access</a>
+        </div>
+        <div style="display: flex; gap: 6px; flex-wrap: wrap"><span style="display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 9999px; background: var(--cpd-color-bg-subtle-primary); color: var(--cpd-color-text-primary); font: var(--cpd-font-body-xs-semibold); white-space: nowrap">Private data</span></div>
+        <div style="display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--cpd-color-separator-primary)">
+          <h4 style="margin: 0; font: var(--cpd-font-body-xs-semibold); letter-spacing: 0.04em; text-transform: uppercase; color: var(--cpd-color-text-secondary)">Can do</h4>
+          <div style="display: flex; align-items: center; gap: 20px; flex-wrap: wrap"><span style="display: inline-flex; align-items: center; gap: 8px; font: var(--cpd-font-body-md-regular); color: var(--cpd-color-text-primary)"><span style="width: 20px; height: 20px; border-radius: 50%; background: var(--cpd-color-bg-accent-rest); color: var(--cpd-color-icon-on-solid-primary); display: flex; align-items: center; justify-content: center"><span class="ic i-check" style="width: 14px; height: 14px"></span></span>Read files<span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">: allowed</span></span><span style="display: inline-flex; align-items: center; gap: 8px; font: var(--cpd-font-body-md-regular); color: var(--cpd-color-text-secondary)"><span style="width: 20px; height: 20px; box-sizing: border-box; border-radius: 50%; border: 1.5px dashed var(--cpd-color-border-interactive-secondary); color: var(--cpd-color-icon-tertiary); display: flex; align-items: center; justify-content: center"><span class="ic i-close" style="width: 12px; height: 12px"></span></span>Edit files<span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">: not allowed</span></span></div>
+          <p style="margin: 0; font: var(--cpd-font-body-xs-regular); color: var(--cpd-color-text-secondary)">Never: share, change permissions, move or delete.</p>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 4px; padding-top: 12px; border-top: 1px solid var(--cpd-color-separator-primary)">
+          <h4 style="margin: 0; font: var(--cpd-font-body-xs-semibold); letter-spacing: 0.04em; text-transform: uppercase; color: var(--cpd-color-text-secondary)">Can reach</h4>
+          <ul style="list-style: none; margin: 0; padding: 0"><li style="display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 0 4px 0px; ">
+              <span aria-label="Included" style="flex: none; width: 22px; height: 22px; border-radius: 6px; background: var(--cpd-color-bg-badge-accent); color: var(--cpd-color-text-badge-accent); display: flex; align-items: center; justify-content: center; font: var(--cpd-font-body-sm-semibold)">+</span>
+              <span style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column"><span style="font: var(--cpd-font-body-sm-medium); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Playbooks</span><span style="font: var(--cpd-font-body-xs-regular); color: var(--cpd-color-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Customer Success</span></span>
+              <span style="flex: none; font: var(--cpd-font-body-xs-regular); color: var(--cpd-color-text-secondary); white-space: nowrap">Folder</span>
+            </li></ul>
+          <p style="margin: 0; display: flex; align-items: center; gap: 8px; min-height: 32px; font: var(--cpd-font-body-xs-regular); color: var(--cpd-color-text-secondary)"><span class="ic i-lock" style="width: 14px; height: 14px; flex: none"></span>Nothing from My Drive or Shared with me</p>
+        </div>
+      </article></div>
+    </section>
+    
+  </main></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":660}}'>
+class Component extends DCLogic {
+  renderVals() { return { theme: this.props.theme ?? 'light', yes: true, no: false }; }
+}
+</script>
+</body>
+</html>

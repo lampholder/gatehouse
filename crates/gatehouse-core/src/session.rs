@@ -39,6 +39,9 @@ pub enum EndReason {
     EndedByUser,
     /// Its profile was archived (or, before archiving, deleted).
     ProfileArchived,
+    /// Its profile's risk rating turned red (a Jira project's outsider
+    /// flag changed, say).
+    RatedRed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,6 +66,9 @@ pub enum SessionError {
     PastEndOfDay,
     #[error("There's no session to change.")]
     NoSession,
+    /// Rework handoff: no switching. End the live session first.
+    #[error("Another profile is live. End its session first.")]
+    AnotherLive,
 }
 
 struct Inner {
@@ -109,6 +115,9 @@ impl Sessions {
     /// Starts `profile`, replacing any session already live.
     pub fn start(&self, profile: &Profile, length: SessionLength) -> Result<Session, SessionError> {
         let now = self.now();
+        if self.current().is_some() {
+            return Err(SessionError::AnotherLive);
+        }
         let ends_at = match length {
             SessionLength::HalfHour => now + Duration::minutes(30),
             SessionLength::Hour => now + Duration::hours(1),
@@ -158,6 +167,14 @@ impl Sessions {
         let live = self.current().is_some_and(|s| s.profile_id == profile_id);
         if live {
             self.end_with(EndReason::ProfileArchived);
+        }
+    }
+
+    /// Ends the session if `profile_id` is the live one: it's rated red now.
+    pub fn profile_rated_red(&self, profile_id: &str) {
+        let live = self.current().is_some_and(|s| s.profile_id == profile_id);
+        if live {
+            self.end_with(EndReason::RatedRed);
         }
     }
 
@@ -255,8 +272,12 @@ impl Sessions {
             |a: &Session, b: &Session| a.profile_id == b.profile_id && a.started_at == b.started_at;
         match (before, after) {
             (Some(a), Some(b)) if same(a, b) => {
-                // A rename isn't a session event; profile_saved covers it.
-                if a.ends_at != b.ends_at {
+                // A rename isn't a session event; a new version is: the old
+                // one stops and the new one starts (rework handoff 5.2).
+                if a.profile_version != b.profile_version {
+                    audit.note(entry("session_end", a).detail("edited"));
+                    audit.note(entry("session_start", b).detail("edited"));
+                } else if a.ends_at != b.ends_at {
                     audit.note(entry("session_extended", b).detail(EXTEND_CODE));
                 }
             }
@@ -273,6 +294,7 @@ impl Sessions {
                     Some(EndReason::ProfileArchived) => {
                         entry("session_end", a).detail("profile_archived")
                     }
+                    Some(EndReason::RatedRed) => entry("session_end", a).detail("rated_red"),
                     _ => entry("session_end", a).detail("ended_by_user"),
                 };
                 audit.note(e);
@@ -342,10 +364,8 @@ mod tests {
             id: "p1".into(),
             version: 1,
             name: "Research".into(),
-            allow_edits: false,
-            ask_before_edits: true,
             default_length: SessionLength::Hour,
-            rules: Vec::new(),
+            services: Default::default(),
             created_at: String::new(),
             updated_at: String::new(),
             archived: false,
@@ -382,11 +402,23 @@ mod tests {
         s.extend().unwrap();
         a.name = "Renamed".into();
         s.profile_saved(&a);
+        // A new version while live: the old one stops, the new one starts,
+        // and the end time stays.
+        let ends = s.current().unwrap().ends_at;
+        a.version += 1;
+        s.profile_saved(&a);
+        assert_eq!(s.current().unwrap().ends_at, ends);
         let b = Profile {
             id: "p2".into(),
             name: "Other".into(),
             ..profile()
         };
+        // No switching.
+        assert_eq!(
+            s.start(&b, SessionLength::HalfHour),
+            Err(SessionError::AnotherLive)
+        );
+        s.end();
         s.start(&b, SessionLength::HalfHour).unwrap();
         s.end();
         s.start(&a, SessionLength::UntilSix).unwrap();
@@ -410,7 +442,9 @@ mod tests {
         let want = [
             ("session_start", "Research", Some("1h")),
             ("session_extended", "Research", Some("+30m")),
-            ("session_end", "Renamed", Some("switched")),
+            ("session_end", "Renamed", Some("edited")),
+            ("session_start", "Renamed", Some("edited")),
+            ("session_end", "Renamed", Some("ended_by_user")),
             ("session_start", "Other", Some("30m")),
             ("session_end", "Other", Some("ended_by_user")),
             ("session_start", "Renamed", Some("until_18")),
@@ -452,6 +486,7 @@ mod tests {
             (SessionLength::FourHours, 240),
             (SessionLength::UntilSix, 8 * 60),
         ] {
+            s.end();
             let x = s.start(&profile(), len).unwrap();
             assert_eq!((x.ends_at - x.started_at).num_minutes(), mins, "{len:?}");
         }

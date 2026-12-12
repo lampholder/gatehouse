@@ -22,6 +22,7 @@ import {
   type Rule,
   type TargetKind,
 } from "./api";
+import { rootOf } from "./profileText";
 
 type Tab = "shared_drives" | "my_drive" | "shared_with_me";
 
@@ -226,12 +227,19 @@ export function DriveTree({
   rules,
   onToggle,
   busy,
+  changed,
 }: {
   rules: Rule[];
   onToggle: (node: EditorNode) => void;
   busy: boolean;
+  /** Target ids whose rule changed since the last save: tagged "Changed". */
+  changed?: Set<string>;
 }) {
   const [tab, setTab] = useState<Tab>("shared_drives");
+  /** A view filter only: never changes the selection. */
+  const [selectedOnly, setSelectedOnly] = useState(false);
+  const counts: Record<Tab, number> = { shared_drives: 0, my_drive: 0, shared_with_me: 0 };
+  for (const r of rules) if (r.effect === "include") counts[rootOf(r)]++;
   const [nodes, setNodes] = useState<Record<string, Node>>({});
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [views, setViews] = useState<Record<string, RowView>>({});
@@ -302,6 +310,9 @@ export function DriveTree({
       const strandedShortcut =
         item.kind === "shortcut" && check === "off" && (parent === "included" || parent === "inherited");
       const name = item.name || "Untitled";
+      // "Selected only": what's selected, and the folders on the way to it.
+      if (selectedOnly && check === "off") continue;
+      const isChanged = !!en && !!changed?.has(en.id);
       rows.push(
         <li
           key={rowKey}
@@ -349,6 +360,7 @@ export function DriveTree({
             {name}
             {item.kind === "shortcut" && <span className="gh-visually-hidden"> (shortcut)</span>}
           </span>
+          {isChanged && <span className="gh-tag gh-tag--accent">Changed</span>}
           <span className="gh-tree-meta">{meta(item)}</span>
           <span className={`gh-tree-see gh-tree-see--${v?.status ?? "off"}`} title={shortcutNote(item)}>
             {strandedShortcut ? "Not included: shortcut" : v ? STATUS_TEXT[v.status] : ""}
@@ -431,12 +443,28 @@ export function DriveTree({
               onClick={() => setTab(t.tab)}
             >
               {t.label}
+              <span className="gh-pill-count" aria-label={`, ${counts[t.tab]} selected`}>
+                {counts[t.tab]}
+              </span>
             </button>
           ))}
         </div>
         <Button kind="tertiary" size="md" Icon={RestartIcon} disabled={refreshing} onClick={refresh}>
           Refresh
         </Button>
+      </div>
+      <div className="gh-tree-filter">
+        <span className="gh-secondary gh-small" id="show-h">
+          Show in list
+        </span>
+        <div role="group" aria-labelledby="show-h" className="gh-segmented">
+          <button type="button" aria-pressed={!selectedOnly} onClick={() => setSelectedOnly(false)}>
+            Everything
+          </button>
+          <button type="button" aria-pressed={selectedOnly} onClick={() => setSelectedOnly(true)}>
+            Selected only
+          </button>
+        </div>
       </div>
       <div className="gh-tree-colhead">
         <span className="gh-tree-colhead-name">NAME</span>

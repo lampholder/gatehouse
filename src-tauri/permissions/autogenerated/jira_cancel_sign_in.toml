@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-jira-cancel-sign-in"
+description = "Enables the jira_cancel_sign_in command without any pre-configured scope."
+commands.allow = ["jira_cancel_sign_in"]
+
+[[permission]]
+identifier = "deny-jira-cancel-sign-in"
+description = "Denies the jira_cancel_sign_in command without any pre-configured scope."
+commands.deny = ["jira_cancel_sign_in"]

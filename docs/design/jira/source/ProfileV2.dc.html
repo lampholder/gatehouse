@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Gatehouse: profile editor (Drive and Jira)</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/compound/styles.css">
+<link rel="stylesheet" href="ds/compound/components/bundle.css">
+<script src="ds/compound/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+[data-theme="light"]{--gh-tint-info:var(--cpd-color-bg-info-subtle);--gh-tint-critical:var(--cpd-color-bg-critical-subtle);--gh-tint-success:var(--cpd-color-bg-success-subtle)}
+[data-theme="dark"]{--gh-tint-info:color-mix(in srgb,var(--cpd-color-bg-info-subtle) 45%,var(--cpd-color-bg-canvas-default));--gh-tint-critical:color-mix(in srgb,var(--cpd-color-bg-critical-subtle) 45%,var(--cpd-color-bg-canvas-default));--gh-tint-success:color-mix(in srgb,var(--cpd-color-bg-success-subtle) 70%,var(--cpd-color-bg-canvas-default))}
+body{margin:0;background:var(--cpd-color-bg-canvas-default)}
+a{color:var(--cpd-color-text-link-external)}a:hover{color:var(--cpd-color-blue-1200)}
+.ic{display:inline-block;flex:none;width:20px;height:20px;background-color:currentColor;-webkit-mask-position:center;mask-position:center;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-size:contain;mask-size:contain}
+.i-lock-solid{-webkit-mask-image:url(ds/compound/assets/icons/lock-solid.svg);mask-image:url(ds/compound/assets/icons/lock-solid.svg)}
+.i-lock{-webkit-mask-image:url(ds/compound/assets/icons/lock.svg);mask-image:url(ds/compound/assets/icons/lock.svg)}
+.i-search{-webkit-mask-image:url(ds/compound/assets/icons/search.svg);mask-image:url(ds/compound/assets/icons/search.svg)}
+.i-check{-webkit-mask-image:url(ds/compound/assets/icons/check.svg);mask-image:url(ds/compound/assets/icons/check.svg)}
+.i-close{-webkit-mask-image:url(ds/compound/assets/icons/close.svg);mask-image:url(ds/compound/assets/icons/close.svg)}
+.i-chevron-down{-webkit-mask-image:url(ds/compound/assets/icons/chevron-down.svg);mask-image:url(ds/compound/assets/icons/chevron-down.svg)}
+.i-chevron-right{-webkit-mask-image:url(ds/compound/assets/icons/chevron-right.svg);mask-image:url(ds/compound/assets/icons/chevron-right.svg)}
+.i-info{-webkit-mask-image:url(ds/compound/assets/icons/info.svg);mask-image:url(ds/compound/assets/icons/info.svg)}
+.i-settings{-webkit-mask-image:url(ds/compound/assets/icons/settings.svg);mask-image:url(ds/compound/assets/icons/settings.svg)}
+.i-plus{-webkit-mask-image:url(ds/compound/assets/icons/plus.svg);mask-image:url(ds/compound/assets/icons/plus.svg)}
+.i-link{-webkit-mask-image:url(ds/compound/assets/icons/link.svg);mask-image:url(ds/compound/assets/icons/link.svg)}
+.i-overflow{-webkit-mask-image:url(ds/compound/assets/icons/overflow-horizontal.svg);mask-image:url(ds/compound/assets/icons/overflow-horizontal.svg)}
+.i-none{background-color:transparent}
+.i-dash{-webkit-mask-image:none;mask-image:none;width:10px !important;height:2px !important;border-radius:1px}
+.hov:hover{background:var(--cpd-color-bg-action-secondary-hovered) !important}
+.navlink{text-decoration:none;color:var(--cpd-color-text-primary)}
+.navlink:hover{color:var(--cpd-color-text-primary);background:var(--cpd-color-bg-subtle-secondary)}
+</style>
+</helmet>
+<div data-theme="{{theme}}" style="color-scheme: {{theme}}; min-height: 1320px; display: flex; flex-wrap: wrap; font-family: var(--font-sans); color: var(--cpd-color-text-primary); background: var(--cpd-color-bg-canvas-default)">
+
+  <nav aria-label="Gatehouse" style="flex: 1 1 260px; box-sizing: border-box; padding: 20px 16px; display: flex; flex-direction: column; gap: 20px; border-right: 1px solid var(--cpd-color-separator-primary); background: var(--cpd-color-gray-100)">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 0 8px">
+      <span style="width: 32px; height: 32px; border-radius: 8px; background: var(--cpd-color-bg-accent-rest); color: var(--cpd-color-icon-on-solid-primary); display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 18 18" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M2 16.5V3h2.5v3h3.25V3h2.5v3h3.25V3H16v13.5ZM6.5 16.5V11a2.5 2.5 0 0 1 5 0v5.5Z"></path></svg></span>
+      <span style="font: var(--cpd-font-body-lg-semibold); letter-spacing: var(--cpd-font-letter-spacing-body-lg)">Gatehouse</span>
+    </div>
+
+    <section aria-label="Live session" style="border-radius: 12px; padding: 14px; background: var(--cpd-color-gradient-subtle-linear); border: 1px solid var(--cpd-color-border-accent-subtle); display: flex; flex-direction: column; gap: 6px">
+      <div style="display: flex; align-items: center; gap: 6px; font: var(--cpd-font-body-sm-semibold); color: var(--cpd-color-text-success-primary)"><span style="width: 8px; height: 8px; border-radius: 50%; background: var(--cpd-color-bg-accent-rest)"></span>Live for Claude</div>
+      <div style="font: var(--cpd-font-body-md-semibold)">Product research</div>
+      <div style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Ends 15:40 · 1 h 12 min left</div>
+      <div style="height: 4px; border-radius: 2px; background: var(--cpd-color-alpha-gray-400); margin: 4px 0"><div style="width: 72%; height: 4px; border-radius: 2px; background: var(--cpd-color-bg-accent-rest)"></div></div>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap">
+        <x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Button" kind="secondary" size="md">Extend</x-import>
+        <x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Button" kind="tertiary" size="md" destructive="{{yes}}">End now</x-import>
+      </div>
+    </section>
+
+    <div style="display: flex; flex-direction: column; gap: 4px">
+      <div style="display: flex; align-items: center; justify-content: space-between; padding: 0 8px 4px">
+        <h2 style="margin: 0; font: var(--cpd-font-body-sm-semibold); color: var(--cpd-color-text-secondary)">Profiles</h2>
+        <button type="button" class="hov" aria-label="New profile" style="width: 32px; height: 32px; border: 0; border-radius: 50%; background: transparent; color: var(--cpd-color-icon-secondary); display: flex; align-items: center; justify-content: center; cursor: pointer"><span class="ic i-plus"></span></button>
+      </div>
+      <a class="navlink" href="#" aria-current="page" style="display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: 8px; background: var(--cpd-color-bg-subtle-secondary)">
+        <span style="width: 8px; height: 8px; border-radius: 50%; background: var(--cpd-color-bg-accent-rest); flex: none" aria-hidden="true"></span>
+        <span style="display: flex; flex-direction: column; min-width: 0"><span style="font: var(--cpd-font-body-md-semibold)">Product research</span><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Live · Drive and Jira · read-only</span></span>
+      </a>
+      <a class="navlink" href="#" style="display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: 8px">
+        <span style="width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--cpd-color-border-interactive-primary); box-sizing: border-box; flex: none" aria-hidden="true"></span>
+        <span style="display: flex; flex-direction: column; min-width: 0"><span style="font: var(--cpd-font-body-md-medium)">Customer Success playbooks</span><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Drive · read-only</span></span>
+      </a>
+      <a class="navlink" href="#" style="display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: 8px">
+        <span style="width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--cpd-color-border-interactive-primary); box-sizing: border-box; flex: none" aria-hidden="true"></span>
+        <span style="display: flex; flex-direction: column; min-width: 0"><span style="font: var(--cpd-font-body-md-medium)">Battlecard refresh</span><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Drive and Jira · can comment</span></span>
+      </a>
+      <a class="navlink" href="#" style="display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: 8px">
+        <span style="width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--cpd-color-border-interactive-primary); box-sizing: border-box; flex: none" aria-hidden="true"></span>
+        <span style="display: flex; flex-direction: column; min-width: 0"><span style="font: var(--cpd-font-body-md-medium)">Everything I can open</span><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-critical-primary)">No limit beyond your own access</span></span>
+      </a>
+    </div>
+
+    <div style="margin-top: auto; display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--cpd-color-separator-primary); padding-top: 12px">
+      <a class="navlink" href="ActivityV2.dc.html" style="display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: 8px; font: var(--cpd-font-body-md-medium)"><span class="ic i-overflow" style="color: var(--cpd-color-icon-secondary)"></span>Activity</a>
+      <a class="navlink" href="ConnectV2.dc.html" style="display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: 8px; font: var(--cpd-font-body-md-medium)"><span class="ic i-link" style="color: var(--cpd-color-icon-secondary)"></span>Connection</a>
+      <a class="navlink" href="#" style="display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: 8px; font: var(--cpd-font-body-md-medium)"><span class="ic i-settings" style="color: var(--cpd-color-icon-secondary)"></span>Settings</a>
+    </div>
+  </nav>
+
+  <main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 28px 32px 40px; display: flex; flex-direction: column; gap: 24px">
+    <header style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px">
+      <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0">
+        <div style="display: flex; align-items: center; gap: 6px; font: var(--cpd-font-body-sm-medium); color: var(--cpd-color-text-success-primary)"><span style="width: 8px; height: 8px; border-radius: 50%; background: var(--cpd-color-bg-accent-rest)" aria-hidden="true"></span>Live now. Saved changes reach Claude on its next call.</div>
+        <h1 style="margin: 0; font: var(--cpd-font-heading-lg-semibold); letter-spacing: var(--cpd-font-letter-spacing-heading-lg)">Product research</h1>
+        <p style="margin: 0; font: var(--cpd-font-body-md-regular); color: var(--cpd-color-text-secondary)">{{summaryLine}}</p>
+      </div>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap">
+        <x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Button" kind="secondary" size="md">Duplicate</x-import>
+        <x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Button" kind="primary" size="md" disabled="{{blocked}}">Save changes</x-import>
+      </div>
+    </header>
+
+    <div role="group" aria-label="Services in this profile" style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+      <sc-for list="{{svcs}}" as="v" hint-placeholder-count="2">
+        <button type="button" aria-pressed="{{v.on}}" onClick="{{v.pick}}" style="display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 16px 0 12px; border-radius: 10px; border: 1px solid {{v.border}}; background: {{v.bg}}; color: var(--cpd-color-text-primary); cursor: pointer; font: var(--cpd-font-body-md-semibold)">
+          <sc-if value="{{v.isDrive}}" hint-placeholder-val="{{yes}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="13" width="18" height="7" rx="2"></rect><path d="M5 13 7.5 5h9l2.5 8"></path><path d="M7 16.5h.01M10.5 16.5h.01"></path></svg></sc-if><sc-if value="{{v.isJira}}" hint-placeholder-val="{{no}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v3a2 2 0 0 0 0 4v3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-3a2 2 0 0 0 0-4z"></path><path d="M15 6.5v11" stroke-dasharray="2 2.2"></path></svg></sc-if>
+          <span>{{v.label}}</span>
+          <span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">{{v.count}}</span>
+        </button>
+      </sc-for>
+      <button type="button" class="hov" style="display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px dashed var(--cpd-color-border-interactive-secondary); background: transparent; color: var(--cpd-color-text-secondary); cursor: pointer; font: var(--cpd-font-body-md-medium)"><span class="ic i-plus" style="width: 18px; height: 18px"></span>Add a service</button>
+    </div>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start">
+
+      <sc-if value="{{onDrive}}" hint-placeholder-val="{{yes}}">
+      <section aria-label="Drive tree" style="flex: 999 1 520px; min-width: 0; border: 1px solid var(--cpd-color-separator-primary); border-radius: 12px; overflow: hidden">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--cpd-color-separator-primary)">
+          <div role="group" aria-label="Where to browse" style="display: flex; gap: 4px; flex-wrap: wrap">
+            <sc-for list="{{tabs}}" as="t" hint-placeholder-count="3">
+              <button type="button" aria-pressed="{{t.on}}" onClick="{{t.pick}}" style="min-height: 36px; padding: 0 14px; border-radius: 9999px; border: 1px solid {{t.border}}; background: {{t.bg}}; color: {{t.color}}; font: var(--cpd-font-body-sm-semibold); cursor: pointer">{{t.label}}</button>
+            </sc-for>
+          </div>
+          <label style="display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; border: 1px solid var(--cpd-color-border-interactive-secondary); border-radius: 8px; flex: 0 1 260px; color: var(--cpd-color-icon-secondary)">
+            <span class="ic i-search" style="width: 18px; height: 18px"></span>
+            <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Search your Drive</span>
+            <input type="search" value="{{q}}" onChange="{{onQ}}" placeholder="Search your Drive" style="border: 0; outline: none; background: transparent; flex: 1; min-width: 0; font: var(--cpd-font-body-md-regular); color: var(--cpd-color-text-primary)">
+          </label>
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 8px; padding: 8px 16px; background: var(--cpd-color-gray-100); border-bottom: 1px solid var(--cpd-color-separator-primary); font: var(--cpd-font-body-xs-semibold); color: var(--cpd-color-text-secondary); letter-spacing: 0.02em">
+          <span style="flex: 1">NAME</span>
+          <span style="width: 150px; text-align: right">CLAUDE CAN SEE</span>
+        </div>
+
+        <sc-if value="{{showTree}}" hint-placeholder-val="{{yes}}">
+          <ul style="list-style: none; margin: 0; padding: 0">
+            <sc-for list="{{rows}}" as="r" hint-placeholder-count="12">
+              <li style="display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; min-height: 48px; padding: 2px 16px 2px {{r.indent}}px; border-bottom: 1px solid var(--cpd-color-separator-secondary); background: {{r.bg}}">
+                <sc-if value="{{r.hasKids}}" hint-placeholder-val="{{yes}}">
+                  <button type="button" class="hov" aria-label="{{r.expandLabel}}" aria-expanded="{{r.open}}" onClick="{{r.flip}}" style="width: 28px; height: 28px; border: 0; padding: 0; border-radius: 6px; background: transparent; color: var(--cpd-color-icon-secondary); display: flex; align-items: center; justify-content: center; cursor: pointer; flex: none"><span class="ic {{r.chev}}"></span></button>
+                </sc-if>
+                <sc-if value="{{r.leaf}}" hint-placeholder-val="{{no}}"><span style="width: 28px; flex: none" aria-hidden="true"></span></sc-if>
+                <button type="button" role="checkbox" aria-checked="{{r.aria}}" aria-label="{{r.name}}" onClick="{{r.toggle}}" style="width: 44px; height: 44px; margin: 0 -10px; border: 0; padding: 0; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer; flex: none">
+                  <span style="width: 20px; height: 20px; box-sizing: border-box; border-radius: 5px; border: 2px solid {{r.boxBorder}}; background: {{r.boxBg}}; color: {{r.glyphColor}}; display: flex; align-items: center; justify-content: center"><span class="ic {{r.glyph}}" style="width: 14px; height: 14px"></span></span>
+                </button>
+                <span aria-hidden="true" style="display: flex; color: var(--cpd-color-icon-secondary); flex: none">
+                  <sc-if value="{{r.isDrive}}" hint-placeholder-val="{{no}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="13" width="18" height="7" rx="2"></rect><path d="M5 13 7.5 5h9l2.5 8"></path><path d="M7 16.5h.01M10.5 16.5h.01"></path></svg></sc-if>
+                  <sc-if value="{{r.isFolder}}" hint-placeholder-val="{{yes}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg></sc-if>
+                  <sc-if value="{{r.isDoc}}" hint-placeholder-val="{{no}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5M9 13h6M9 17h6"></path></svg></sc-if>
+                  <sc-if value="{{r.isSheet}}" hint-placeholder-val="{{no}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"></rect><path d="M4 9h16M4 15h16M10 3v18"></path></svg></sc-if>
+                  <sc-if value="{{r.isSlides}}" hint-placeholder-val="{{no}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M7 9h10M7 13h6"></path></svg></sc-if>
+                </span>
+                <span style="flex: 1 1 160px; min-width: 0; display: flex; flex-direction: column">
+                  <span style="font: var(--cpd-font-body-md-medium); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.name}}</span>
+                  <sc-if value="{{r.hasCrumb}}" hint-placeholder-val="{{no}}"><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.crumb}}</span></sc-if>
+                </span>
+                <span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary); white-space: nowrap">{{r.meta}}</span>
+                <span style="width: 150px; text-align: right; font: var(--cpd-font-body-sm-semibold); color: {{r.statusColor}}">{{r.status}}</span>
+              </li>
+            </sc-for>
+          </ul>
+        </sc-if>
+        <sc-if value="{{showEmpty}}" hint-placeholder-val="{{no}}">
+          <div style="padding: 48px 24px; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center">
+            <span class="ic i-lock" style="width: 24px; height: 24px; color: var(--cpd-color-icon-tertiary)"></span>
+            <p style="margin: 0; font: var(--cpd-font-body-md-semibold)">{{emptyTitle}}</p>
+            <p style="margin: 0; max-width: 420px; font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">{{emptyBody}}</p>
+          </div>
+        </sc-if>
+
+        <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; background: var(--cpd-color-gray-100); font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">
+          <span style="display: flex; align-items: center; gap: 8px"><span class="ic i-lock" style="width: 16px; height: 16px"></span>Browsing as you. Anything not ticked is refused, and so is anything Gatehouse can't place in a folder.</span>
+          <a href="ConnectV2.dc.html" style="font: var(--cpd-font-body-sm-semibold)">Connection</a>
+        </div>
+      </section>
+      </sc-if>
+
+      <sc-if value="{{onJira}}" hint-placeholder-val="{{no}}">
+      <section aria-label="Jira scope" style="flex: 999 1 520px; min-width: 0; border: 1px solid var(--cpd-color-separator-primary); border-radius: 12px; overflow: hidden">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--cpd-color-separator-primary)">
+          <div style="display: flex; flex-direction: column; min-width: 0">
+            <span style="font: var(--cpd-font-body-md-semibold)">element.atlassian.net</span>
+            <span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Projects are the boundary. Jira filters every search to them.</span>
+          </div>
+          <label style="display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; border: 1px solid var(--cpd-color-border-interactive-secondary); border-radius: 8px; flex: 0 1 240px; color: var(--cpd-color-icon-secondary)">
+            <span class="ic i-search" style="width: 18px; height: 18px"></span>
+            <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Find a project</span>
+            <input type="search" value="{{jq}}" onChange="{{onJq}}" placeholder="Find a project" style="border: 0; outline: none; background: transparent; flex: 1; min-width: 0; font: var(--cpd-font-body-md-regular); color: var(--cpd-color-text-primary)">
+          </label>
+        </div>
+        <div style="display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: var(--cpd-color-gray-100); border-bottom: 1px solid var(--cpd-color-separator-primary); font: var(--cpd-font-body-xs-semibold); color: var(--cpd-color-text-secondary); letter-spacing: 0.02em">
+          <span style="flex: 1">PROJECT</span>
+          <span style="width: 120px; text-align: right">CLAUDE CAN SEE</span>
+        </div>
+        <ul style="list-style: none; margin: 0; padding: 0">
+          <sc-for list="{{jrows}}" as="p" hint-placeholder-count="5">
+            <li style="display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; min-height: 60px; padding: 4px 16px 4px 6px; border-bottom: 1px solid var(--cpd-color-separator-secondary); background: {{p.bg}}">
+              <button type="button" role="checkbox" aria-checked="{{p.aria}}" aria-label="{{p.name}}" onClick="{{p.toggle}}" style="width: 44px; height: 44px; border: 0; padding: 0; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer; flex: none">
+                <span style="width: 20px; height: 20px; box-sizing: border-box; border-radius: 5px; border: 2px solid {{p.boxBorder}}; background: {{p.boxBg}}; color: var(--cpd-color-icon-on-solid-primary); display: flex; align-items: center; justify-content: center"><span class="ic {{p.glyph}}" style="width: 14px; height: 14px"></span></span>
+              </button>
+              <span style="flex: none; min-width: 52px; box-sizing: border-box; padding: 4px 8px; border-radius: 6px; background: var(--cpd-color-bg-subtle-secondary); font: 600 14px/1.2 var(--font-mono); text-align: center">{{p.key}}</span>
+              <span style="flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column">
+                <span style="font: var(--cpd-font-body-md-medium)">{{p.name}}</span>
+                <span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">{{p.type}}</span>
+                <span style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 4px">
+                  <span style="display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 9999px; background: {{p.flagBg}}; color: {{p.flagColor}}; font: var(--cpd-font-body-xs-semibold)">{{p.flag}}</span>
+                  <span style="font: var(--cpd-font-body-xs-regular); color: var(--cpd-color-text-secondary)">{{p.basis}}</span>
+                  <sc-if value="{{p.canMark}}" hint-placeholder-val="{{yes}}"><button type="button" class="hov" onClick="{{p.mark}}" aria-label="{{p.markLabel}}" style="min-height: 28px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--cpd-color-text-link-external); font: var(--cpd-font-body-xs-semibold); text-decoration: underline; cursor: pointer">{{p.markText}}</button></sc-if>
+                </span>
+              </span>
+              <span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary); white-space: nowrap">{{p.count}}</span>
+              <span style="width: 120px; text-align: right; font: var(--cpd-font-body-sm-semibold); color: {{p.statusColor}}">{{p.status}}</span>
+            </li>
+          </sc-for>
+        </ul>
+        <div style="padding: 16px; display: flex; flex-direction: column; gap: 16px">
+          <div style="display: flex; flex-direction: column; gap: 6px">
+            <label for="jql" style="font: var(--cpd-font-body-sm-semibold)">Narrow with a search (optional)</label>
+            <input id="jql" type="text" value="{{jql}}" onChange="{{onJql}}" spellcheck="false" style="min-height: 40px; padding: 0 12px; border: 1px solid var(--cpd-color-border-interactive-secondary); border-radius: 8px; background: transparent; color: var(--cpd-color-text-primary); font: 14px/1.4 var(--font-mono)">
+            <span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Applied inside the ticked projects, so it can only narrow. Claude's own searches are combined with it, and Gatehouse re-checks every result.</span>
+          </div>
+          <div style="display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 8px; background: var(--gh-tint-info)">
+            <span class="ic i-info" style="width: 18px; height: 18px; color: var(--cpd-color-icon-info-primary); margin-top: 2px"></span>
+            <span style="font: var(--cpd-font-body-sm-regular)">Labels and components aren't access controls. Anyone who can edit an issue can change them, so use them here to narrow, never to protect.</span>
+          </div>
+          <fieldset style="border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px">
+            <legend style="padding: 0 0 6px; font: var(--cpd-font-body-sm-semibold)">Linked issues, epics and sub-tasks in other projects</legend>
+            <sc-for list="{{linkOpts}}" as="o" hint-placeholder-count="2">
+              <button type="button" class="hov" role="radio" aria-checked="{{o.on}}" onClick="{{o.pick}}" style="display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 4px 8px; border: 0; border-radius: 8px; background: transparent; text-align: left; cursor: pointer; color: var(--cpd-color-text-primary)">
+                <span style="width: 18px; height: 18px; box-sizing: border-box; border-radius: 50%; border: {{o.ring}}; flex: none"></span>
+                <span style="display: flex; flex-direction: column"><span style="font: var(--cpd-font-body-md-medium)">{{o.label}}</span><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">{{o.help}}</span></span>
+              </button>
+            </sc-for>
+          </fieldset>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px; padding: 12px 16px; background: var(--cpd-color-gray-100); font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">
+          <span class="ic i-lock" style="width: 16px; height: 16px"></span>Browsing as you. Projects you can't open in Jira never appear here.
+        </div>
+      </section>
+      </sc-if>
+
+      <aside style="flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+        <section aria-labelledby="risk-h" style="border: 1px solid {{riskBorder}}; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px; background: {{riskBg}}">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+            <h2 id="risk-h" style="margin: 0; font: var(--cpd-font-body-md-semibold)">Combined risk</h2>
+            <span style="display: inline-flex; align-items: center; min-height: 24px; padding: 0 10px; border-radius: 9999px; background: {{riskPillBg}}; color: {{riskPillColor}}; font: var(--cpd-font-body-sm-semibold)">{{riskLevel}}</span>
+          </div>
+          <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px">
+            <sc-for list="{{legs}}" as="g" hint-placeholder-count="3">
+              <li style="display: flex; gap: 10px; align-items: flex-start">
+                <span style="flex: none; min-width: 34px; box-sizing: border-box; text-align: center; padding: 2px 6px; border-radius: 6px; background: {{g.pillBg}}; color: {{g.pillColor}}; font: var(--cpd-font-body-xs-semibold)">{{g.yn}}</span>
+                <span style="display: flex; flex-direction: column; min-width: 0"><span style="font: var(--cpd-font-body-sm-semibold)">{{g.title}}</span><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">{{g.why}}</span></span>
+              </li>
+            </sc-for>
+          </ul>
+          <p style="margin: 0; font: var(--cpd-font-body-sm-regular)">{{riskSummary}}</p>
+        </section>
+
+        <section aria-labelledby="acc-h" style="border: 1px solid var(--cpd-color-separator-primary); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 14px">
+          <h2 id="acc-h" style="margin: 0; font: var(--cpd-font-body-md-semibold)">Access</h2>
+          <div style="display: flex; flex-direction: column; gap: 8px">
+            <span style="display: flex; align-items: center; gap: 8px; font: var(--cpd-font-body-sm-semibold); color: var(--cpd-color-text-secondary)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="13" width="18" height="7" rx="2"></rect><path d="M5 13 7.5 5h9l2.5 8"></path><path d="M7 16.5h.01M10.5 16.5h.01"></path></svg>Google Drive</span>
+            <x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Switch" checked="{{edits}}" on-change="{{toggleEdits}}" label="Let Claude edit files"></x-import>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--cpd-color-separator-secondary)">
+            <span style="display: flex; align-items: center; gap: 8px; font: var(--cpd-font-body-sm-semibold); color: var(--cpd-color-text-secondary)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v3a2 2 0 0 0 0 4v3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-3a2 2 0 0 0 0-4z"></path><path d="M15 6.5v11" stroke-dasharray="2 2.2"></path></svg>Jira</span>
+            <x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Switch" checked="{{jc}}" on-change="{{toggleJc}}" label="Let Claude add comments"></x-import>
+            <sc-if value="{{jc}}" hint-placeholder-val="{{no}}">
+              <fieldset style="border: 0; margin: 0; padding: 0 0 0 4px; display: flex; flex-direction: column; gap: 2px">
+                <legend style="padding: 0 0 4px; font: var(--cpd-font-body-sm-semibold)">In service desk projects</legend>
+                <sc-for list="{{modeOpts}}" as="m" hint-placeholder-count="2">
+                  <button type="button" class="hov" role="radio" aria-checked="{{m.on}}" onClick="{{m.pick}}" style="display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 6px 8px; border: 0; border-radius: 8px; background: transparent; text-align: left; cursor: pointer; color: var(--cpd-color-text-primary)">
+                    <span style="width: 18px; height: 18px; margin-top: 1px; box-sizing: border-box; border-radius: 50%; border: {{m.ring}}; flex: none"></span>
+                    <span style="display: flex; flex-direction: column"><span style="font: var(--cpd-font-body-sm-semibold)">{{m.label}}</span><span style="font: var(--cpd-font-body-xs-regular); color: var(--cpd-color-text-secondary)">{{m.help}}</span></span>
+                  </button>
+                </sc-for>
+              </fieldset>
+            </sc-if>
+            <sc-if value="{{jcOff}}" hint-placeholder-val="{{yes}}"><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">If you turn this on, you choose whether service desk comments stay internal.</span></sc-if>
+          </div>
+          <p style="margin: 0; padding-top: 12px; border-top: 1px solid var(--cpd-color-separator-secondary); font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Never exposed, in any service: sharing, permissions, moving, deleting and project settings.</p>
+        </section>
+
+        <sc-if value="{{onDrive}}" hint-placeholder-val="{{yes}}"><section aria-labelledby="rules-h" style="border: 1px solid var(--cpd-color-separator-primary); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+          <h2 id="rules-h" style="margin: 0; font: var(--cpd-font-body-md-semibold)">Rules <span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">({{ruleCount}})</span></h2>
+          <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px">
+            <sc-for list="{{rules}}" as="u" hint-placeholder-count="5">
+              <li style="display: flex; align-items: flex-start; gap: 10px">
+                <span style="flex: none; width: 22px; height: 22px; border-radius: 6px; background: {{u.signBg}}; color: {{u.signColor}}; display: flex; align-items: center; justify-content: center; font: var(--cpd-font-body-sm-semibold)" aria-label="{{u.kind}}">{{u.sign}}</span>
+                <span style="flex: 1; min-width: 0; font: var(--cpd-font-body-sm-regular); padding-top: 1px">{{u.path}}</span>
+                <button type="button" class="hov" aria-label="{{u.removeLabel}}" onClick="{{u.remove}}" style="flex: none; width: 28px; height: 28px; margin-top: -3px; border: 0; border-radius: 50%; background: transparent; color: var(--cpd-color-icon-tertiary); display: flex; align-items: center; justify-content: center; cursor: pointer"><span class="ic i-close" style="width: 16px; height: 16px"></span></button>
+              </li>
+            </sc-for>
+          </ul>
+          <p style="margin: 0; display: flex; gap: 8px; font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)"><span class="ic i-info" style="width: 16px; height: 16px; margin-top: 2px"></span>Files added later to an included folder are visible straight away. Exclusions win over the folder above them.</p>
+        </section></sc-if>
+
+        <section aria-labelledby="len-h" style="border: 1px solid var(--cpd-color-separator-primary); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+          <h2 id="len-h" style="margin: 0; font: var(--cpd-font-body-md-semibold)">Default session length</h2>
+          <div role="group" aria-label="Default session length" style="display: flex; flex-wrap: wrap; gap: 8px">
+            <sc-for list="{{lens}}" as="l" hint-placeholder-count="4">
+              <button type="button" aria-pressed="{{l.on}}" onClick="{{l.pick}}" style="min-height: 36px; padding: 0 14px; border-radius: 9999px; border: 1px solid {{l.border}}; background: {{l.bg}}; color: {{l.color}}; font: var(--cpd-font-body-sm-semibold); cursor: pointer">{{l.label}}</button>
+            </sc-for>
+          </div>
+          <p style="margin: 0; font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">When time runs out, Claude's calls are refused with a message saying the session ended.</p>
+        </section>
+      </aside>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":1320}}'>
+var NODES = [
+  { id: 'd-product', p: null, type: 'drive', name: 'Product', meta: '412 items' },
+  { id: 'f-roadmap', p: 'd-product', type: 'folder', name: 'Roadmap 2027', meta: '38 items' },
+  { id: 'x-q1', p: 'f-roadmap', type: 'doc', name: 'Q1 themes', meta: 'Edited 2 days ago' },
+  { id: 'x-asks', p: 'f-roadmap', type: 'sheet', name: 'Customer asks tracker', meta: 'Edited today' },
+  { id: 'f-pricing', p: 'f-roadmap', type: 'folder', name: 'Pricing drafts', meta: '6 items' },
+  { id: 'x-price', p: 'f-pricing', type: 'sheet', name: '2027 price book draft', meta: 'Edited last week' },
+  { id: 'f-specs', p: 'd-product', type: 'folder', name: 'Specs', meta: '54 items' },
+  { id: 'x-mig', p: 'f-specs', type: 'doc', name: 'Matrix 2.0 migration spec', meta: 'Edited yesterday' },
+  { id: 'x-call', p: 'f-specs', type: 'doc', name: 'Element Call capacity plan', meta: 'Edited 3 weeks ago' },
+  { id: 'f-arch', p: 'f-specs', type: 'folder', name: 'Archive', meta: '120 items' },
+  { id: 'f-design', p: 'd-product', type: 'folder', name: 'Design reviews', meta: '21 items' },
+  { id: 'd-cs', p: null, type: 'drive', name: 'Customer Success', meta: '1,284 items' },
+  { id: 'f-play', p: 'd-cs', type: 'folder', name: 'Playbooks', meta: '44 items' },
+  { id: 'f-acc', p: 'd-cs', type: 'folder', name: 'Accounts', meta: '230 items' },
+  { id: 'd-sales', p: null, type: 'drive', name: 'Sales', meta: '902 items' },
+  { id: 'f-battle', p: 'd-sales', type: 'folder', name: 'Battlecards', meta: '12 items' },
+  { id: 'x-comp', p: 'f-battle', type: 'slides', name: 'Competitor battlecards', meta: 'Edited 5 days ago' },
+  { id: 'f-deals', p: 'd-sales', type: 'folder', name: 'Deal desk', meta: '310 items' },
+  { id: 'd-fin', p: null, type: 'drive', name: 'Finance', meta: '3,107 items' },
+  { id: 'd-legal', p: null, type: 'drive', name: 'Legal', meta: '655 items' }
+];
+var BY = {};
+var KIDS = {};
+NODES.forEach(function (n) { BY[n.id] = n; if (n.p) { (KIDS[n.p] = KIDS[n.p] || []).push(n.id); } });
+function depthOf(id) { var d = 0, n = BY[id]; while (n.p) { d++; n = BY[n.p]; } return d; }
+function effOf(ex, id) { var n = id; while (n) { if (ex[n]) return { s: ex[n], own: n === id }; n = BY[n].p; } return { s: 'off', own: false }; }
+function descHas(ex, id, s) { var k = KIDS[id] || []; for (var i = 0; i < k.length; i++) { if (ex[k[i]] === s || descHas(ex, k[i], s)) return true; } return false; }
+function pathOf(id) { var parts = []; var n = BY[id]; while (n) { parts.unshift(n.name); n = n.p ? BY[n.p] : null; } return parts.join(' › '); }
+function normalise(ex) {
+  var out = Object.assign({}, ex), changed = true;
+  while (changed) {
+    changed = false;
+    Object.keys(out).forEach(function (id) {
+      var p = BY[id].p, pe = p ? effOf(out, p).s : 'off';
+      if (out[id] === pe || (out[id] === 'out' && pe === 'off')) { delete out[id]; changed = true; }
+    });
+  }
+  return out;
+}
+var JPROJ = [
+  { key: 'PROD', name: 'Product', count: '1,942 issues', type: 'Software project', how: 'sampled', basis: 'No customer or integration authors in the last 50 issues' },
+  { key: 'ESS', name: 'Element Server Suite', count: '3,118 issues', type: 'Software project', how: 'sampled', basis: 'No customer or integration authors in the last 50 issues' },
+  { key: 'SUP', name: 'Support', count: '12,406 issues', type: 'Service desk', how: 'detected', basis: 'Detected: Jira Service Management project' },
+  { key: 'SEC', name: 'Security', count: '488 issues', type: 'Software project · some issues hidden from you', how: 'sampled', basis: 'No customer or integration authors in the last 50 issues' },
+  { key: 'CS', name: 'Customer Success', count: '731 issues', type: 'Software project', how: 'sampled-outside', basis: 'Integrations wrote 9 of the last 50 issues' }
+];
+var DEF = {
+  ex: { 'd-cs': 'in', 'f-roadmap': 'in', 'f-pricing': 'out', 'x-mig': 'in', 'x-comp': 'in' },
+  open: { 'd-product': true, 'f-roadmap': true, 'f-specs': true },
+  tab: 'shared', edits: false, len: '1h', q: '',
+  svc: 'jira', jsel: { PROD: true, ESS: true, SUP: true }, jmark: { SEC: true }, jmode: 'internal', jql: 'status != Done AND component in ("Matrix 2.0", Calls)', link: 'key', jc: false, jq: ''
+};
+var V = {
+  accent: 'var(--cpd-color-bg-accent-rest)', white: 'var(--cpd-color-bg-canvas-default)',
+  off: 'var(--cpd-color-border-interactive-primary)', onSolid: 'var(--cpd-color-icon-on-solid-primary)',
+  ink: 'var(--cpd-color-text-primary)', sec: 'var(--cpd-color-text-secondary)'
+};
+class Component extends DCLogic {
+  st() { return Object.assign({}, DEF, this.state || {}); }
+  toggle(id) {
+    var ex = Object.assign({}, this.st().ex), e = effOf(ex, id);
+    if (e.s === 'in') { if (e.own) delete ex[id]; else ex[id] = 'out'; }
+    else if (e.s === 'out') { if (e.own) delete ex[id]; else ex[id] = 'in'; }
+    else { ex[id] = 'in'; }
+    this.setState({ ex: normalise(ex) });
+  }
+  row(ex, open, id, depth, crumb) {
+    var self = this, n = BY[id], e = effOf(ex, id), kids = !!KIDS[id] && !crumb;
+    var r = {
+      key: id, name: n.name, meta: n.meta, indent: 16 + depth * 24,
+      hasKids: kids, leaf: !kids, open: !!open[id], chev: open[id] ? 'i-chevron-down' : 'i-chevron-right',
+      expandLabel: (open[id] ? 'Collapse ' : 'Expand ') + n.name,
+      flip: function () { var o = Object.assign({}, self.st().open); o[id] = !o[id]; self.setState({ open: o }); },
+      toggle: function () { self.toggle(id); },
+      isDrive: n.type === 'drive', isFolder: n.type === 'folder', isDoc: n.type === 'doc', isSheet: n.type === 'sheet', isSlides: n.type === 'slides',
+      hasCrumb: !!crumb, crumb: crumb || '',
+      aria: 'false', glyph: 'i-none', boxBorder: V.off, boxBg: V.white, glyphColor: V.onSolid,
+      status: '', statusColor: V.sec, bg: 'transparent'
+    };
+    if (e.s === 'in') {
+      r.aria = 'true'; r.glyph = 'i-check';
+      if (e.own) {
+        r.boxBorder = V.accent; r.boxBg = V.accent; r.bg = 'var(--gh-tint-success)';
+        r.status = descHas(ex, id, 'out') ? 'Included, with exceptions' : 'Included'; r.statusColor = 'var(--cpd-color-text-success-primary)';
+      } else {
+        r.boxBorder = 'var(--cpd-color-border-accent-subtle)'; r.boxBg = 'var(--cpd-color-green-300)'; r.glyphColor = 'var(--cpd-color-icon-accent-primary)';
+        r.status = 'Inherited';
+      }
+    } else if (e.s === 'out') {
+      r.glyph = 'i-close'; r.glyphColor = 'var(--cpd-color-icon-critical-primary)'; r.boxBg = 'var(--cpd-color-bg-critical-subtle)';
+      r.boxBorder = e.own ? 'var(--cpd-color-border-critical-primary)' : 'var(--cpd-color-border-critical-subtle)';
+      r.statusColor = 'var(--cpd-color-text-critical-primary)';
+      r.status = descHas(ex, id, 'in') ? 'Excluded, with exceptions' : (e.own ? 'Excluded' : 'Excluded with parent');
+      if (e.own) r.bg = 'var(--gh-tint-critical)';
+    } else if (descHas(ex, id, 'in')) {
+      r.aria = 'mixed'; r.glyph = 'i-dash'; r.boxBorder = V.accent; r.glyphColor = 'var(--cpd-color-icon-accent-primary)';
+      r.status = 'Partly'; r.statusColor = 'var(--cpd-color-text-info-primary)';
+    }
+    return r;
+  }
+  renderVals() {
+    var self = this, s = this.st(), ex = s.ex, open = s.open, rows = [];
+    var q = (s.q || '').trim().toLowerCase();
+    if (q) {
+      NODES.forEach(function (n) { if (n.name.toLowerCase().indexOf(q) >= 0) rows.push(self.row(ex, open, n.id, 0, n.p ? pathOf(n.p) : 'Shared drive')); });
+    } else {
+      var walk = function (ids) { ids.forEach(function (id) { rows.push(self.row(ex, open, id, depthOf(id), null)); if (KIDS[id] && open[id]) walk(KIDS[id]); }); };
+      walk(NODES.filter(function (n) { return !n.p; }).map(function (n) { return n.id; }));
+    }
+    var tabsDef = [['shared', 'Shared drives'], ['mine', 'My Drive'], ['withme', 'Shared with me']];
+    var tabs = tabsDef.map(function (t) {
+      var on = s.tab === t[0];
+      return { key: t[0], label: t[1], on: on ? 'true' : 'false', bg: on ? V.ink : 'transparent', color: on ? 'var(--cpd-color-text-on-solid-primary)' : V.ink, border: on ? V.ink : 'var(--cpd-color-border-interactive-secondary)', pick: function () { self.setState({ tab: t[0] }); } };
+    });
+    var lensDef = [['30m', '30 min'], ['1h', '1 hour'], ['4h', '4 hours'], ['eod', 'Until 18:00']];
+    var lens = lensDef.map(function (l) {
+      var on = s.len === l[0];
+      return { key: l[0], label: l[1], on: on ? 'true' : 'false', bg: on ? V.ink : 'transparent', color: on ? 'var(--cpd-color-text-on-solid-primary)' : V.ink, border: on ? V.ink : 'var(--cpd-color-border-interactive-secondary)', pick: function () { self.setState({ len: l[0] }); } };
+    });
+    var rules = NODES.filter(function (n) { return ex[n.id]; }).map(function (n) {
+      var inc = ex[n.id] === 'in';
+      return {
+        key: n.id, path: pathOf(n.id), sign: inc ? '+' : '−', kind: inc ? 'Include' : 'Exclude',
+        signBg: inc ? 'var(--cpd-color-bg-badge-accent)' : 'var(--cpd-color-bg-critical-subtle)',
+        signColor: inc ? 'var(--cpd-color-text-badge-accent)' : 'var(--cpd-color-text-critical-primary)',
+        removeLabel: 'Remove rule for ' + n.name,
+        remove: function () { var x = Object.assign({}, self.st().ex); delete x[n.id]; self.setState({ ex: normalise(x) }); }
+      };
+    });
+    var c = { drive: 0, folder: 0, file: 0, out: 0 };
+    NODES.forEach(function (n) {
+      if (ex[n.id] === 'in') { if (n.type === 'drive') c.drive++; else if (n.type === 'folder') c.folder++; else c.file++; }
+      if (ex[n.id] === 'out') c.out++;
+    });
+    var plural = function (k, w) { return k + ' ' + w + (k === 1 ? '' : 's'); };
+    var bits = [];
+    if (c.drive) bits.push(plural(c.drive, 'drive'));
+    if (c.folder) bits.push(plural(c.folder, 'folder'));
+    if (c.file) bits.push(plural(c.file, 'file'));
+    if (c.out) bits.push(plural(c.out, 'exclusion'));
+    var J = s.jsel || {}, M = s.jmark || {}, jOn = JPROJ.filter(function (p) { return J[p.key]; });
+    var outsideOf = function (p) { return p.how === 'detected' || p.how === 'sampled-outside' || !!M[p.key]; };
+    var whyOut = function (p) { return p.how === 'detected' ? 'service desk' : (p.how === 'sampled-outside' ? 'integrations write there' : 'marked by you'); };
+    var jq = (s.jq || '').trim().toLowerCase();
+    var jrows = JPROJ.filter(function (p) { return !jq || (p.key + ' ' + p.name).toLowerCase().indexOf(jq) >= 0; }).map(function (p) {
+      var on = !!J[p.key];
+      return {
+        key: p.key, name: p.name, count: p.count, type: p.type,
+        flag: outsideOf(p) ? 'Outsiders write here' : 'Colleagues only',
+        flagBg: outsideOf(p) ? 'var(--cpd-color-bg-critical-subtle)' : 'var(--cpd-color-bg-subtle-secondary)',
+        flagColor: outsideOf(p) ? 'var(--cpd-color-text-critical-primary)' : 'var(--cpd-color-text-secondary)',
+        basis: M[p.key] ? 'Set by you' : p.basis,
+        canMark: p.how !== 'detected' && p.how !== 'sampled-outside',
+        markText: M[p.key] ? 'Undo' : 'Mark as outsiders',
+        markLabel: (M[p.key] ? 'Stop marking ' : 'Mark ') + p.key + ' as written by outsiders',
+        mark: function () { var x = Object.assign({}, self.st().jmark); x[p.key] = !x[p.key]; self.setState({ jmark: x }); },
+        aria: on ? 'true' : 'false', glyph: on ? 'i-check' : 'i-none',
+        boxBorder: on ? 'var(--cpd-color-bg-accent-rest)' : 'var(--cpd-color-border-interactive-primary)',
+        boxBg: on ? 'var(--cpd-color-bg-accent-rest)' : 'var(--cpd-color-bg-canvas-default)',
+        bg: on ? 'var(--gh-tint-success)' : 'transparent',
+        status: on ? 'Included' : '', statusColor: 'var(--cpd-color-text-success-primary)',
+        toggle: function () { var x = Object.assign({}, self.st().jsel); x[p.key] = !x[p.key]; self.setState({ jsel: x }); }
+      };
+    });
+    var linkDef = [['key', 'Show the key only', 'Claude sees SEC-88 exists, but not its title or text'], ['hide', 'Hide them completely', 'Links to other projects are removed from every result']];
+    var linkOpts = linkDef.map(function (o) {
+      var on = s.link === o[0];
+      return { key: o[0], label: o[1], help: o[2], on: on ? 'true' : 'false', ring: on ? '5px solid var(--cpd-color-bg-accent-rest)' : '2px solid var(--cpd-color-border-interactive-primary)', pick: function () { self.setState({ link: o[0] }); } };
+    });
+    var driveRules = Object.keys(ex).length, hasDrive = driveRules > 0;
+    var outs = jOn.filter(outsideOf), sdOn = jOn.filter(function (p) { return p.how === 'detected'; }), otherOuts = outs.filter(function (p) { return p.how !== 'detected'; });
+    var legPrivate = hasDrive || jOn.length > 0;
+    var legOutside = outs.length > 0;
+    var replies = s.jc && s.jmode === 'replies' && sdOn.length > 0;
+    var outComments = s.jc && otherOuts.length > 0;
+    var legOut = s.edits || replies || outComments;
+    var outWhy = replies ? 'Replies in ' + sdOn.map(function (p) { return p.key; }).join(', ') + ' are emailed to customers'
+      : outComments ? 'Comments in ' + otherOuts.map(function (p) { return p.key; }).join(', ') + ' can reach outsiders'
+      : s.edits ? 'Edits show to everyone a file is shared with'
+      : s.jc ? 'Comments are internal notes, seen only by colleagues'
+      : 'Read-only in every service';
+    var leg = function (on, title, why) { return { title: title, why: why, yn: on ? 'Yes' : 'No', pillBg: on ? 'var(--cpd-color-bg-subtle-primary)' : 'transparent', pillColor: on ? 'var(--cpd-color-text-primary)' : 'var(--cpd-color-text-secondary)' }; };
+    var legs = [
+      leg(legPrivate, 'Private data', (hasDrive ? 'Drive folders and files' : 'No Drive') + (jOn.length ? ', ' + jOn.length + ' Jira project' + (jOn.length === 1 ? '' : 's') : '')),
+      leg(legOutside, 'Text written by outsiders', outs.length ? outs.map(function (p) { return p.key + ' (' + whyOut(p) + ')'; }).join(', ') : 'Only colleagues write in these projects'),
+      leg(legOut, 'A way out', outWhy)
+    ];
+    var n = [legPrivate, legOutside, legOut].filter(Boolean).length;
+    var level = n >= 3 ? 'red' : (n === 2 ? 'amber' : 'green');
+    var RISK = {
+      green: { label: 'Green', bg: 'var(--cpd-color-bg-canvas-default)', border: 'var(--cpd-color-separator-primary)', pillBg: 'var(--cpd-color-bg-success-subtle)', pillColor: 'var(--cpd-color-text-success-primary)', text: 'Claude can read, and nothing here lets it act on what it reads.' },
+      amber: { label: 'Amber', bg: 'var(--cpd-color-bg-canvas-default)', border: 'var(--cpd-color-orange-700)', pillBg: 'var(--cpd-color-orange-300)', pillColor: 'var(--cpd-color-orange-1100)', text: 'Two of three. Fine while nothing Claude writes can reach outsiders: Drive edits, or customer replies in a service desk, would make this red.' },
+      red: { label: 'Red: can\'t save', bg: 'var(--gh-tint-critical)', border: 'var(--cpd-color-border-critical-primary)', pillBg: 'var(--cpd-color-bg-critical-subtle)', pillColor: 'var(--cpd-color-text-critical-primary)', text: 'Claude could read private data, take instructions from outsiders and send things out. Remove one of the three to save.' }
+    }[level];
+    var svcDef = [['drive', 'Google Drive', driveRules + ' rule' + (driveRules === 1 ? '' : 's')], ['jira', 'Jira', jOn.length + ' project' + (jOn.length === 1 ? '' : 's')]];
+    var svcs = svcDef.map(function (v) {
+      var on = s.svc === v[0];
+      return { key: v[0], label: v[1], count: v[2], isDrive: v[0] === 'drive', isJira: v[0] === 'jira', on: on ? 'true' : 'false', bg: on ? 'var(--cpd-color-bg-subtle-secondary)' : 'transparent', border: on ? 'var(--cpd-color-text-primary)' : 'var(--cpd-color-separator-primary)', pick: function () { self.setState({ svc: v[0] }); } };
+    });
+    var access = (s.edits || s.jc) ? 'Read and write' : 'Read-only';
+    var summaryLine = access + ' · Drive: ' + (bits.length ? bits.join(', ') : 'nothing') + ' · Jira: ' + (jOn.length ? jOn.map(function (p) { return p.key; }).join(', ') : 'nothing');
+    var onShared = s.tab === 'shared';
+    return {
+      theme: this.props.theme ?? 'light',
+      yes: true, no: false,
+      rows: rows, tabs: tabs, lens: lens, rules: rules, ruleCount: rules.length,
+      showTree: onShared, showEmpty: !onShared,
+      emptyTitle: s.tab === 'mine' ? 'Nothing from My Drive in this profile' : 'Nothing shared with you in this profile',
+      emptyBody: 'Your own files stay hidden from Claude unless you tick them here. Search above, or open a folder to choose files.',
+      q: s.q, onQ: function (ev) { self.setState({ q: ev.target.value }); },
+      edits: s.edits, readOnly: !s.edits,
+      svcs: svcs, onDrive: s.svc === 'drive', onJira: s.svc === 'jira',
+      jrows: jrows, jq: s.jq, onJq: function (ev) { self.setState({ jq: ev.target.value }); },
+      jql: s.jql, onJql: function (ev) { self.setState({ jql: ev.target.value }); },
+      linkOpts: linkOpts, jc: s.jc, jcOff: !s.jc,
+      modeOpts: [['internal', 'Internal notes only (recommended)', 'Seen by agents, never emailed to customers'], ['replies', 'Internal notes and replies to customers', 'Replies are emailed to the customer who raised the request']].map(function (o) { var on = s.jmode === o[0]; return { key: o[0], label: o[1], help: o[2], on: on ? 'true' : 'false', ring: on ? '5px solid var(--cpd-color-bg-accent-rest)' : '2px solid var(--cpd-color-border-interactive-primary)', pick: function () { self.setState({ jmode: o[0] }); } }; }), toggleJc: function () { self.setState({ jc: !self.st().jc }); },
+      legs: legs, riskLevel: RISK.label, riskSummary: RISK.text, riskBg: RISK.bg, riskBorder: RISK.border, riskPillBg: RISK.pillBg, riskPillColor: RISK.pillColor, blocked: level === 'red',
+      toggleEdits: function () { self.setState({ edits: !self.st().edits }); },
+      summaryLine: summaryLine
+    };
+  }
+}
+</script>
+</body>
+</html>

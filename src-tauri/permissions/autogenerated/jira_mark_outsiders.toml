@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-jira-mark-outsiders"
+description = "Enables the jira_mark_outsiders command without any pre-configured scope."
+commands.allow = ["jira_mark_outsiders"]
+
+[[permission]]
+identifier = "deny-jira-mark-outsiders"
+description = "Denies the jira_mark_outsiders command without any pre-configured scope."
+commands.deny = ["jira_mark_outsiders"]

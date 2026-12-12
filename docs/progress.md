@@ -727,3 +727,179 @@ M4b, as spec 5.5.
   the panel code.
 - Not checked on a Mac: over a full-screen app, on a normal desktop,
   Escape and Tab, clicking away hides it, and a waiting change opening it.
+
+## 0.5.0: J0, services (Jira handoff, part one)
+
+The groundwork for Jira (`JIRA-HANDOFF.md` section 2), with Drive the only
+service. Nothing changes for Claude except the tool names, and nothing in
+the window except the service tab bar.
+
+- **Service trait.** `gate.rs` keeps what every call shares: the session
+  check, stamps and the audit log. Drive's tools moved to `gate/drive.rs`,
+  with `search`, `write` and `markdown` under it, unchanged. The gate sends
+  each call to the service its name starts with. Services are compiled in:
+  `Gate::services()` lists them. `risk` and `validate` from the handoff's
+  sketch come with J3, when there's something for them to do.
+- **Tool names.** The Drive tools are `drive_list_roots`, `drive_list_folder`,
+  `drive_search`, `drive_get_metadata`, `drive_read_file`, `drive_edit_doc`,
+  `drive_write_sheet`, `drive_replace_text_file` and `drive_create_file`.
+  `gatehouse_status` stays as it is, and gives a line per service. The old
+  names are unknown tools now. Activity reads entries under either name.
+- **Profile format 2.** Drive's rules and edit settings moved under
+  `services.drive` (`rules`, `access.edits`, `access.ask_before_edits`). A
+  version 1 `profiles.json` is copied to `profiles.v1.json` and rewritten
+  at start-up. Profile versions don't change: the format moved, not the
+  profile. History lines aren't rewritten; both shapes read the same, so
+  old versions still open and restore.
+- **Service tabs.** The editor has a tab per service, with a count ("5
+  rules"), and "Add a service", which says more are planned.
+- Not in J0: the `service` field on audit entries (it comes with Activity's
+  service filters in J5) and the header summary naming services.
+- Not checked on a Mac yet: that an existing `profiles.json` moves to
+  version 2 with its backup, and the tab bar in light and dark.
+
+## 0.6.0: J1 and J2, Jira sign-in and read tools (Jira handoff, part two)
+
+- **Sign-in** (`jira/auth.rs`). Atlassian OAuth 2.0 (3LO) in the system
+  browser, back to `http://localhost:51735/callback` (127.0.0.1 and ::1).
+  No PKCE exists for it, so `state` is random, single use and compared
+  exactly. Asks for `read:jira-work read:jira-user offline_access`, and
+  refuses a grant without read access or for anything but exactly one Jira
+  site. Refresh tokens rotate: refreshes are one at a time and each new
+  token goes to the Keychain (`jira:<accountId>`) before it's used. A
+  refused refresh means "Sign in again". The account and site are in
+  `jira-account.json`, with no token.
+- **Client** (`jira/mod.rs`). REST v3 through `api.atlassian.com/ex/jira/
+  <cloudId>`; a 401 refreshes once, 429 and 5xx are retried, a 400 passes
+  Jira's message on.
+- **Profiles**. `services.jira`: the site, projects by id (keys only for
+  display), an optional narrowing search, and `linked`: `key_only` or
+  `hide`. Checked on every save: numeric ids, at most 200 projects, and
+  narrowing JQL that parses (balanced, no ORDER BY). A scope with nothing in
+  it is dropped. Profiles without Jira are unchanged on disk.
+- **Tools**: `jira_list_projects`, `jira_search`, `jira_get_issue`,
+  `jira_get_comments`, all read-only (`gate/jira.rs`).
+  - Searches run as `project in (<ids>) AND (<narrowing>) AND (<Claude's
+    conditions>) ORDER BY <Claude's order>`. Claude's JQL is refused before
+    Jira sees it if a bracket closes before it opens, a string is unclosed,
+    or there are two ORDER BYs, so it can't escape the wrapper. Every result's
+    project is checked again.
+  - Issues are fetched fresh and refused unless their project id is in the
+    profile, and, with a narrowing search, unless it still matches. Not
+    found and not allowed read the same.
+  - Fields include every custom field by name; ADF becomes text;
+    attachments are names and sizes only. Comments say who wrote them:
+    `[colleague]`, `[customer]` or `[integration]`, and "internal" for
+    service desk internal notes. Everything is inside `BEGIN/END JIRA
+    CONTENT` markers that the text can't close.
+  - Linked issues, parents and sub-tasks in other projects keep only their
+    key, or are dropped. Keys inside free text are left.
+  - The log keeps issue ids and the JQL's length; the JQL itself stays in
+    memory for Activity.
+  - Known leak, accepted like Drive's `key_only`: Jira's own 400 messages
+    can say whether a project key outside the profile exists.
+- **Window**. A Jira card on Connection (sign in, sign out, cancel); a Jira
+  tab in the editor listing the site's projects (key, name, type, issue
+  count, "Customers write here" on service desks) with a filter, the
+  narrowing search with the "labels aren't access controls" note, and the
+  linked-issues choice. Activity describes Jira calls.
+- **Release**. `ATLASSIAN_CLIENT_ID`/`SECRET` compiled in like Google's;
+  the workflow warns, not fails, without them. See `release.md` step 6.
+- Not yet: comments from Claude (J3), the service filter in Activity, and
+  revoking the grant at Atlassian on sign-out (signing out forgets the
+  tokens; Connected apps in the Atlassian account settings removes the
+  grant).
+- Not checked on a Mac yet: all of it against a real site.
+
+## 0.6.1: stale tool lists
+
+Found in testing 0.6.0 from Claude Desktop: the client still had the tool
+list from 0.4 (`list_roots`, `search`…), never asked again, and got
+"Unknown tool" for every call. Gatehouse's list was already the same in
+every state, and the sidecar already sends `tools/list_changed` after it
+reconnects; this client didn't act on it.
+
+- **Old names still work.** The pre-0.5.0 Drive names run as their
+  `drive_` tools and are logged under the new name. The reply starts with a
+  line saying the client's list is out of date and that restarting Claude
+  refreshes it. No name Gatehouse has shipped is an unknown tool any more.
+- **A service the profile leaves out is refused by the gate,** before the
+  service is asked or sign-in is checked: "Google Drive isn't in the active
+  profile (Jira Test), so this call is refused. Call gatehouse_status…".
+  Reason `service_not_in_profile`. Drive counts as included when the
+  profile has at least one include rule; Jira when it has a project.
+
+## 0.7.0: J3 core, the risk rating (rework, step one)
+
+The rating the rework's trifecta panel shows (`JIRA-HANDOFF.md` sections
+5 and 6, with `REWORK-HANDOFF.md`'s names for the parts). Core only; the
+panel comes with R1.
+
+- **Rating** (`risk.rs`). Three parts across all services: private data
+  (any Drive include rule, any Jira project), untrusted content (an
+  explicitly included Drive item owned outside the organisation, a Jira
+  project where outsiders write) and external communication (Drive edits;
+  Jira comments join in J4). 0–1 green, 2 amber, 3 red. Each present part
+  has reasons, tagged by service, for the panel and the service cards.
+  What can't be checked counts as present, saying so ("couldn't check who
+  owns 2 Drive items").
+- **Drive owners.** `owners(emailAddress)` joins the file projection (never
+  shown to Claude). Owners inside the user's organisation (or the user,
+  on a personal account) are inside; items in a shared drive count as
+  inside, since Drive gives them no owner. Looked up once per account and
+  item while the app runs.
+- **Jira outsider flags** (`jira/outsiders.rs`, `jira-projects.json`, per
+  site and project): detected (a service desk), sampled (customer or
+  integration among the reporters and creators of the 50 most recently
+  updated issues, or the comment authors on the newest 20; one search per
+  project) and marked by the user. A project is sampled when first rated
+  and again when its sample is a day old; the check runs hourly.
+- **Enforced.** A save that changes access, or a restore, is refused if the
+  result would be red; a rename always saves. A red profile can't be
+  started. When a flag change makes the live profile red, its session ends
+  (`session_end`, `rated_red`).
+- **Commands** for the window: `profile_ratings` (known facts only, for
+  lists), `rate_services` (looks up what's missing, for the editor),
+  `jira_project_flags` and `jira_mark_outsiders`.
+- Jira's badge reads "Outsiders write here".
+
+## 0.7.0: the rework, profile-first window (R0–R6)
+
+`REWORK-HANDOFF.md`, with the owner's rulings: renames aren't versions,
+the file format stays, default session length and switching are gone, and
+"Ask me before each change" stays under Edit files.
+
+- **Core rules.** Renaming changes the name in place (no version, no
+  restart; logged as `profile_renamed`). Archiving is still a version.
+  Restoring keeps the current name. Starting while another profile is
+  live is refused ("End its session first"). Saving a live profile with an
+  access change is Save and restart: `session_end` and `session_start`
+  with `edited`, and the session keeps its end time. A live save that
+  raises the rating is refused.
+- **Profile page** (`ProfilePage.tsx`). Read-only: name with Live / Not
+  running, "Version N · services · access", a Start split button (1 hour,
+  or 30 minutes, 4 hours, until 18:00; disabled while another profile is
+  live, when red or with no services), and a menu: Rename, Duplicate,
+  Version history (a dialog, with Restore), Activity, Archive (not while
+  live) or Unarchive. A new or duplicated profile opens Rename.
+- **Trifecta panel** (`Trifecta.tsx`): the caveat, the rating ("Amber 2 of
+  3"), the three parts with their reasons; border coloured by level.
+- **Service cards** (`ServiceCards.tsx`): summary, trifecta tags, Can do,
+  Can reach (five rows, exceptions under their folder, then "and N more"),
+  Edit access, and "Add a service" for one not yet in the profile.
+- **Sidebar.** Live card "Live for Claude" with Add 30 min and End session;
+  profiles with their services, rating pill and Live tag; Archived (N)
+  folds away. The Start session dialog (switcher) is gone. The tray's live
+  card has Add 30 min again; it never starts sessions.
+- **Edit Google Drive access** (`EditDrive.tsx`): Read, the Edit files
+  switch with Ask me before each change under it, Give edit access when
+  Google hasn't granted it; the tree with counts on each root tab, Show in
+  list Everything / Selected only, Changed tags. **Edit Jira access**
+  (`EditJira.tsx`): projects with outsider flags and their reasons, Mark as
+  outsiders / Unmark, narrowing JQL, linked issues.
+- **Save bar** (`SaveBar.tsx`), sticky on both: the changes as chips, the
+  rating move ("Amber → Red"), Discard, Save or Save and restart with the
+  live note. Disabled for red, and while live for a higher rating ("End
+  the session to save this"). The core enforces both again.
+- Removed: `ProfileEditor.tsx`, the switcher, the default-length card.
+  `default_length` is still saved, unchanged, to keep the file format.

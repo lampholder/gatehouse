@@ -7,6 +7,8 @@ import {
   inTauri,
   listProfiles,
   onNavigate,
+  profileRatings,
+  type Rating,
   onProfilesChanged,
   onStatus,
   type Profile,
@@ -17,7 +19,9 @@ import { ConnectionPage } from "./ConnectionPage";
 import { ActivityPage } from "./ActivityPage";
 import { SettingsPage } from "./SettingsPage";
 import { Changes } from "./ChangeCard";
-import { ProfileEditor } from "./ProfileEditor";
+import { ProfilePage } from "./ProfilePage";
+import { EditDrive } from "./EditDrive";
+import { EditJira } from "./EditJira";
 import { ReauthBanner } from "./GoogleAccount";
 
 /** The tray names pages as "profile:<id>", "activity" or "connection". */
@@ -39,6 +43,14 @@ export function App() {
   const [pending, setPending] = useState<Page | "new" | null>(null);
   /** A profile just created or duplicated, until the user moves on. */
   const [fresh, setFresh] = useState<string | null>(null);
+  const [ratings, setRatings] = useState<Record<string, Rating>>({});
+  /** The sidebar's pills, from what the core already knows. */
+  const loadRatings = useCallback(() => {
+    profileRatings().then(setRatings, () => {});
+  }, []);
+  useEffect(() => {
+    if (inTauri()) loadRatings();
+  }, [profiles, status?.session?.profile_id, loadRatings]);
 
   useEffect(() => {
     if (!inTauri()) {
@@ -92,13 +104,16 @@ export function App() {
   };
 
   const onDirty = useCallback((d: boolean) => setDirty(d), []);
-  const current = page.kind === "profile" ? profiles.find((p) => p.id === page.id) : undefined;
+  const current =
+    page.kind === "profile" || page.kind === "edit" ? profiles.find((p) => p.id === page.id) : undefined;
+  const saved = (p: Profile) => setProfiles((ps) => ps.map((x) => (x.id === p.id ? p : x)));
 
   return (
     <div className="gh-app">
       <Sidebar
         page={page}
         profiles={profiles}
+        ratings={ratings}
         status={status}
         canCreate={profilesError === null}
         onNavigate={go}
@@ -109,8 +124,10 @@ export function App() {
           page.kind === "activity"
             ? "gh-main gh-main--wide gh-main--fill"
             : page.kind === "profile"
-              ? "gh-main gh-main--wide gh-main--fill"
-              : "gh-main"
+              ? "gh-main gh-main--wide"
+              : page.kind === "edit"
+                ? "gh-main gh-main--wide gh-main--edit"
+                : "gh-main"
         }
       >
         <ReauthBanner status={status} />
@@ -139,7 +156,7 @@ export function App() {
         {pending && (
           <Alert type="info" title="You have unsaved changes">
             <div className="gh-banner-body">
-              <span>Leave this profile without saving?</span>
+              <span>Leave without saving?</span>
               <div className="gh-actions">
                 <Button kind="secondary" size="md" onClick={() => setPending(null)}>
                   Keep editing
@@ -151,29 +168,51 @@ export function App() {
             </div>
           </Alert>
         )}
-        {profilesError && page.kind === "profile" && (
+        {profilesError && (page.kind === "profile" || page.kind === "edit") && (
           <Alert type="critical" title="Profiles can't be changed">
             {profilesError}
           </Alert>
         )}
         {page.kind === "connection" && <ConnectionPage status={status} error={error} />}
         {page.kind === "profile" && current && (
-          <ProfileEditor
+          <ProfilePage
             key={current.id}
             profile={current}
             status={status}
-            live={status?.session?.profile_id === current.id}
             locked={profilesError !== null}
             fresh={fresh === current.id}
-            onDirty={onDirty}
             showVersion={page.version}
-            onSaved={(p) => setProfiles((ps) => ps.map((x) => (x.id === p.id ? p : x)))}
+            onEdit={(service) => go({ kind: "edit", id: current.id, service })}
+            onSaved={saved}
+            onRated={loadRatings}
             onActivity={() => go({ kind: "activity", profile: current.id })}
             onDuplicated={(p) => {
               setProfiles((ps) => [...ps, p]);
               setFresh(p.id);
               setPage({ kind: "profile", id: p.id });
             }}
+          />
+        )}
+        {page.kind === "edit" && current && page.service === "drive" && (
+          <EditDrive
+            key={current.id}
+            profile={current}
+            status={status}
+            locked={profilesError !== null}
+            onBack={() => go({ kind: "profile", id: current.id })}
+            onDirty={onDirty}
+            onSaved={saved}
+          />
+        )}
+        {page.kind === "edit" && current && page.service === "jira" && (
+          <EditJira
+            key={current.id}
+            profile={current}
+            status={status}
+            locked={profilesError !== null}
+            onBack={() => go({ kind: "profile", id: current.id })}
+            onDirty={onDirty}
+            onSaved={saved}
           />
         )}
         {page.kind === "activity" && (
