@@ -218,6 +218,49 @@ async fn searches_run_inside_the_projects_and_results_are_checked_again() {
 }
 
 #[tokio::test]
+async fn a_later_page_is_scoped_and_checked_like_the_first() {
+    let j = J::new().await;
+    j.start(&["10001"], "", LinkedIssues::KeyOnly).await;
+    *j.jira.search_results.lock().unwrap() = vec![hit("PROD-1", "10001")];
+    *j.jira.next_page_token.lock().unwrap() = Some("page-2".into());
+    let r = j
+        .call(names::JIRA_SEARCH, json!({"jql": "text ~ \"login\""}))
+        .await;
+    assert!(!r.is_error, "{}", r.text);
+    assert_eq!(body(&r)["next_page_token"], "page-2");
+
+    // Page two: the client sends the token and, this time, JQL that
+    // reaches further. The profile's projects are wrapped round it again,
+    // and what comes back is checked again.
+    *j.jira.search_results.lock().unwrap() = vec![hit("PROD-2", "10001"), hit("SEC-9", "10003")];
+    *j.jira.next_page_token.lock().unwrap() = None;
+    let r = j
+        .call(
+            names::JIRA_SEARCH,
+            json!({"jql": "project = SEC", "next_page_token": "page-2"}),
+        )
+        .await;
+    assert!(!r.is_error, "{}", r.text);
+    assert_eq!(
+        j.jira.queries()[1],
+        "project in (10001) AND (project = SEC)"
+    );
+    assert_eq!(
+        *j.jira.tokens.lock().unwrap(),
+        [None, Some("page-2".to_owned())]
+    );
+    let b = body(&r);
+    let keys: Vec<&str> = b["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys, ["PROD-2"]);
+    assert_eq!(j.last().entry.counts.unwrap()["hidden"], 1);
+}
+
+#[tokio::test]
 async fn jql_that_could_escape_is_refused_before_jira_sees_it() {
     let j = J::new().await;
     j.start(&["10001"], "", LinkedIssues::KeyOnly).await;

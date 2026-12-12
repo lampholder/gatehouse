@@ -20,6 +20,8 @@ pub struct FakeJira {
     pub next_page_token: Mutex<Option<String>>,
     /// Every JQL query sent, in order.
     pub queries: Mutex<Vec<String>>,
+    /// The page token sent with each query.
+    pub tokens: Mutex<Vec<Option<String>>>,
     /// The search error to return instead, once.
     pub search_error: Mutex<Option<JiraError>>,
 }
@@ -137,10 +139,14 @@ impl JiraApi for FakeJira {
         &'a self,
         jql: &'a str,
         max: u32,
-        _next_page_token: Option<&'a str>,
+        next_page_token: Option<&'a str>,
         _fields: &'a [&'a str],
     ) -> JiraFuture<'a, IssuePage> {
         self.queries.lock().unwrap().push(jql.to_owned());
+        self.tokens
+            .lock()
+            .unwrap()
+            .push(next_page_token.map(str::to_owned));
         let err = self.search_error.lock().unwrap().take();
         let issues: Vec<Value> = self
             .search_results
