@@ -1,13 +1,12 @@
-// The profile editor's Jira tab (Jira handoff 2.2): tick projects on the
-// signed-in site; optionally narrow with JQL; choose what Claude sees of
-// linked issues elsewhere. The core checks all of it again on save.
-import { useEffect, useMemo, useState } from "react";
+// The Jira project list for the Jira edit screen (Jira handoff 2.2, rework
+// handoff 4.2): tick projects on the signed-in site, each with whether
+// outsiders write there and why. The core checks it all again on save.
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Badge, Button } from "@vector-im/compound-web";
 import CheckIcon from "@vector-im/compound-design-tokens/assets/web/icons/check";
-import InfoIcon from "@vector-im/compound-design-tokens/assets/web/icons/info";
 import LockIcon from "@vector-im/compound-design-tokens/assets/web/icons/lock";
 
-import { jiraProjects, type JiraProject, type JiraScope, type JiraSite, type Status } from "./api";
+import { jiraProjects, type JiraFlags, type JiraProject, type JiraScope, type JiraSite, type Status } from "./api";
 import { startJiraSignIn } from "./JiraAccount";
 
 const TYPES: Record<string, string> = {
@@ -39,11 +38,23 @@ export function JiraProjectsPane({
   scope,
   onChange,
   frozen,
+  flags = {},
+  onMark,
+  onSite,
+  onProjects,
 }: {
   status: Status | null;
   scope: JiraScope | undefined;
   onChange: (s: JiraScope | undefined) => void;
   frozen: boolean;
+  /** What Gatehouse knows about who writes where, by project id. */
+  flags?: Record<string, JiraFlags>;
+  /** Mark (or unmark) a project as one where outsiders write. */
+  onMark?: (projectId: string, marked: boolean) => void;
+  /** The signed-in site, once known. */
+  onSite?: (site: JiraSite) => void;
+  /** Every project the user can see, once loaded. */
+  onProjects?: (projects: JiraProject[]) => void;
 }) {
   const j = status?.jira;
   const siteUrl = j?.state === "signed_in" ? j.site_url : null;
@@ -52,6 +63,10 @@ export function JiraProjectsPane({
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const [reload, setReload] = useState(0);
+  const onSiteRef = useRef(onSite);
+  onSiteRef.current = onSite;
+  const onProjectsRef = useRef(onProjects);
+  onProjectsRef.current = onProjects;
 
   useEffect(() => {
     if (!siteUrl) return;
@@ -62,6 +77,8 @@ export function JiraProjectsPane({
       .then((r) => {
         if (!live) return;
         setSite(r.site);
+        onSiteRef.current?.(r.site);
+        onProjectsRef.current?.(r.projects);
         setProjects(r.projects);
       })
       .catch((e) => live && setError(String(e)));
@@ -181,11 +198,17 @@ export function JiraProjectsPane({
                   </span>
                 </button>
                 <span className="gh-jira-key gh-mono">{p.key}</span>
-                <span className="gh-tree-name">{p.name}</span>
-                {p.type_key === "service_desk" && (
-                  <Badge kind="red">
-                    Outsiders write here
-                  </Badge>
+                <span className="gh-tree-name gh-jira-name">
+                  {p.name}
+                  {why(p, flags[p.id]) && <span className="gh-secondary gh-small gh-block">{why(p, flags[p.id])}</span>}
+                </span>
+                {(p.type_key === "service_desk" || flags[p.id]?.outsiders) && (
+                  <Badge kind="red">Outsiders write here</Badge>
+                )}
+                {onMark && !frozen && p.type_key !== "service_desk" && (flags[p.id]?.can_mark ?? true) && (
+                  <button type="button" className="gh-link gh-small" onClick={() => onMark(p.id, !flags[p.id]?.marked)}>
+                    {flags[p.id]?.marked ? "Unmark" : "Mark as outsiders"}
+                  </button>
                 )}
                 <span className="gh-tree-meta">
                   {TYPES[p.type_key] ?? p.type_key}
@@ -204,106 +227,9 @@ export function JiraProjectsPane({
   );
 }
 
-/** The side cards: access, narrowing and linked issues. */
-export function JiraSide({
-  scope,
-  onChange,
-  frozen,
-}: {
-  scope: JiraScope | undefined;
-  onChange: (s: JiraScope | undefined) => void;
-  frozen: boolean;
-}) {
-  const projects = scope?.projects ?? [];
-  const set = (patch: Partial<JiraScope>) => scope && onChange(tidyJira({ ...scope, ...patch }));
-  return (
-    <>
-      <section className="gh-card" aria-labelledby="jacc-h">
-        <div className="gh-card-head">
-          <h2 id="jacc-h" className="gh-h2">
-            Access
-          </h2>
-          <Badge kind="green">Read-only</Badge>
-        </div>
-        <p className="gh-secondary gh-small">
-          Claude can search and read issues and their comments in these projects, custom fields included. It can't
-          change anything in Jira, and it never sees attachments, only their names.
-        </p>
-      </section>
-
-      <section className="gh-card" aria-labelledby="jproj-h">
-        <h2 id="jproj-h" className="gh-h2">
-          Projects <span className="gh-secondary gh-small">({projects.length})</span>
-        </h2>
-        {projects.length === 0 ? (
-          <p className="gh-secondary gh-small">None yet. Tick projects in the list.</p>
-        ) : (
-          <ul className="gh-rules">
-            {projects.map((p) => (
-              <li key={p.id}>
-                <span className="gh-rule-sign gh-rule-sign--include" aria-label="Include">
-                  +
-                </span>
-                <span className="gh-rule-path gh-mono">{p.key}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section className="gh-card" aria-labelledby="jnarrow-h">
-        <h2 id="jnarrow-h" className="gh-h2">
-          Narrow with a search
-        </h2>
-        <input
-          className="gh-jira-input gh-mono"
-          aria-labelledby="jnarrow-h"
-          placeholder='For example: status != Done AND labels = "claude"'
-          maxLength={1000}
-          disabled={frozen || !scope}
-          value={scope?.narrow_jql ?? ""}
-          onChange={(e) => set({ narrow_jql: e.target.value })}
-        />
-        <p className="gh-secondary gh-small">
-          Optional JQL, applied inside the ticked projects to searches and to single issues. It can only leave issues
-          out.
-        </p>
-        <p className="gh-inline-note">
-          <InfoIcon width={16} height={16} />
-          <span>
-            Labels and fields aren't access controls: anyone who can edit an issue can change them, and so move it in or
-            out of this search.
-          </span>
-        </p>
-      </section>
-
-      <section className="gh-card" aria-labelledby="jlinked-h">
-        <h2 id="jlinked-h" className="gh-h2">
-          Linked issues in other projects
-        </h2>
-        <div role="group" aria-labelledby="jlinked-h" className="gh-pills">
-          {(
-            [
-              ["key_only", "Show the key only"],
-              ["hide", "Hide them"],
-            ] as const
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              className="gh-pill"
-              aria-pressed={(scope?.linked ?? "key_only") === value}
-              disabled={frozen || !scope}
-              onClick={() => set({ linked: value })}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <p className="gh-secondary gh-small">
-          Links, parents and sub-tasks in projects outside this profile. Keys mentioned in text are left as written.
-        </p>
-      </section>
-    </>
-  );
+/** Why outsiders write here, or that they don't, in a few words. */
+function why(p: JiraProject, f: JiraFlags | undefined): string {
+  if (f?.reasons.length) return f.reasons.join(" · ");
+  if (p.type_key === "service_desk") return "Detected: Jira Service Management project";
+  return "";
 }

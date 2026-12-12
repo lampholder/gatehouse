@@ -597,11 +597,7 @@ impl ProfileStore {
             .find(|p| p.version == version)
             .ok_or(ProfileError::NoSuchVersion)?;
         self.save(ProfileEdit {
-            name: self
-                .get(id)
-                .await
-                .map(|p| p.name)
-                .unwrap_or(old.name),
+            name: self.get(id).await.map(|p| p.name).unwrap_or(old.name),
             id: old.id,
             default_length: old.default_length,
             services: old.services,

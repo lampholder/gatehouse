@@ -13,9 +13,6 @@ export function useNow(ms = 15_000): number {
   return now;
 }
 
-export const hhmm = (ms: number): string =>
-  new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-
 /** "1 h 12 min left", "47 min left", "Less than a minute left". */
 export function timeLeft(s: SessionView, now: number): string {
   const mins = Math.max(0, Math.ceil((s.ends_at_ms - now) / 60_000));

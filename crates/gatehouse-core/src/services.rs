@@ -687,12 +687,16 @@ mod tests {
         let renamed = s.save_profile(edit(vec![], "Renamed")).await.unwrap();
         assert_eq!(renamed.version, p.version);
         let live = s.sessions.current().unwrap();
-        assert_eq!((live.profile_name.as_str(), live.profile_version), ("Renamed", p.version));
-        assert!(s
-            .audit
-            .recent()
-            .iter()
-            .any(|a| a.entry.event == "profile_renamed"));
+        assert_eq!(
+            (live.profile_name.as_str(), live.profile_version),
+            ("Renamed", p.version)
+        );
+        assert!(
+            s.audit
+                .recent()
+                .iter()
+                .any(|a| a.entry.event == "profile_renamed")
+        );
         // Not live: it saves.
         s.sessions.end();
         let v2 = s

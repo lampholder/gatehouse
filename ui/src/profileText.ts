@@ -1,42 +1,10 @@
-// Words about profiles, shared by the sidebar and the editor.
+// Words about profiles, shared by the sidebar, profile page and edit screens.
 import type { Profile, Rule, SessionLength } from "./api";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/** "1 drive, 1 folder, 2 files" (+ ", 1 exclusion" if asked). */
-function counts(rules: Rule[], withExclusions: boolean): string[] {
-  const c = { drive: 0, folder: 0, file: 0, out: 0 };
-  for (const r of rules) {
-    if (r.effect === "include") c[r.target_kind]++;
-    else c.out++;
-  }
-  const bits: string[] = [];
-  if (c.drive) bits.push(plural(c.drive, "drive"));
-  if (c.folder) bits.push(plural(c.folder, "folder"));
-  if (c.file) bits.push(plural(c.file, "file"));
-  if (withExclusions && c.out) bits.push(plural(c.out, "exclusion"));
-  return bits;
-}
-
 /** "read-only" or "read and edit". */
 export const access = (edits: boolean): string => (edits ? "read and edit" : "read-only");
-
-/** The editor's summary line (spec 9.2). */
-export function summaryLine(rules: Rule[], edits: boolean, jiraProjects = 0): string {
-  const bits = counts(rules, true);
-  if (jiraProjects) bits.push(plural(jiraProjects, "Jira project"));
-  const a = access(edits);
-  return `${a[0].toUpperCase()}${a.slice(1)} · ${bits.length ? bits.join(", ") : "Nothing selected"}`;
-}
-
-/** The sidebar's one-liner (spec 9.1). */
-export function sidebarLine(p: Profile): string {
-  const drive = p.services.drive;
-  const bits = counts(drive.rules, false);
-  const jira = p.services.jira?.projects.length ?? 0;
-  if (jira) bits.push(plural(jira, "Jira project"));
-  return `${bits.length ? bits.join(", ") : "Nothing selected"} · ${access(drive.access.edits)}`;
-}
 
 export const LENGTHS: { value: SessionLength; label: string }[] = [
   { value: "30m", label: "30 min" },
@@ -88,4 +56,49 @@ export function changesFrom(before: Profile | undefined, after: Profile): string
     out.push(`Default length ${label}`);
   }
   return out.length ? out.join("; ") : "No visible change";
+}
+
+// -- Rework (profile page and edit screens) ----------------------------------
+
+export type Root = "shared_drives" | "my_drive" | "shared_with_me";
+
+/** Which top-level place a rule is under. */
+export function rootOf(r: Rule): Root {
+  if (r.drive_id) return "shared_drives";
+  if (r.display_path.startsWith("My Drive")) return "my_drive";
+  return "shared_with_me";
+}
+
+export const ROOT_LABEL: Record<Root, string> = {
+  shared_drives: "Shared drives",
+  my_drive: "My Drive",
+  shared_with_me: "Shared with me",
+};
+
+/** Drive is in the profile when it includes something. */
+export const hasDrive = (s: Profile["services"]): boolean => s.drive.rules.some((r) => r.effect === "include");
+export const hasJira = (s: Profile["services"]): boolean => (s.jira?.projects.length ?? 0) > 0;
+
+/** "Drive and Jira", "Drive", "No services yet". */
+export function servicesLine(s: Profile["services"]): string {
+  const names = [hasDrive(s) && "Drive", hasJira(s) && "Jira"].filter(Boolean) as string[];
+  return names.length ? names.join(" and ") : "No services yet";
+}
+
+/** "read-only", or "read and write" if any service can change anything. */
+export const accessLine = (s: Profile["services"]): string =>
+  hasDrive(s) && s.drive.access.edits ? "read and write" : "read-only";
+
+/** "3 included · 1 exception". */
+export function driveSummary(rules: Rule[]): string {
+  const ins = rules.filter((r) => r.effect === "include").length;
+  const outs = rules.length - ins;
+  return [`${ins} included`, outs ? plural(outs, "exception") : ""].filter(Boolean).join(" · ");
+}
+
+/** "example.atlassian.net · 3 projects". */
+export function jiraSummary(s: Profile["services"]): string {
+  const j = s.jira;
+  if (!j) return "No projects";
+  return `${j.site.url.replace(/^https?:\/\//, "")} · ${plural(j.projects.length, "project")}`;
 }

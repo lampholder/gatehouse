@@ -268,6 +268,45 @@ export const editorToggle = (rules: Rule[], node: EditorNode): Promise<Rule[]> =
 export const editorRemoveRule = (rules: Rule[], ruleId: string): Promise<Rule[]> =>
   invoke<Rule[]>("editor_remove_rule", { rules, ruleId });
 
+// -- Risk rating (the lethal trifecta) ------------------------------------------
+
+export type Level = "green" | "amber" | "red";
+
+/** One reason a part is present, and the service it comes from. */
+export interface Reason {
+  service: ServiceId;
+  text: string;
+}
+
+export interface Rating {
+  level: Level;
+  /** How many of the three parts are present. */
+  parts: number;
+  private_data: Reason[];
+  untrusted_content: Reason[];
+  external_communication: Reason[];
+}
+
+/** Every profile's rating from what Gatehouse already knows, by id. */
+export const profileRatings = (): Promise<Record<string, Rating>> => invoke("profile_ratings");
+/** The rating `services` would have, looking up what isn't known yet. */
+export const rateServices = (services: Services): Promise<Rating> => invoke("rate_services", { services });
+
+export interface JiraFlags {
+  outsiders: boolean;
+  reasons: string[];
+  marked: boolean;
+  /** Only projects that aren't detected or sampled can be marked or unmarked. */
+  can_mark: boolean;
+  sampled_at: string | null;
+}
+
+/** What Gatehouse knows about who writes in these projects, by project id. */
+export const jiraProjectFlags = (cloudId: string, projectIds: string[]): Promise<Record<string, JiraFlags>> =>
+  invoke("jira_project_flags", { cloudId, projectIds });
+export const jiraMarkOutsiders = (cloudId: string, projectId: string, marked: boolean): Promise<JiraFlags> =>
+  invoke("jira_mark_outsiders", { cloudId, projectId, marked });
+
 // -- Sessions (M3) -----------------------------------------------------------
 
 export const startSession = (profileId: string, length: SessionLength): Promise<void> =>

@@ -862,3 +862,44 @@ panel comes with R1.
   lists), `rate_services` (looks up what's missing, for the editor),
   `jira_project_flags` and `jira_mark_outsiders`.
 - Jira's badge reads "Outsiders write here".
+
+## Unreleased: the rework, profile-first window (R0–R6)
+
+`REWORK-HANDOFF.md`, with the owner's rulings: renames aren't versions,
+the file format stays, default session length and switching are gone, and
+"Ask me before each change" stays under Edit files.
+
+- **Core rules.** Renaming changes the name in place (no version, no
+  restart; logged as `profile_renamed`). Archiving is still a version.
+  Restoring keeps the current name. Starting while another profile is
+  live is refused ("End its session first"). Saving a live profile with an
+  access change is Save and restart: `session_end` and `session_start`
+  with `edited`, and the session keeps its end time. A live save that
+  raises the rating is refused.
+- **Profile page** (`ProfilePage.tsx`). Read-only: name with Live / Not
+  running, "Version N · services · access", a Start split button (1 hour,
+  or 30 minutes, 4 hours, until 18:00; disabled while another profile is
+  live, when red or with no services), and a menu: Rename, Duplicate,
+  Version history (a dialog, with Restore), Activity, Archive (not while
+  live) or Unarchive. A new or duplicated profile opens Rename.
+- **Trifecta panel** (`Trifecta.tsx`): the caveat, the rating ("Amber 2 of
+  3"), the three parts with their reasons; border coloured by level.
+- **Service cards** (`ServiceCards.tsx`): summary, trifecta tags, Can do,
+  Can reach (five rows, exceptions under their folder, then "and N more"),
+  Edit access, and "Add a service" for one not yet in the profile.
+- **Sidebar.** Live card "Live for Claude" with Add 30 min and End session;
+  profiles with their services, rating pill and Live tag; Archived (N)
+  folds away. The Start session dialog (switcher) is gone. The tray's live
+  card has Add 30 min again; it never starts sessions.
+- **Edit Google Drive access** (`EditDrive.tsx`): Read, the Edit files
+  switch with Ask me before each change under it, Give edit access when
+  Google hasn't granted it; the tree with counts on each root tab, Show in
+  list Everything / Selected only, Changed tags. **Edit Jira access**
+  (`EditJira.tsx`): projects with outsider flags and their reasons, Mark as
+  outsiders / Unmark, narrowing JQL, linked issues.
+- **Save bar** (`SaveBar.tsx`), sticky on both: the changes as chips, the
+  rating move ("Amber → Red"), Discard, Save or Save and restart with the
+  live note. Disabled for red, and while live for a higher rating ("End
+  the session to save this"). The core enforces both again.
+- Removed: `ProfileEditor.tsx`, the switcher, the default-length card.
+  `default_length` is still saved, unchanged, to keep the file format.

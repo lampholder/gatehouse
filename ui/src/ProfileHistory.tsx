@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Badge, Button } from "@vector-im/compound-web";
 
 import { profileHistory, restoreProfile, type Profile } from "./api";
-import { LENGTHS, access, changesFrom } from "./profileText";
+import { accessLine, changesFrom, servicesLine } from "./profileText";
 
 function when(iso: string): string {
   const d = new Date(iso);
@@ -30,7 +30,8 @@ export function ProfileHistory({
   show?: number;
   onRestored: (p: Profile) => void;
 }) {
-  const [open, setOpen] = useState(show !== undefined);
+  // Shown in its own dialog now, so always open.
+  const [open, setOpen] = useState(true);
   const [versions, setVersions] = useState<Profile[] | null>(null);
   const [viewing, setViewing] = useState<number | null>(show ?? null);
   const card = useRef<HTMLElement>(null);
@@ -69,18 +70,11 @@ export function ProfileHistory({
   };
 
   return (
-    <section className="gh-card" aria-labelledby="hist-h" ref={card}>
-      <div className="gh-card-head">
-        <h2 id="hist-h" className="gh-h2">
-          History <span className="gh-secondary gh-small">(version {profile.version})</span>
-        </h2>
-        <button type="button" className="gh-link" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-          {open ? "Hide" : "Show versions"}
-        </button>
-      </div>
-      {!open && (
-        <p className="gh-secondary gh-small">Every saved version is kept. The audit log says which one decided each call.</p>
-      )}
+    <section className="gh-history" aria-label="Versions" ref={card}>
+      <p className="gh-secondary gh-small">
+        Every version is kept. The audit log says which one decided each call. Restoring saves an old version as a new
+        one{profile.version ? ", and restarts the session if the profile is live" : ""}.
+      </p>
       {error && <p className="gh-note gh-note--critical gh-small">{error}</p>}
       {open && versions === null && !error && <p className="gh-secondary gh-small">Loading…</p>}
       {open && versions && (
@@ -106,14 +100,19 @@ export function ProfileHistory({
                 {shown && (
                   <div className="gh-version-detail">
                     <p className="gh-small">
-                      {v.name} · {access(v.services.drive.access.edits)}
+                      {servicesLine(v.services)} · {accessLine(v.services)}
                       {v.services.drive.access.edits &&
-                        (v.services.drive.access.ask_before_edits ? ", asks first" : ", without asking")}{" "}
-                      ·{" "}
-                      {LENGTHS.find((l) => l.value === v.default_length)?.label}
+                        (v.services.drive.access.ask_before_edits ? " (asks first)" : " (without asking)")}
+                      {v.services.jira && v.services.jira.projects.length > 0 && (
+                        <>
+                          {" "}
+                          · Jira: {v.services.jira.projects.map((p) => p.key).join(", ")}
+                          {v.services.jira.narrow_jql && `, narrowed to ${v.services.jira.narrow_jql}`}
+                        </>
+                      )}
                     </p>
                     {v.services.drive.rules.length === 0 ? (
-                      <p className="gh-secondary gh-small">No rules.</p>
+                      <p className="gh-secondary gh-small">No Drive rules.</p>
                     ) : (
                       <ul className="gh-rules">
                         {[...v.services.drive.rules]
