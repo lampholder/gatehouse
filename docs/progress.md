@@ -829,7 +829,7 @@ reconnects; this client didn't act on it.
   Reason `service_not_in_profile`. Drive counts as included when the
   profile has at least one include rule; Jira when it has a project.
 
-## Unreleased: J3 core, the risk rating (rework, step one)
+## 0.7.0: J3 core, the risk rating (rework, step one)
 
 The rating the rework's trifecta panel shows (`JIRA-HANDOFF.md` sections
 5 and 6, with `REWORK-HANDOFF.md`'s names for the parts). Core only; the
@@ -863,7 +863,7 @@ panel comes with R1.
   `jira_project_flags` and `jira_mark_outsiders`.
 - Jira's badge reads "Outsiders write here".
 
-## Unreleased: the rework, profile-first window (R0–R6)
+## 0.7.0: the rework, profile-first window (R0–R6)
 
 `REWORK-HANDOFF.md`, with the owner's rulings: renames aren't versions,
 the file format stays, default session length and switching are gone, and
