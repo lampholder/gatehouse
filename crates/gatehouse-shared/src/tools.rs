@@ -45,6 +45,12 @@ pub mod names {
     /// The tools that change Jira.
     pub const JIRA_WRITES: &[&str] = &[JIRA_ADD_COMMENT, JIRA_ADD_LABELS];
 
+    /// Whether a tool changes something, rather than only fetching. The
+    /// menu bar's traffic runs the other way for these.
+    pub fn is_write(tool: &str) -> bool {
+        EDITS.contains(&tool) || JIRA_WRITES.contains(&tool)
+    }
+
     /// Every Jira tool.
     pub const JIRA: &[&str] = &[
         JIRA_LIST_PROJECTS,
@@ -452,7 +458,7 @@ mod tests {
                 "{name}"
             );
             assert_eq!(tool["inputSchema"]["type"], "object", "{name}");
-            let edits = names::EDITS.contains(&name) || names::JIRA_WRITES.contains(&name);
+            let edits = names::is_write(name);
             assert_eq!(tool["annotations"]["readOnlyHint"], !edits, "{name}");
             if names::EDITS.contains(&name) {
                 assert!(

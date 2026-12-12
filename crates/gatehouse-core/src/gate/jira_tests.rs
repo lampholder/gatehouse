@@ -837,3 +837,37 @@ async fn the_live_card_counts_items_read_once_and_refusals() {
     let v = j.core.snapshot().session.unwrap();
     assert_eq!((v.items_read, v.blocked), (0, 0));
 }
+
+#[tokio::test]
+async fn the_menu_bar_sees_reads_and_writes_let_through_but_not_refusals() {
+    let j = J::new().await;
+    j.jira.issue("PROD-1", "10001", json!({}));
+    j.jira.issue("SEC-1", "10003", json!({}));
+    j.start_with(&["10001"], "", LinkedIssues::KeyOnly, comments_on())
+        .await;
+    let traffic = j.gate.core().traffic();
+
+    // Refused: nothing passed through.
+    let r = j.call(names::JIRA_GET_ISSUE, json!({"key": "SEC-1"})).await;
+    assert!(r.is_error);
+    let t = *traffic.borrow();
+    assert_eq!((t.in_flight, t.last_read, t.last_write), (0, None, None));
+
+    let r = j
+        .call(names::JIRA_GET_ISSUE, json!({"key": "PROD-1"}))
+        .await;
+    assert!(!r.is_error, "{}", r.text);
+    let t = *traffic.borrow();
+    assert!(t.last_read.is_some() && t.last_write.is_none());
+
+    let r = j
+        .call(
+            names::JIRA_ADD_COMMENT,
+            json!({"key": "PROD-1", "body": "Done."}),
+        )
+        .await;
+    assert!(!r.is_error, "{}", r.text);
+    let t = *traffic.borrow();
+    assert_eq!(t.in_flight, 0);
+    assert!(t.last_write.is_some());
+}

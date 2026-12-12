@@ -315,7 +315,13 @@ impl Gate {
                 } else {
                     match service.connected() {
                         Err(d) => d,
-                        Ok(()) => service.call(&ctx, tool, args).await,
+                        Ok(()) => {
+                            let flight = self.core.call_started();
+                            let done = service.call(&ctx, tool, args).await;
+                            let allowed = matches!(done.decision, "allow" | "filtered");
+                            flight.finish(allowed, names::is_write(tool));
+                            done
+                        }
                     }
                 };
                 (done, Some(ctx))

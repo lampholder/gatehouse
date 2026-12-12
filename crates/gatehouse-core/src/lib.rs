@@ -32,4 +32,4 @@ pub mod state;
 #[cfg(test)]
 mod testutil;
 
-pub use state::{Core, GoogleStatus, Snapshot};
+pub use state::{Core, GoogleStatus, Snapshot, Traffic};

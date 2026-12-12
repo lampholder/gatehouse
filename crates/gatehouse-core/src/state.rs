@@ -3,7 +3,7 @@
 //! The UI reads it through [`Core::subscribe`]; it never sees tokens.
 
 use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
 use serde::Serialize;
 use tokio::sync::watch;
@@ -87,6 +87,57 @@ pub struct Core {
 struct Inner {
     snapshot: Mutex<Snapshot>,
     tx: watch::Sender<Snapshot>,
+    traffic: watch::Sender<Traffic>,
+}
+
+/// Calls passing through the gate, for the menu bar's traffic animation
+/// (`docs/design/traffic/TRAFFIC-ANIMATION-HANDOFF.md`). Kept apart from
+/// [`Snapshot`]: it changes on every call and only the icon needs it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Traffic {
+    /// Calls a service is working on now.
+    pub in_flight: u32,
+    /// When a call Gatehouse let through last finished: one that only
+    /// fetches, and one that changes something.
+    pub last_read: Option<Instant>,
+    pub last_write: Option<Instant>,
+}
+
+/// A call a service is working on. Dropped without [`InFlight::finish`]
+/// (the call was abandoned), it only stops counting.
+pub(crate) struct InFlight {
+    core: Core,
+    done: bool,
+}
+
+impl InFlight {
+    /// The call ended: `allowed` if Gatehouse let it through, `write` if it
+    /// changes something.
+    pub(crate) fn finish(mut self, allowed: bool, write: bool) {
+        self.done = true;
+        let now = Instant::now();
+        self.core.inner.traffic.send_modify(|t| {
+            t.in_flight = t.in_flight.saturating_sub(1);
+            if allowed {
+                *if write {
+                    &mut t.last_write
+                } else {
+                    &mut t.last_read
+                } = Some(now);
+            }
+        });
+    }
+}
+
+impl Drop for InFlight {
+    fn drop(&mut self) {
+        if !self.done {
+            self.core
+                .inner
+                .traffic
+                .send_modify(|t| t.in_flight = t.in_flight.saturating_sub(1));
+        }
+    }
 }
 
 impl Default for Core {
@@ -102,7 +153,22 @@ impl Core {
             inner: Arc::new(Inner {
                 snapshot: Mutex::new(Snapshot::default()),
                 tx,
+                traffic: watch::Sender::new(Traffic::default()),
             }),
+        }
+    }
+
+    /// Receives every change to [`Traffic`].
+    pub fn traffic(&self) -> watch::Receiver<Traffic> {
+        self.inner.traffic.subscribe()
+    }
+
+    /// A service starts on a call.
+    pub(crate) fn call_started(&self) -> InFlight {
+        self.inner.traffic.send_modify(|t| t.in_flight += 1);
+        InFlight {
+            core: self.clone(),
+            done: false,
         }
     }
 
