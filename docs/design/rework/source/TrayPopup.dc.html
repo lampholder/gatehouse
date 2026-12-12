@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Gatehouse: menu bar popup</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/compound/styles.css">
+<link rel="stylesheet" href="ds/compound/components/bundle.css">
+<script src="ds/compound/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+.cardlink::after{content:"";position:absolute;inset:0;border-radius:12px}
+[data-theme="light"]{--gh-tint-info:var(--cpd-color-bg-info-subtle);--gh-tint-critical:var(--cpd-color-bg-critical-subtle);--gh-tint-success:var(--cpd-color-bg-success-subtle);--gh-amber-stroke:var(--cpd-color-orange-700);--gh-amber-tint:color-mix(in srgb,var(--cpd-color-orange-300) 40%,var(--cpd-color-bg-canvas-default));--gh-amber-border:var(--cpd-color-orange-700);--gh-amber-chip:var(--cpd-color-orange-300)}
+[data-theme="dark"]{--gh-tint-info:color-mix(in srgb,var(--cpd-color-bg-info-subtle) 45%,var(--cpd-color-bg-canvas-default));--gh-tint-critical:color-mix(in srgb,var(--cpd-color-bg-critical-subtle) 45%,var(--cpd-color-bg-canvas-default));--gh-tint-success:color-mix(in srgb,var(--cpd-color-bg-success-subtle) 70%,var(--cpd-color-bg-canvas-default));--gh-amber-stroke:var(--cpd-color-orange-1100);--gh-amber-tint:color-mix(in srgb,var(--cpd-color-orange-1100) 8%,var(--cpd-color-bg-canvas-default));--gh-amber-border:color-mix(in srgb,var(--cpd-color-orange-1100) 55%,transparent);--gh-amber-chip:color-mix(in srgb,var(--cpd-color-orange-1100) 18%,var(--cpd-color-bg-canvas-default))}
+body{margin:0;background:var(--cpd-color-bg-canvas-default)}
+a{color:var(--cpd-color-text-link-external)}a:hover{color:var(--cpd-color-blue-1200)}
+.ic{display:inline-block;flex:none;width:20px;height:20px;background-color:currentColor;-webkit-mask-position:center;mask-position:center;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-size:contain;mask-size:contain}
+.i-lock{-webkit-mask-image:url(ds/compound/assets/icons/lock.svg);mask-image:url(ds/compound/assets/icons/lock.svg)}
+.i-search{-webkit-mask-image:url(ds/compound/assets/icons/search.svg);mask-image:url(ds/compound/assets/icons/search.svg)}
+.i-check{-webkit-mask-image:url(ds/compound/assets/icons/check.svg);mask-image:url(ds/compound/assets/icons/check.svg)}
+.i-close{-webkit-mask-image:url(ds/compound/assets/icons/close.svg);mask-image:url(ds/compound/assets/icons/close.svg)}
+.i-chevron-down{-webkit-mask-image:url(ds/compound/assets/icons/chevron-down.svg);mask-image:url(ds/compound/assets/icons/chevron-down.svg)}
+.i-chevron-right{-webkit-mask-image:url(ds/compound/assets/icons/chevron-right.svg);mask-image:url(ds/compound/assets/icons/chevron-right.svg)}
+.i-info{-webkit-mask-image:url(ds/compound/assets/icons/info.svg);mask-image:url(ds/compound/assets/icons/info.svg)}
+.i-settings{-webkit-mask-image:url(ds/compound/assets/icons/settings.svg);mask-image:url(ds/compound/assets/icons/settings.svg)}
+.i-plus{-webkit-mask-image:url(ds/compound/assets/icons/plus.svg);mask-image:url(ds/compound/assets/icons/plus.svg)}
+.i-link{-webkit-mask-image:url(ds/compound/assets/icons/link.svg);mask-image:url(ds/compound/assets/icons/link.svg)}
+.i-overflow{-webkit-mask-image:url(ds/compound/assets/icons/overflow-horizontal.svg);mask-image:url(ds/compound/assets/icons/overflow-horizontal.svg)}
+.i-user{-webkit-mask-image:url(ds/compound/assets/icons/user-profile.svg);mask-image:url(ds/compound/assets/icons/user-profile.svg)}
+.i-error{-webkit-mask-image:url(ds/compound/assets/icons/error.svg);mask-image:url(ds/compound/assets/icons/error.svg)}
+.i-none{background-color:transparent}
+.i-dash{-webkit-mask-image:none;mask-image:none;width:10px !important;height:2px !important;border-radius:1px}
+.hov:hover{background:var(--cpd-color-bg-action-secondary-hovered) !important}
+.navlink{text-decoration:none;color:var(--cpd-color-text-primary)}
+.navlink:hover{color:var(--cpd-color-text-primary);background:var(--cpd-color-bg-subtle-secondary)}
+.mono{font-family:var(--font-mono)}
+</style>
+</helmet>
+<div data-theme="{{theme}}" style="color-scheme: {{theme}}; min-height: 340px; display: flex; flex-wrap: wrap; font-family: var(--font-sans); color: var(--cpd-color-text-primary); background: var(--cpd-color-bg-canvas-default)"><div style="flex: 1; box-sizing: border-box; padding: 36px 40px; display: flex; flex-wrap: wrap; gap: 48px; align-items: flex-start; background: var(--cpd-color-bg-subtle-secondary)">
+  <div style="display: flex; flex-direction: column; gap: 14px; width: 300px">
+      <div style="display: flex; flex-direction: column; gap: 4px"><span style="font: var(--cpd-font-body-md-semibold)">Live</span><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Click the card to open Gatehouse at the profile. "2 blocked" opens Activity, filtered.</span></div>
+      <div style="height: 28px; margin: 0 -12px; padding: 0 12px; border-radius: 6px; background: var(--cpd-color-bg-subtle-primary); display: flex; align-items: center; justify-content: flex-end; gap: 14px; color: var(--cpd-color-icon-primary)"><span style="font: var(--cpd-font-body-xs-semibold); opacity: .5">menu bar</span><span style="display: flex"><svg width="20" height="20" viewBox="0 0 18 18" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M2 16.5V3h2.5v3h3.25V3h2.5v3h3.25V3H16v13.5ZM6.5 16.5V11a2.5 2.5 0 0 1 5 0v5.5Z"></path></svg></span><span style="font: var(--cpd-font-body-xs-semibold)">09:17</span></div>
+      <div style="width: 300px; margin-left: auto; border-radius: 14px; box-shadow: 0 12px 32px var(--cpd-color-alpha-gray-500), 0 0 0 0.5px var(--cpd-color-alpha-gray-600); background: var(--cpd-color-bg-canvas-default)"><section aria-label="Live session" style="position: relative; border-radius: 12px; padding: 12px 14px; background: var(--cpd-color-gradient-subtle-linear); border: 1px solid var(--cpd-color-border-accent-subtle); display: flex; flex-direction: column; gap: 6px">
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px"><span style="display: flex; align-items: center; gap: 6px; white-space: nowrap; font: var(--cpd-font-body-sm-semibold); color: var(--cpd-color-text-success-primary)"><span style="flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--cpd-color-bg-accent-rest)"></span>Live</span><span style="white-space: nowrap; font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">1 h 12 min left</span></div>
+      <a href="ReworkProfile.dc.html" class="cardlink" style="display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--cpd-color-text-primary); text-decoration: none; font: var(--cpd-font-body-md-semibold)"><span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Element Commercial Assistant</span><span class="ic i-chevron-right" style="flex: none; width: 16px; height: 16px; color: var(--cpd-color-icon-secondary)"></span></a>
+      <div style="height: 4px; border-radius: 2px; background: var(--cpd-color-alpha-gray-400)"><div style="width: 40%; height: 4px; border-radius: 2px; background: var(--cpd-color-bg-accent-rest)"></div></div>
+      <div style="display: flex; align-items: center; gap: 6px; white-space: nowrap; font: var(--cpd-font-body-xs-regular); color: var(--cpd-color-text-secondary)"><span>12 items read</span><span aria-hidden="true">·</span><a href="ActivityV2.dc.html" style="position: relative; z-index: 1; color: var(--cpd-color-text-critical-primary); font: var(--cpd-font-body-xs-semibold); text-decoration: none">2 blocked</a></div>
+      <div style="position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px">
+        <button type="button" class="hov" style="flex: 1 1 96px; min-height: 36px; padding: 0 12px; border: 1px solid var(--cpd-color-border-interactive-secondary); border-radius: 9999px; background: var(--cpd-color-bg-canvas-default); color: var(--cpd-color-text-primary); font: var(--cpd-font-body-sm-semibold); cursor: pointer; white-space: nowrap">Add 30 min</button>
+        <button type="button" class="hov" style="flex: 1 1 96px; min-height: 36px; padding: 0 12px; border: 1px solid var(--cpd-color-border-critical-subtle); border-radius: 9999px; background: var(--cpd-color-bg-canvas-default); color: var(--cpd-color-text-critical-primary); font: var(--cpd-font-body-sm-semibold); cursor: pointer; white-space: nowrap">End session</button>
+      </div>
+    </section></div>
+    </div>
+  <div style="display: flex; flex-direction: column; gap: 14px; width: 300px">
+      <div style="display: flex; flex-direction: column; gap: 4px"><span style="font: var(--cpd-font-body-md-semibold)">Live, Claude not connected</span><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">The session is running but nothing is coming through. Replaces the separate status line.</span></div>
+      <div style="height: 28px; margin: 0 -12px; padding: 0 12px; border-radius: 6px; background: var(--cpd-color-bg-subtle-primary); display: flex; align-items: center; justify-content: flex-end; gap: 14px; color: var(--cpd-color-icon-primary)"><span style="font: var(--cpd-font-body-xs-semibold); opacity: .5">menu bar</span><span style="display: flex"><svg width="20" height="20" viewBox="0 0 18 18" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M2 16.5V3h2.5v3h3.25V3h2.5v3h3.25V3H16v13.5ZM6.5 16.5V11a2.5 2.5 0 0 1 5 0v5.5Z"></path></svg></span><span style="font: var(--cpd-font-body-xs-semibold)">09:17</span></div>
+      <div style="width: 300px; margin-left: auto; border-radius: 14px; box-shadow: 0 12px 32px var(--cpd-color-alpha-gray-500), 0 0 0 0.5px var(--cpd-color-alpha-gray-600); background: var(--cpd-color-bg-canvas-default)"><section aria-label="Live session" style="position: relative; border-radius: 12px; padding: 12px 14px; background: var(--cpd-color-gradient-subtle-linear); border: 1px solid var(--cpd-color-border-accent-subtle); display: flex; flex-direction: column; gap: 6px">
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px"><span style="display: flex; align-items: center; gap: 6px; white-space: nowrap; font: var(--cpd-font-body-sm-semibold); color: var(--cpd-color-text-success-primary)"><span style="flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--cpd-color-bg-accent-rest)"></span>Live</span><span style="white-space: nowrap; font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">1 h 12 min left</span></div>
+      <a href="ReworkProfile.dc.html" class="cardlink" style="display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--cpd-color-text-primary); text-decoration: none; font: var(--cpd-font-body-md-semibold)"><span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Element Commercial Assistant</span><span class="ic i-chevron-right" style="flex: none; width: 16px; height: 16px; color: var(--cpd-color-icon-secondary)"></span></a>
+      <div style="height: 4px; border-radius: 2px; background: var(--cpd-color-alpha-gray-400)"><div style="width: 40%; height: 4px; border-radius: 2px; background: var(--cpd-color-bg-accent-rest)"></div></div>
+      <div style="display: flex; align-items: center; gap: 6px; font: var(--cpd-font-body-xs-semibold); color: var(--cpd-color-text-critical-primary)"><span class="ic i-error" style="flex: none; width: 14px; height: 14px"></span>Claude isn't connected</div>
+      <div style="position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px">
+        <button type="button" class="hov" style="flex: 1 1 96px; min-height: 36px; padding: 0 12px; border: 1px solid var(--cpd-color-border-interactive-secondary); border-radius: 9999px; background: var(--cpd-color-bg-canvas-default); color: var(--cpd-color-text-primary); font: var(--cpd-font-body-sm-semibold); cursor: pointer; white-space: nowrap">Add 30 min</button>
+        <button type="button" class="hov" style="flex: 1 1 96px; min-height: 36px; padding: 0 12px; border: 1px solid var(--cpd-color-border-critical-subtle); border-radius: 9999px; background: var(--cpd-color-bg-canvas-default); color: var(--cpd-color-text-critical-primary); font: var(--cpd-font-body-sm-semibold); cursor: pointer; white-space: nowrap">End session</button>
+      </div>
+    </section></div>
+    </div>
+  <div style="display: flex; flex-direction: column; gap: 14px; width: 300px">
+      <div style="display: flex; flex-direction: column; gap: 4px"><span style="font: var(--cpd-font-body-md-semibold)">Live, nothing blocked</span><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Blocked count stays visible at zero, in grey, so its absence never looks like a bug.</span></div>
+      <div style="height: 28px; margin: 0 -12px; padding: 0 12px; border-radius: 6px; background: var(--cpd-color-bg-subtle-primary); display: flex; align-items: center; justify-content: flex-end; gap: 14px; color: var(--cpd-color-icon-primary)"><span style="font: var(--cpd-font-body-xs-semibold); opacity: .5">menu bar</span><span style="display: flex"><svg width="20" height="20" viewBox="0 0 18 18" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M2 16.5V3h2.5v3h3.25V3h2.5v3h3.25V3H16v13.5ZM6.5 16.5V11a2.5 2.5 0 0 1 5 0v5.5Z"></path></svg></span><span style="font: var(--cpd-font-body-xs-semibold)">09:17</span></div>
+      <div style="width: 300px; margin-left: auto; border-radius: 14px; box-shadow: 0 12px 32px var(--cpd-color-alpha-gray-500), 0 0 0 0.5px var(--cpd-color-alpha-gray-600); background: var(--cpd-color-bg-canvas-default)"><section aria-label="Live session" style="position: relative; border-radius: 12px; padding: 12px 14px; background: var(--cpd-color-gradient-subtle-linear); border: 1px solid var(--cpd-color-border-accent-subtle); display: flex; flex-direction: column; gap: 6px">
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px"><span style="display: flex; align-items: center; gap: 6px; white-space: nowrap; font: var(--cpd-font-body-sm-semibold); color: var(--cpd-color-text-success-primary)"><span style="flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--cpd-color-bg-accent-rest)"></span>Live</span><span style="white-space: nowrap; font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">47 min left</span></div>
+      <a href="ReworkProfile.dc.html" class="cardlink" style="display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--cpd-color-text-primary); text-decoration: none; font: var(--cpd-font-body-md-semibold)"><span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Product research</span><span class="ic i-chevron-right" style="flex: none; width: 16px; height: 16px; color: var(--cpd-color-icon-secondary)"></span></a>
+      <div style="height: 4px; border-radius: 2px; background: var(--cpd-color-alpha-gray-400)"><div style="width: 22%; height: 4px; border-radius: 2px; background: var(--cpd-color-bg-accent-rest)"></div></div>
+      <div style="display: flex; align-items: center; gap: 6px; white-space: nowrap; font: var(--cpd-font-body-xs-regular); color: var(--cpd-color-text-secondary)"><span>31 items read</span><span aria-hidden="true">·</span><span>0 blocked</span></div>
+      <div style="position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px">
+        <button type="button" class="hov" style="flex: 1 1 96px; min-height: 36px; padding: 0 12px; border: 1px solid var(--cpd-color-border-interactive-secondary); border-radius: 9999px; background: var(--cpd-color-bg-canvas-default); color: var(--cpd-color-text-primary); font: var(--cpd-font-body-sm-semibold); cursor: pointer; white-space: nowrap">Add 30 min</button>
+        <button type="button" class="hov" style="flex: 1 1 96px; min-height: 36px; padding: 0 12px; border: 1px solid var(--cpd-color-border-critical-subtle); border-radius: 9999px; background: var(--cpd-color-bg-canvas-default); color: var(--cpd-color-text-critical-primary); font: var(--cpd-font-body-sm-semibold); cursor: pointer; white-space: nowrap">End session</button>
+      </div>
+    </section></div>
+    </div>
+  <div style="display: flex; flex-direction: column; gap: 14px; width: 300px">
+      <div style="display: flex; flex-direction: column; gap: 4px"><span style="font: var(--cpd-font-body-md-semibold)">No session</span><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Grey and quiet. Starting happens in the app, next to the rating.</span></div>
+      <div style="height: 28px; margin: 0 -12px; padding: 0 12px; border-radius: 6px; background: var(--cpd-color-bg-subtle-primary); display: flex; align-items: center; justify-content: flex-end; gap: 14px; color: var(--cpd-color-icon-primary)"><span style="font: var(--cpd-font-body-xs-semibold); opacity: .5">menu bar</span><span style="display: flex"><svg width="20" height="20" viewBox="0 0 18 18" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M2 16.5V3h2.5v3h3.25V3h2.5v3h3.25V3H16v13.5ZM6.5 16.5V11a2.5 2.5 0 0 1 5 0v5.5Z"></path></svg></span><span style="font: var(--cpd-font-body-xs-semibold)">09:17</span></div>
+      <div style="width: 300px; margin-left: auto; border-radius: 14px; box-shadow: 0 12px 32px var(--cpd-color-alpha-gray-500), 0 0 0 0.5px var(--cpd-color-alpha-gray-600); background: var(--cpd-color-bg-canvas-default)"><section aria-label="No session" style="position: relative; border-radius: 12px; padding: 12px 14px; border: 1px solid var(--cpd-color-separator-primary); display: flex; flex-direction: column; gap: 6px">
+      <div style="display: flex; align-items: center; gap: 6px; font: var(--cpd-font-body-sm-semibold); color: var(--cpd-color-text-secondary)"><span style="flex: none; width: 8px; height: 8px; box-sizing: border-box; border-radius: 50%; border: 1.5px solid var(--cpd-color-icon-secondary)"></span>No session</div>
+      <span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Claude can't reach anything through Gatehouse.</span>
+      <a href="ReworkProfile.dc.html" class="cardlink" style="display: flex; align-items: center; gap: 4px; margin-top: 4px; color: var(--cpd-color-text-primary); text-decoration: none; font: var(--cpd-font-body-md-semibold)">Open Gatehouse to start a profile<span class="ic i-chevron-right" style="width: 16px; height: 16px; color: var(--cpd-color-icon-secondary)"></span></a>
+    </section></div>
+    </div>
+</div></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1480,"height":340}}'>
+class Component extends DCLogic {
+  renderVals() { return { theme: this.props.theme ?? 'light', yes: true, no: false }; }
+}
+</script>
+</body>
+</html>
