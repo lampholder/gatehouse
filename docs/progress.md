@@ -986,7 +986,8 @@ outsiders write (Q4); the outsider switch stays on the Jira edit screen
   MCP server's allowed domains). "I've turned them off" hides them on
   this Mac, with a way to show them again. The design's audit outputs
   card isn't built: the Matrix sink is dropped for now, and there's no
-  SIEM file.
+  SIEM switch: the audit log files are the SIEM output (spec 7); Activity
+  links to their folder.
 - **J5, not built:** the menu bar list of profiles with services and
   ratings (the rework replaced the popup with the live card), and the
   header summary in J5's format (the rework's header line says the same

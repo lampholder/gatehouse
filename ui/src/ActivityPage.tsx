@@ -8,6 +8,7 @@ import ErrorIcon from "@vector-im/compound-design-tokens/assets/web/icons/error-
 
 import {
   exportAudit,
+  showAuditFolder,
   getActivity,
   profileActivity,
   verifyAudit,
@@ -125,6 +126,19 @@ export function ActivityPage({
             Every call Claude made through Gatehouse, and what it got back.{" "}
             {profile ? "The latest 500 events for this profile are shown." : "The latest 500 events are shown."}
           </p>
+          {audit?.path && (
+            <p className="gh-secondary gh-small">
+              The log is also a set of files, one JSON line per event, for a log shipper or SIEM to collect.{" "}
+              <button
+                type="button"
+                className="gh-link"
+                title={audit.path}
+                onClick={() => void showAuditFolder().catch((e) => setError(String(e)))}
+              >
+                Show in Finder
+              </button>
+            </p>
+          )}
         </div>
         <div className="gh-actions gh-activity-tools">
           {audit && (
