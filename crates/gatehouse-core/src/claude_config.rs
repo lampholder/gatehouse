@@ -83,6 +83,8 @@ pub struct DiffLine {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Bypass {
     pub name: String,
+    /// What it looks like it reaches: "drive" or "jira".
+    pub service: String,
     /// Where the match was: "name", "command" or "args".
     pub matched: String,
 }
@@ -274,12 +276,31 @@ fn backup_path(path: &Path, stamp: &str) -> PathBuf {
 }
 
 /// Servers other than Gatehouse whose name, command or arguments mention
-/// Drive or Google (spec 8).
+/// Drive or Google (spec 8), or Jira or Atlassian (Jira handoff 7).
 fn bypasses(config: &Value) -> Vec<Bypass> {
-    let looks = |s: &str| {
-        let s = s.to_lowercase();
-        s.contains("drive") || s.contains("google")
-    };
+    const LOOKS: [(&str, &[&str]); 2] = [
+        ("jira", &["jira", "atlassian", "rovo"]),
+        ("drive", &["drive", "google"]),
+    ];
+    LOOKS
+        .iter()
+        .flat_map(|(service, words)| {
+            bypasses_of(config, |s: &str| {
+                let s = s.to_lowercase();
+                words.iter().any(|w| s.contains(w))
+            })
+            .into_iter()
+            .map(|(name, matched)| Bypass {
+                name,
+                service: (*service).to_owned(),
+                matched,
+            })
+        })
+        .collect()
+}
+
+/// The servers `looks` matches, with where it matched.
+fn bypasses_of(config: &Value, looks: impl Fn(&str) -> bool + Copy) -> Vec<(String, String)> {
     let Some(servers) = config["mcpServers"].as_object() else {
         return Vec::new();
     };
@@ -302,10 +323,7 @@ fn bypasses(config: &Value) -> Vec<Bypass> {
             } else {
                 return None;
             };
-            Some(Bypass {
-                name: name.clone(),
-                matched: matched.into(),
-            })
+            Some((name.clone(), matched.to_owned()))
         })
         .collect()
 }
@@ -534,19 +552,24 @@ mod tests {
             "files": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-GDrive"]},
             "mail": {"command": "/opt/google-mail-mcp"},
             "remote": {"url": "https://drive.example/mcp"},
-            "notes": {"command": "notes"}
+            "notes": {"command": "notes"},
+            "atl": {"url": "https://mcp.atlassian.com/v1/sse"},
+            "tickets": {"command": "npx", "args": ["mcp-jira"]}
         }});
-        let found: Vec<(String, String)> = bypasses(&v)
+        let found: Vec<(String, String, String)> = bypasses(&v)
             .into_iter()
-            .map(|b| (b.name, b.matched))
+            .map(|b| (b.name, b.service, b.matched))
             .collect();
+        let f = |n: &str, s: &str, m: &str| (n.to_owned(), s.to_owned(), m.to_owned());
         assert_eq!(
             found,
             [
-                ("gdrive".into(), "name".into()),
-                ("files".into(), "args".into()),
-                ("mail".into(), "command".into()),
-                ("remote".into(), "command".into()),
+                f("atl", "jira", "command"),
+                f("tickets", "jira", "args"),
+                f("gdrive", "drive", "name"),
+                f("files", "drive", "args"),
+                f("mail", "drive", "command"),
+                f("remote", "drive", "command"),
             ]
         );
     }

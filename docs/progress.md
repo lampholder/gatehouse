@@ -954,3 +954,54 @@ outsiders write (Q4); the outsider switch stays on the Jira edit screen
   are saved with the rest and previewed in the rating.
 - Fixed a 0.7.0 regression: Activity's detail headings had lost their
   style.
+
+## Unreleased: menu bar traffic, J5, and J4's done check
+
+- **Traffic animation** (`docs/design/traffic/`): chevrons stream through
+  the open door while calls pass, right to left for reads, left to right
+  for writes. See that handoff's Builder's notes: a loop starts when the
+  first call Gatehouse let through *finishes* (whether a call is let
+  through is only known then), and writes count once let through, so a
+  change waiting for Allow never runs the icon backwards. The gate keeps
+  a `Traffic` counter in `Core`; the player only ticks while animating.
+- **J5, Activity:** each row shows its service's icon; Drive and Jira
+  filters; the detail panel says what the service itself has on record
+  ("Google audit log" or "Atlassian": a view, a search, an edit, a
+  comment, or "Nothing. The request never reached Atlassian."), and Jira
+  entries show their project IDs. Refused Jira and Drive writes say
+  "Blocked · write"; allowed ones "Changed".
+- **J5, the log:** every tool call now records `service` (`drive` or
+  `jira`) and, for Jira, `project_ids` (the projects of the issues in
+  `file_ids`, remembered from the checks Gatehouse already does; ids only).
+  Lines are hashed as read, so entries written before keep verifying; a
+  test checks a 0.7 line. Entries before 0.8.0 get their service from the
+  tool name in the UI.
+- **J5, Connection:** numbered cards as in screen `06`. 1, Services: a row
+  per service with the account, the scopes granted, status and sign in or
+  out, an "Add a service" row (more are planned), and the permissions
+  note. 2, Claude Desktop, and 3, Other ways in, side by side. The config
+  check now also finds servers that mention Jira, Atlassian or Rovo. Both
+  built-in connector warnings; the Atlassian one gives the
+  organisation-wide fix (an Atlassian admin removing Claude from the Rovo
+  MCP server's allowed domains). "I've turned them off" hides them on
+  this Mac, with a way to show them again. The design's audit outputs
+  card isn't built: the Matrix sink is dropped for now, and there's no
+  SIEM file.
+- **J5, not built:** the menu bar list of profiles with services and
+  ratings (the rework replaced the popup with the live card), and the
+  header summary in J5's format (the rework's header line says the same
+  things its own way).
+- **J4's done check** needs a real service desk. In a development build
+  (`npm run tauri dev`), with a profile including a service desk project
+  and Add comments on:
+  1. Ask Claude to comment on an issue there. Check in Jira that it's an
+     internal note, not a reply customers see, and that Activity says
+     "Internal note".
+  2. Quit, run `GATEHOUSE_TEST_NOTE_NOT_INTERNAL=1 npm run tauri dev`,
+     and ask again. Gatehouse treats the note as not confirmed internal:
+     Claude gets an error, the comment is gone from the issue, and
+     Activity shows `comment_not_internal` with "deleted". The variable
+     does nothing in a release build.
+  Before step 1, the Atlassian app needs `write:jira-work` and
+  `write:servicedesk-request` in the developer console, and "Give
+  permission" on the Jira edit screen.

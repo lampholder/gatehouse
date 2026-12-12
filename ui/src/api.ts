@@ -112,7 +112,7 @@ export interface ConfigInspection {
   /** `+` added, `-` removed, ` ` unchanged, `…` unchanged lines folded. */
   diff: { kind: string; text: string }[];
   fingerprint: string;
-  bypasses: { name: string; matched: "name" | "command" | "args" }[];
+  bypasses: { name: string; service: ServiceId; matched: "name" | "command" | "args" }[];
 }
 export const inspectClaudeConfig = (): Promise<ConfigInspection> => invoke("inspect_claude_config");
 export const writeClaudeConfig = (fingerprint: string): Promise<{ backup: string | null }> =>
@@ -369,6 +369,10 @@ export interface Activity {
   counts: Record<string, number> | null;
   query_len: number | null;
   detail: string | null;
+  /** "drive" or "jira" for a tool call; null before 0.8.0 and for other events. */
+  service: string | null;
+  /** Jira: the projects of the issues in `file_ids`. */
+  project_ids: string[];
   prev: string;
   hash: string;
   target_name: string | null;

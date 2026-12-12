@@ -113,6 +113,8 @@ pub(crate) struct Done {
     /// More about the decision, for the log: a stable code, or for Jira
     /// labels their names (labels aren't content).
     detail: Option<String>,
+    /// Jira: the projects of the issues in `file_ids`.
+    project_ids: Vec<String>,
 }
 
 impl Done {
@@ -141,6 +143,7 @@ impl Done {
             query: None,
             sent: None,
             detail: None,
+            project_ids: Vec::new(),
         }
     }
 
@@ -162,6 +165,7 @@ impl Done {
             query: None,
             sent: None,
             detail: None,
+            project_ids: Vec::new(),
         }
     }
 
@@ -416,6 +420,8 @@ impl Gate {
             counts,
             query_len: d.query_len.map(|n| n as u64),
             detail: d.detail.clone(),
+            service: names::service_of(tool).map(str::to_owned),
+            project_ids: d.project_ids.clone(),
             ..Entry::event("tool_call")
         };
         if let Some(c) = ctx {

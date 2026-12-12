@@ -871,3 +871,30 @@ async fn the_menu_bar_sees_reads_and_writes_let_through_but_not_refusals() {
     assert_eq!(t.in_flight, 0);
     assert!(t.last_write.is_some());
 }
+
+#[tokio::test]
+async fn the_log_names_the_service_and_the_issue_s_project() {
+    let j = J::new().await;
+    j.jira.issue("PROD-1", "10001", json!({}));
+    j.jira.issue("SEC-1", "10003", json!({}));
+    j.start(&["10001"], "", LinkedIssues::KeyOnly).await;
+
+    j.call(names::JIRA_GET_ISSUE, json!({"key": "PROD-1"}))
+        .await;
+    let a = j.last();
+    assert_eq!(a.entry.service.as_deref(), Some("jira"));
+    assert_eq!(a.entry.project_ids, vec!["10001".to_owned()]);
+
+    // Refused, and still logged with the project it was in.
+    j.call(names::JIRA_GET_ISSUE, json!({"key": "SEC-1"})).await;
+    let a = j.last();
+    assert_eq!(a.entry.decision.as_deref(), Some("deny"));
+    assert_eq!(a.entry.project_ids, vec!["10003".to_owned()]);
+
+    *j.jira.search_results.lock().unwrap() = vec![hit("PROD-2", "10001"), hit("SEC-9", "10003")];
+    j.call(names::JIRA_SEARCH, json!({"jql": "status = Done"}))
+        .await;
+    let a = j.last();
+    assert_eq!(a.entry.decision.as_deref(), Some("allow"));
+    assert_eq!(a.entry.project_ids, vec!["10001".to_owned()]);
+}

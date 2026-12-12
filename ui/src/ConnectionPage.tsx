@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Badge, Button } from "@vector-im/compound-web";
+import CheckCircleIcon from "@vector-im/compound-design-tokens/assets/web/icons/check-circle-solid";
 import CopyIcon from "@vector-im/compound-design-tokens/assets/web/icons/copy";
 
 import { inspectClaudeConfig, writeClaudeConfig, type ConfigInspection, type Status } from "./api";
-import { GoogleAccountCard } from "./GoogleAccount";
-import { JiraAccountCard } from "./JiraAccount";
+import { ServicesCard } from "./ServicesList";
 
 function formatTime(ms: number): string {
   return new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
@@ -27,8 +27,8 @@ export function ConnectionPage({ status, error }: { status: Status | null; error
       <header className="gh-page-header">
         <h1 className="gh-h1">Connection</h1>
         <p className="gh-secondary">
-          Gatehouse signs in to Drive as you, and only passes Claude what the live profile allows. Claude never gets a
-          Google token of its own.
+          Gatehouse signs in to each service as you, and only passes Claude what the live profile allows. Claude never
+          gets a token of its own.
         </p>
       </header>
 
@@ -39,12 +39,12 @@ export function ConnectionPage({ status, error }: { status: Status | null; error
         </Alert>
       )}
 
-      <GoogleAccountCard status={status} />
-      <JiraAccountCard status={status} />
+      <ServicesCard status={status} />
 
+      <div className="gh-conn-grid">
       <section className="gh-card" aria-labelledby="claude-h">
         <div className="gh-card-head">
-          <h2 id="claude-h" className="gh-h2">Claude Desktop</h2>
+          <h2 id="claude-h" className="gh-h2">2. Claude Desktop</h2>
           {connected ? (
             <Badge kind="green">Claude connected</Badge>
           ) : (
@@ -64,9 +64,10 @@ export function ConnectionPage({ status, error }: { status: Status | null; error
       </section>
 
       <OtherWays />
+      </div>
 
       <section className="gh-card" aria-labelledby="sock-h">
-        <h2 id="sock-h" className="gh-h2">Local socket</h2>
+        <h2 id="sock-h" className="gh-h2">4. Local socket</h2>
         <p className="gh-secondary">
           Only processes running as you can connect. Gatehouse doesn't listen on the network.
         </p>
@@ -87,12 +88,14 @@ const STATE_BADGE: Record<ConfigInspection["state"], [string, "green" | "grey" |
 /** Reads Claude's config again when the window comes back into focus. */
 function useInspection() {
   const [inspection, setInspection] = useState<ConfigInspection | null>(null);
+  const [checkedAt, setCheckedAt] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const reload = useCallback(
     () =>
       inspectClaudeConfig().then(
         (i) => {
           setInspection(i);
+          setCheckedAt(Date.now());
           setError(null);
         },
         (e) => setError(String(e)),
@@ -104,7 +107,7 @@ function useInspection() {
     window.addEventListener("focus", reload);
     return () => window.removeEventListener("focus", reload);
   }, [reload]);
-  return { inspection, error, reload };
+  return { inspection, checkedAt, error, reload };
 }
 
 function ClaudeConfig({ status, onCopy, copied }: { status: Status | null; onCopy: () => void; copied: boolean }) {
@@ -237,37 +240,71 @@ const MATCHED: Record<string, string> = {
   args: "its arguments",
 };
 
-/** Spec 9.4 card 3: the bypass check. */
+const SERVICE_NAME: Record<string, string> = { drive: "Drive or Google", jira: "Jira or Atlassian" };
+/** Where "I've turned them off" is remembered, on this Mac. */
+const CONNECTORS_OFF = "gh-connectors-off";
+
+/** Spec 9.4 card 3 and Jira handoff 7: the bypass check, and the built-in
+ * connectors Gatehouse can't see. */
 function OtherWays() {
-  const { inspection: i } = useInspection();
+  const { inspection: i, checkedAt } = useInspection();
   const found = i?.bypasses ?? [];
+  const [off, setOff] = useState(() => localStorage.getItem(CONNECTORS_OFF) !== null);
+  const setConnectorsOff = (v: boolean) => {
+    if (v) localStorage.setItem(CONNECTORS_OFF, new Date().toISOString());
+    else localStorage.removeItem(CONNECTORS_OFF);
+    setOff(v);
+  };
+  const warn = found.length > 0 || !off;
   return (
-    <section className="gh-card" aria-labelledby="other-h">
-      <h2 id="other-h" className="gh-h2">Other ways into Drive</h2>
-      <p className="gh-secondary">
-        Profiles only hold if Claude has no other way to reach your Drive. Gatehouse checks Claude's config for
-        servers that look like one.
-      </p>
+    <section className={warn ? "gh-card gh-card--critical" : "gh-card"} aria-labelledby="other-h">
+      <h2 id="other-h" className="gh-h2">3. Other ways in</h2>
       {i && i.state !== "no_claude" && i.state !== "unusable" && found.length === 0 && (
-        <p className="gh-body">No other servers in Claude's config mention Drive or Google.</p>
+        <p className="gh-checked">
+          <CheckCircleIcon width={20} height={20} className="gh-checked-icon" aria-hidden="true" />
+          <span>
+            <span className="gh-checked-title">No other Drive or Jira servers in Claude's config</span>
+            {checkedAt && <span className="gh-secondary gh-small">Checked {formatTime(checkedAt)}</span>}
+          </span>
+        </p>
       )}
       {found.length > 0 && (
-        <Alert type="critical" title={`${found.length === 1 ? "A server" : `${found.length} servers`} in Claude's config may reach Drive`}>
+        <Alert type="critical" title={`${found.length === 1 ? "A server" : `${found.length} servers`} in Claude's config may reach Drive or Jira`}>
           <ul className="gh-list">
             {found.map((b) => (
-              <li key={b.name}>
-                <strong>{b.name}</strong>: {MATCHED[b.matched] ?? b.matched} mentions Drive or Google.
+              <li key={`${b.service}:${b.name}`}>
+                <strong>{b.name}</strong>: {MATCHED[b.matched] ?? b.matched} mentions {SERVICE_NAME[b.service] ?? b.service}.
               </li>
             ))}
           </ul>
-          Claude could use {found.length === 1 ? "it" : "them"} to read files outside the profile, with nothing logged.
-          Remove {found.length === 1 ? "it" : "them"} from Claude's config unless you're sure.
+          Claude could use {found.length === 1 ? "it" : "them"} to reach things outside the profile, with nothing
+          logged. Remove {found.length === 1 ? "it" : "them"} from Claude's config unless you're sure.
         </Alert>
       )}
-      <Alert type="critical" title="Turn off Claude's own Google Drive connector">
-        Gatehouse can't see Claude's built-in Google Drive connector. If it's on, Claude can read your Drive
-        without any profile. In Claude, open Settings › Connectors and disconnect Google Drive.
-      </Alert>
+      {off ? (
+        <p className="gh-secondary gh-small">
+          You said Claude's built-in Google Drive and Atlassian connectors are off. Gatehouse can't check that
+          itself.{" "}
+          <button type="button" className="gh-link" onClick={() => setConnectorsOff(false)}>
+            Show the warnings again
+          </button>
+        </p>
+      ) : (
+        <>
+          <Alert type="critical" title="Gatehouse can't see Claude's built-in Google Drive connector">
+            If it's on, Claude can read your whole Drive as you, and none of these profiles apply. Turn it off in
+            Claude's connector settings. To enforce this for everyone, an organisation Owner can turn it off for the
+            whole organisation.
+          </Alert>
+          <Alert type="critical" title="Gatehouse can't see Claude's built-in Atlassian connector">
+            Same problem for Jira. This one has an organisation-wide fix: an Atlassian admin can remove Claude from the
+            Rovo MCP server's allowed domains, which leaves Gatehouse as the only way in.
+          </Alert>
+          <Button kind="secondary" size="md" onClick={() => setConnectorsOff(true)}>
+            I've turned them off
+          </Button>
+        </>
+      )}
     </section>
   );
 }

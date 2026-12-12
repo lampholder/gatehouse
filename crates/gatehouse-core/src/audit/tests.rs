@@ -66,8 +66,30 @@ fn hash_matches_an_independent_implementation() {
     };
     assert_eq!(
         hash_entry(&e),
-        "69dd04e3ed944afbf69658f9ee87e62a57ce50431684dd8c1ad6cd744bd29044"
+        "45c0a27ff12b7cb5fc7d0577b05fdc598a54dd8f2c8bd40f1b7c86e7e76f176a"
     );
+}
+
+#[test]
+fn lines_from_before_service_and_project_ids_still_verify() {
+    // The same entry as written by 0.7, without `service` or
+    // `project_ids`: lines are hashed as read, so it keeps its hash.
+    let mut v = serde_json::json!({
+        "seq": 1, "ts": "2026-12-01T14:27:40Z", "event": "tool_call",
+        "tool": "read_file", "profile_id": "p_1",
+        "profile_name": "Product \"research\"\n", "profile_version": 3,
+        "decision": "deny", "reason": "excluded_by_rule", "rule_id": "r_1",
+        "file_ids": ["1aF3"], "counts": null, "query_len": null,
+        "detail": null, "prev": GENESIS,
+    });
+    assert_eq!(
+        hash_value(&mut v).as_deref(),
+        Some("69dd04e3ed944afbf69658f9ee87e62a57ce50431684dd8c1ad6cd744bd29044")
+    );
+    // And it still reads.
+    v["hash"] = "69dd04e3ed944afbf69658f9ee87e62a57ce50431684dd8c1ad6cd744bd29044".into();
+    let e: Entry = serde_json::from_value(v).unwrap();
+    assert_eq!((e.service, e.project_ids), (None, vec![]));
 }
 
 #[test]

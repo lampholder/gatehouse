@@ -214,70 +214,6 @@ body {
   gap: var(--cpd-space-3x);
 }
 
-/* Google account card */
-.gh-account {
-  display: flex;
-  align-items: center;
-  gap: var(--cpd-space-3x);
-  padding: var(--cpd-space-3x);
-  border-radius: 8px;
-  background: var(--cpd-color-bg-subtle-secondary);
-}
-
-.gh-avatar {
-  width: 36px;
-  height: 36px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--cpd-color-bg-badge-accent);
-  color: var(--cpd-color-text-badge-accent);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font: var(--cpd-font-body-md-semibold);
-}
-
-.gh-account-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.gh-account-name {
-  font: var(--cpd-font-body-md-semibold);
-  overflow-wrap: anywhere;
-}
-
-.gh-facts {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.gh-facts li {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--cpd-space-3x);
-  padding: 10px 0;
-  border-bottom: 1px solid var(--cpd-color-separator-secondary);
-}
-
-.gh-facts li:last-child {
-  border-bottom: 0;
-}
-
-/* A fact's value, with any explanation and Google's scope name under it. */
-.gh-fact-value {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  text-align: right;
-  gap: 2px;
-  max-width: 65%;
-}
-
 .gh-note {
   margin: 0;
   display: flex;
@@ -2504,4 +2440,132 @@ body {
   display: flex;
   justify-content: center;
   text-align: center;
+}
+
+/* Activity: which service a call went to (Jira handoff 7). */
+.gh-log-call {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cpd-space-2x);
+}
+
+.gh-log-icon {
+  flex: none;
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  color: var(--cpd-color-icon-secondary);
+}
+
+/* Connection: services (Jira handoff 7, screen 06). */
+.gh-card-head--wrap {
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--cpd-space-4x);
+}
+
+.gh-svcs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gh-svc {
+  padding: var(--cpd-space-3x) 0;
+  border-top: 1px solid var(--cpd-color-separator-primary);
+}
+
+.gh-svc:first-child {
+  border-top: 0;
+}
+
+.gh-svc-row {
+  display: grid;
+  grid-template-columns: 40px minmax(100px, 1fr) minmax(0, 1.4fr) minmax(0, 1.2fr) auto 96px;
+  align-items: center;
+  gap: var(--cpd-space-4x);
+}
+
+.gh-svc-icon,
+.gh-svc-add-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--cpd-color-bg-subtle-secondary);
+  color: var(--cpd-color-icon-secondary);
+}
+
+.gh-svc-name {
+  font: var(--cpd-font-body-md-semibold);
+}
+
+.gh-svc-account,
+.gh-svc-scopes {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gh-svc-action {
+  justify-self: end;
+}
+
+.gh-svc-note {
+  margin: var(--cpd-space-2x) 0 0 calc(40px + var(--cpd-space-4x));
+}
+
+.gh-svc-add {
+  display: flex;
+  align-items: center;
+  gap: var(--cpd-space-4x);
+  margin-top: var(--cpd-space-2x);
+  padding: var(--cpd-space-3x) var(--cpd-space-4x);
+  border: 1px dashed var(--cpd-color-border-interactive-secondary);
+  border-radius: 12px;
+}
+
+.gh-svc-add-icon {
+  background: none;
+  border: 1px dashed var(--cpd-color-border-interactive-secondary);
+}
+
+.gh-svc-add-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.gh-conn-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  gap: var(--cpd-space-6x);
+  align-items: start;
+}
+
+.gh-card--critical {
+  border-color: var(--cpd-color-border-critical-subtle);
+}
+
+.gh-checked {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--cpd-space-3x);
+  margin: 0;
+}
+
+.gh-checked > span {
+  display: flex;
+  flex-direction: column;
+}
+
+.gh-checked-icon {
+  flex: none;
+  color: var(--cpd-color-icon-success-primary);
+}
+
+.gh-checked-title {
+  font: var(--cpd-font-body-md-semibold);
 }

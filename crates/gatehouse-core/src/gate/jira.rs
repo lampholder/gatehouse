@@ -69,6 +69,9 @@ pub(crate) struct JiraService {
     /// The profile's projects as Jira has them now, by id, for the project
     /// ids they were looked up for. Cleared when the session changes.
     projects: Mutex<Option<ProjectCache>>,
+    /// Which project each issue Gatehouse looked at is in, by id, so the
+    /// log can say. Ids only; cleared when the session changes.
+    issue_projects: Mutex<HashMap<String, String>>,
 }
 
 impl JiraService {
@@ -77,7 +80,37 @@ impl JiraService {
             core,
             api,
             projects: Mutex::new(None),
+            issue_projects: Mutex::new(HashMap::new()),
         }
+    }
+
+    fn note_project(&self, issue_id: &str, project_id: &str) {
+        if issue_id.is_empty() || project_id.is_empty() {
+            return;
+        }
+        let mut m = self
+            .issue_projects
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if m.len() >= 10_000 {
+            m.clear();
+        }
+        m.insert(issue_id.to_owned(), project_id.to_owned());
+    }
+
+    /// The projects of a call's issues, for its log entry.
+    fn projects_of(&self, issue_ids: &[String]) -> Vec<String> {
+        let m = self
+            .issue_projects
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut out: Vec<String> = Vec::new();
+        for p in issue_ids.iter().filter_map(|i| m.get(i)) {
+            if !out.contains(p) {
+                out.push(p.clone());
+            }
+        }
+        out
     }
 
     fn api(&self) -> Result<&Arc<dyn JiraApi>, Done> {
@@ -284,6 +317,7 @@ impl JiraService {
                 continue;
             }
             if let Some(id) = issue["id"].as_str() {
+                self.note_project(id, f["project"]["id"].as_str().unwrap_or_default());
                 ids_out.push(id.to_owned());
             }
             results.push(json!({
@@ -326,6 +360,7 @@ impl JiraService {
         let Some(project) = project else {
             return Err(refused(key, Some(&id), "lookup_failed"));
         };
+        self.note_project(&id, project);
         if !scope.projects.iter().any(|p| p.id == project) {
             return Err(refused(key, Some(&id), "not_in_profile"));
         }
@@ -508,7 +543,7 @@ impl JiraService {
         if service_desk {
             // Customers must never see it: confirm, or take it back.
             let internal = api.comment_is_internal(&key, &comment).await;
-            if !matches!(internal, Ok(Some(true))) {
+            if !matches!(internal, Ok(Some(true))) || force_not_internal() {
                 let removed = api.delete_comment(&key, &comment).await.is_ok();
                 tracing::warn!(removed, "a service desk note didn't come out internal");
                 let mut d = with_len(Done::error(
@@ -658,7 +693,11 @@ impl Service for JiraService {
     }
 
     fn call<'a>(&'a self, ctx: &'a Ctx, tool: &'a str, args: Value) -> CallFuture<'a> {
-        Box::pin(self.run(ctx, tool, args))
+        Box::pin(async move {
+            let mut d = self.run(ctx, tool, args).await;
+            d.project_ids = self.projects_of(&d.file_ids);
+            d
+        })
     }
 
     fn in_profile(&self, p: &Profile) -> bool {
@@ -678,6 +717,10 @@ impl Service for JiraService {
 
     fn session_changed(&self) {
         *self.lock_projects() = None;
+        self.issue_projects
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
     }
 
     fn status_lines(&self, live: Option<&Profile>) -> Vec<String> {
@@ -1054,4 +1097,12 @@ struct AddLabelsArgs {
 struct CommentArgs {
     key: String,
     page_token: Option<String>,
+}
+
+/// Development builds only: `GATEHOUSE_TEST_NOTE_NOT_INTERNAL=1` treats
+/// every service desk note as not confirmed internal, to check against a
+/// real service desk that it's deleted (Jira handoff, J4's done check).
+/// Always false in a release build.
+fn force_not_internal() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("GATEHOUSE_TEST_NOTE_NOT_INTERNAL").is_some()
 }
