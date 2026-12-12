@@ -24,6 +24,16 @@ pub struct FakeJira {
     pub tokens: Mutex<Vec<Option<String>>>,
     /// The search error to return instead, once.
     pub search_error: Mutex<Option<JiraError>>,
+    /// Comments posted: (issue key, comment id, text, internal note).
+    pub posted: Mutex<Vec<(String, String, String, bool)>>,
+    /// What `comment_is_internal` says. Default: true for notes.
+    pub internal_says: Mutex<Option<Option<bool>>>,
+    /// Comment ids deleted.
+    pub deleted: Mutex<Vec<String>>,
+    /// Labels added: (issue key, labels).
+    pub labelled: Mutex<Vec<(String, Vec<String>)>>,
+    /// The write error to return instead, once.
+    pub write_error: Mutex<Option<JiraError>>,
 }
 
 impl FakeJira {
@@ -166,5 +176,58 @@ impl JiraApi for FakeJira {
                 next_page_token: next,
             })
         })
+    }
+
+    fn add_comment<'a>(&'a self, key: &'a str, body: Value) -> JiraFuture<'a, String> {
+        let r = self.post(key, super::adf::to_text(&body), false);
+        Box::pin(async move { r })
+    }
+
+    fn add_internal_note<'a>(&'a self, key: &'a str, text: &'a str) -> JiraFuture<'a, String> {
+        let r = self.post(key, text.to_owned(), true);
+        Box::pin(async move { r })
+    }
+
+    fn comment_is_internal<'a>(
+        &'a self,
+        _key: &'a str,
+        id: &'a str,
+    ) -> JiraFuture<'a, Option<bool>> {
+        let says = *self.internal_says.lock().unwrap();
+        let note = self
+            .posted
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(_, c, _, internal)| c == id && *internal);
+        Box::pin(async move { Ok(says.unwrap_or(Some(note))) })
+    }
+
+    fn delete_comment<'a>(&'a self, _key: &'a str, id: &'a str) -> JiraFuture<'a, ()> {
+        self.deleted.lock().unwrap().push(id.to_owned());
+        Box::pin(async move { Ok(()) })
+    }
+
+    fn add_labels<'a>(&'a self, key: &'a str, labels: &'a [String]) -> JiraFuture<'a, ()> {
+        let err = self.write_error.lock().unwrap().take();
+        if err.is_none() {
+            self.labelled
+                .lock()
+                .unwrap()
+                .push((key.to_owned(), labels.to_vec()));
+        }
+        Box::pin(async move { err.map_or(Ok(()), Err) })
+    }
+}
+
+impl FakeJira {
+    fn post(&self, key: &str, text: String, internal: bool) -> Result<String, JiraError> {
+        if let Some(e) = self.write_error.lock().unwrap().take() {
+            return Err(e);
+        }
+        let mut posted = self.posted.lock().unwrap();
+        let id = (10_000 + posted.len()).to_string();
+        posted.push((key.to_owned(), id.clone(), text, internal));
+        Ok(id)
     }
 }

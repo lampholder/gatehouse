@@ -39,6 +39,7 @@ fn jira(projects: &[(&str, &str)]) -> JiraScope {
             .collect(),
         narrow_jql: String::new(),
         linked: LinkedIssues::KeyOnly,
+        access: Default::default(),
     }
 }
 
@@ -253,4 +254,56 @@ async fn a_stale_sample_is_taken_again() {
     }})];
     assert!(r.refresh([&s]).await);
     assert_eq!(r.rate_cached(&s).level, Level::Amber);
+}
+
+#[test]
+fn jira_comments_and_labels_are_a_way_out_only_where_outsiders_write() {
+    let desk = ProjectFlags {
+        service_desk: true,
+        ..Default::default()
+    };
+    let facts = Facts {
+        jira_flags: HashMap::from([
+            ("1".into(), flags(false)),
+            ("2".into(), desk),
+            ("3".into(), flags(true)),
+        ]),
+        ..Default::default()
+    };
+    let with = |projects: &[(&str, &str)], comments: bool, set_labels: bool| {
+        let mut j = jira(projects);
+        j.access.comments = comments;
+        j.access.set_labels = set_labels;
+        j.access.labels = vec!["x".into()];
+        rate(
+            &Services {
+                jira: Some(j),
+                ..Services::default()
+            },
+            &facts,
+        )
+    };
+    // Colleagues only: comments and labels stay inside.
+    let r = with(&[("1", "PROD")], true, true);
+    assert!(r.external_communication.is_empty());
+    // A service desk: internal notes stay inside; labels can set off
+    // automation that reaches customers.
+    let r = with(&[("2", "SUP")], true, false);
+    assert!(r.external_communication.is_empty());
+    let r = with(&[("2", "SUP")], false, true);
+    assert_eq!(
+        r.external_communication[0].text,
+        "labels in SUP, where outsiders write"
+    );
+    // Outsiders write in a project that isn't a service desk: both count,
+    // and with private data and untrusted content that's red.
+    let r = with(&[("3", "BIZ")], true, false);
+    assert_eq!(
+        r.external_communication[0].text,
+        "comments in BIZ, where outsiders write"
+    );
+    assert_eq!(r.level, Level::Red);
+    // A project that couldn't be checked counts.
+    let r = with(&[("9", "NEW")], true, false);
+    assert_eq!(r.external_communication.len(), 1);
 }

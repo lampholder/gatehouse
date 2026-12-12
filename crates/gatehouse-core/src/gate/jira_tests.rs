@@ -10,7 +10,8 @@ use crate::audit::AuditLog;
 use crate::jira::fake::FakeJira;
 use crate::jira::{JiraError, Site};
 use crate::profiles::{
-    JiraProjectRef, JiraScope, JiraSiteRef, LinkedIssues, ProfileEdit, Services, SessionLength,
+    JiraAccess, JiraProjectRef, JiraScope, JiraSiteRef, LinkedIssues, ProfileEdit, Services,
+    SessionLength,
 };
 use crate::state::{GoogleStatus, JiraStatus};
 
@@ -35,6 +36,7 @@ impl J {
                 name: "Ada".into(),
                 site_url: "https://example.atlassian.net".into(),
                 site_name: "example".into(),
+                can_write: true,
             };
         });
         let audit = Arc::new(AuditLog::open(
@@ -68,6 +70,18 @@ impl J {
 
     /// Starts a session on a profile with these projects (by id).
     async fn start(&self, ids: &[&str], narrow: &str, linked: LinkedIssues) {
+        self.start_with(ids, narrow, linked, JiraAccess::default())
+            .await;
+    }
+
+    /// `start`, with write access.
+    async fn start_with(
+        &self,
+        ids: &[&str],
+        narrow: &str,
+        linked: LinkedIssues,
+        access: JiraAccess,
+    ) {
         let p = self.profiles.create().await.unwrap();
         let services = Services {
             jira: Some(JiraScope {
@@ -84,6 +98,7 @@ impl J {
                     .collect(),
                 narrow_jql: narrow.into(),
                 linked,
+                access,
             }),
             ..Services::default()
         };
@@ -568,4 +583,257 @@ async fn status_lists_jira() {
         r.text
             .contains("Jira account: signed in as Ada on https://example.atlassian.net")
     );
+}
+
+fn comments_on() -> JiraAccess {
+    JiraAccess {
+        comments: true,
+        ..Default::default()
+    }
+}
+
+fn labels(allowed: &[&str]) -> JiraAccess {
+    JiraAccess {
+        set_labels: true,
+        labels: allowed.iter().map(|l| l.to_string()).collect(),
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn comments_need_the_profile_to_allow_them() {
+    let j = J::new().await;
+    j.jira.issue("PROD-1", "10001", json!({}));
+    j.start(&["10001"], "", LinkedIssues::KeyOnly).await;
+    let r = j
+        .call(
+            names::JIRA_ADD_COMMENT,
+            json!({"key": "PROD-1", "body": "Hi"}),
+        )
+        .await;
+    assert!(r.is_error);
+    assert_eq!(j.last().entry.reason.as_deref(), Some("comments_off"));
+    assert!(j.jira.posted.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_comment_is_posted_with_attribution_and_logged_by_length() {
+    let j = J::new().await;
+    j.jira.issue("PROD-1", "10001", json!({}));
+    j.jira.issue("SEC-1", "10003", json!({}));
+    j.start_with(&["10001"], "", LinkedIssues::KeyOnly, comments_on())
+        .await;
+    let r = j
+        .call(
+            names::JIRA_ADD_COMMENT,
+            json!({"key": "PROD-1", "body": "Looks done to me.\n\nShip it."}),
+        )
+        .await;
+    assert!(!r.is_error, "{}", r.text);
+    let posted = j.jira.posted.lock().unwrap().clone();
+    assert_eq!(posted.len(), 1);
+    let (key, _, text, internal) = &posted[0];
+    assert_eq!((key.as_str(), *internal), ("PROD-1", false));
+    assert_eq!(
+        text,
+        "Looks done to me.\n\nShip it.\n\nPosted by Claude through Gatehouse for Ada."
+    );
+    let a = j.last();
+    assert_eq!(a.entry.decision.as_deref(), Some("allow"));
+    assert_eq!(a.entry.detail.as_deref(), Some("comment"));
+    assert_eq!(a.entry.query_len, Some(27));
+    assert!(a.sent.is_some());
+    // Outside the profile: refused, nothing posted.
+    let r = j
+        .call(
+            names::JIRA_ADD_COMMENT,
+            json!({"key": "SEC-1", "body": "Hi"}),
+        )
+        .await;
+    assert!(r.is_error);
+    assert_eq!(j.jira.posted.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn service_desk_comments_are_internal_notes_checked_after_posting() {
+    let j = J::new().await;
+    j.jira.issue("SUP-1", "10002", json!({}));
+    j.start_with(&["10002"], "", LinkedIssues::KeyOnly, comments_on())
+        .await;
+    let r = j
+        .call(
+            names::JIRA_ADD_COMMENT,
+            json!({"key": "SUP-1", "body": "Note"}),
+        )
+        .await;
+    assert!(!r.is_error, "{}", r.text);
+    assert!(j.jira.posted.lock().unwrap()[0].3, "posted as a note");
+    assert_eq!(j.last().entry.detail.as_deref(), Some("internal_note"));
+    assert!(j.jira.deleted.lock().unwrap().is_empty());
+
+    // Jira says it came out public (or can't say): it's deleted at once.
+    for says in [Some(false), None] {
+        *j.jira.internal_says.lock().unwrap() = Some(says);
+        let r = j
+            .call(
+                names::JIRA_ADD_COMMENT,
+                json!({"key": "SUP-1", "body": "Note"}),
+            )
+            .await;
+        assert!(r.is_error);
+        assert!(r.text.contains("deleted it"), "{}", r.text);
+        let a = j.last();
+        assert_eq!(a.entry.reason.as_deref(), Some("comment_not_internal"));
+        assert_eq!(a.entry.detail.as_deref(), Some("deleted"));
+    }
+    assert_eq!(j.jira.deleted.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn comments_need_jira_write_access() {
+    let j = J::new().await;
+    j.jira.issue("PROD-1", "10001", json!({}));
+    j.core.update(|s| {
+        s.jira = JiraStatus::SignedIn {
+            name: "Ada".into(),
+            site_url: "https://example.atlassian.net".into(),
+            site_name: "example".into(),
+            can_write: false,
+        }
+    });
+    j.start_with(&["10001"], "", LinkedIssues::KeyOnly, comments_on())
+        .await;
+    let r = j
+        .call(
+            names::JIRA_ADD_COMMENT,
+            json!({"key": "PROD-1", "body": "Hi"}),
+        )
+        .await;
+    assert!(r.is_error);
+    assert_eq!(j.last().entry.reason.as_deref(), Some("needs_write_access"));
+}
+
+#[tokio::test]
+async fn labels_come_only_from_the_profile_s_list() {
+    let j = J::new().await;
+    j.jira.issue("PROD-1", "10001", json!({}));
+    j.start_with(
+        &["10001"],
+        "",
+        LinkedIssues::KeyOnly,
+        labels(&["claude-reviewed", "needs-triage"]),
+    )
+    .await;
+    // One label not allowed: nothing is added.
+    let r = j
+        .call(
+            names::JIRA_ADD_LABELS,
+            json!({"key": "PROD-1", "labels": ["claude-reviewed", "public-roadmap"]}),
+        )
+        .await;
+    assert!(r.is_error);
+    let a = j.last();
+    assert_eq!(a.entry.reason.as_deref(), Some("label_not_allowed"));
+    // The refused label's name isn't logged.
+    assert!(
+        !a.entry
+            .detail
+            .unwrap_or_default()
+            .contains("public-roadmap")
+    );
+    assert!(j.jira.labelled.lock().unwrap().is_empty());
+
+    let r = j
+        .call(
+            names::JIRA_ADD_LABELS,
+            json!({"key": "PROD-1", "labels": ["needs-triage", "claude-reviewed"]}),
+        )
+        .await;
+    assert!(!r.is_error, "{}", r.text);
+    assert_eq!(
+        *j.jira.labelled.lock().unwrap(),
+        [(
+            "PROD-1".to_owned(),
+            vec!["needs-triage".to_owned(), "claude-reviewed".to_owned()]
+        )]
+    );
+    let a = j.last();
+    assert_eq!(
+        a.entry.detail.as_deref(),
+        Some("needs-triage, claude-reviewed")
+    );
+}
+
+#[tokio::test]
+async fn set_labels_can_t_be_saved_with_a_narrowing_search_on_labels() {
+    let j = J::new().await;
+    let p = j.profiles.create().await.unwrap();
+    let scope = |narrow: &str, access: JiraAccess| Services {
+        jira: Some(JiraScope {
+            site: JiraSiteRef {
+                cloud_id: "cloud-1".into(),
+                url: "https://example.atlassian.net".into(),
+            },
+            projects: vec![JiraProjectRef {
+                id: "10001".into(),
+                key: "PROD".into(),
+            }],
+            narrow_jql: narrow.into(),
+            linked: LinkedIssues::KeyOnly,
+            access,
+        }),
+        ..Services::default()
+    };
+    let save = |services| {
+        j.profiles.save(ProfileEdit {
+            id: p.id.clone(),
+            name: "Labels".into(),
+            default_length: SessionLength::Hour,
+            services,
+        })
+    };
+    assert!(
+        save(scope("Labels in (claude)", labels(&["claude"])))
+            .await
+            .is_err()
+    );
+    assert!(save(scope("status != Done", labels(&[]))).await.is_err());
+    assert!(
+        save(scope("status != Done", labels(&["two words"])))
+            .await
+            .is_err()
+    );
+    // With Set labels off, the narrowing search may use labels, and the
+    // list is kept for later.
+    let mut off = labels(&["claude", "claude"]);
+    off.set_labels = false;
+    let saved = save(scope("labels = claude", off)).await.unwrap();
+    assert_eq!(saved.services.jira.unwrap().access.labels, ["claude"]);
+}
+
+#[tokio::test]
+async fn the_live_card_counts_items_read_once_and_refusals() {
+    let j = J::new().await;
+    j.jira.issue("PROD-1", "10001", json!({}));
+    j.jira.issue("SEC-1", "10003", json!({}));
+    j.start(&["10001"], "", LinkedIssues::KeyOnly).await;
+    for _ in 0..2 {
+        let r = j
+            .call(names::JIRA_GET_ISSUE, json!({"key": "PROD-1"}))
+            .await;
+        assert!(!r.is_error, "{}", r.text);
+    }
+    let r = j.call(names::JIRA_GET_ISSUE, json!({"key": "SEC-1"})).await;
+    assert!(r.is_error);
+    // A search doesn't count as reading.
+    *j.jira.search_results.lock().unwrap() = vec![hit("PROD-2", "10001")];
+    j.call(names::JIRA_SEARCH, json!({"jql": ""})).await;
+    let v = j.core.snapshot().session.unwrap();
+    assert_eq!((v.items_read, v.blocked), (1, 1));
+    // A new session starts from nothing.
+    j.sessions.end();
+    let p = j.profiles.get_active(&v.profile_id).await.unwrap();
+    j.sessions.start(&p, SessionLength::Hour).unwrap();
+    let v = j.core.snapshot().session.unwrap();
+    assert_eq!((v.items_read, v.blocked), (0, 0));
 }

@@ -56,6 +56,20 @@ pub struct SessionView {
     pub profile_id: String,
     pub started_at_ms: i64,
     pub ends_at_ms: i64,
+    /// Distinct files and issues Claude has read this session (rework
+    /// handoff 2.1.1): a file read five times counts once.
+    pub items_read: u32,
+    /// Calls Gatehouse refused this session.
+    pub blocked: u32,
+}
+
+/// What Claude has done in one session, for the live card.
+#[derive(Default)]
+struct Tally {
+    /// `<profile id>@<start ms>`, as the gate names a session.
+    session: String,
+    read: std::collections::HashSet<String>,
+    blocked: u32,
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -74,6 +88,7 @@ pub enum SessionError {
 struct Inner {
     active: Option<Session>,
     ended: Option<Ended>,
+    tally: Tally,
 }
 
 pub struct Sessions {
@@ -96,6 +111,7 @@ impl Sessions {
             inner: Mutex::new(Inner {
                 active: None,
                 ended: None,
+                tally: Tally::default(),
             }),
             changed: Notify::new(),
             audit: None,
@@ -241,11 +257,12 @@ impl Sessions {
 
     /// Changes the state, then updates the snapshot if the view changed.
     fn set(&self, f: impl FnOnce(&mut Inner)) {
-        let (before, after, ended) = {
+        let (before, after, ended, counts) = {
             let mut i = self.lock();
             let before = i.active.clone();
             f(&mut i);
-            (before, i.active.clone(), i.ended.clone())
+            let counts = i.active.as_ref().map_or((0, 0), |s| i.tally.counts(s));
+            (before, i.active.clone(), i.ended.clone(), counts)
         };
         if before != after {
             self.log_change(before.as_ref(), after.as_ref(), ended.as_ref());
@@ -253,6 +270,8 @@ impl Sessions {
                 profile_id: s.profile_id,
                 started_at_ms: s.started_at.timestamp_millis(),
                 ends_at_ms: s.ends_at.timestamp_millis(),
+                items_read: counts.0,
+                blocked: counts.1,
             });
             self.core.update(|snap| snap.session = view);
             self.changed.notify_one();
@@ -260,7 +279,58 @@ impl Sessions {
     }
 }
 
+impl Tally {
+    /// (items read, blocked) for `s`: nothing yet if the tally is for
+    /// another session.
+    fn counts(&self, s: &Session) -> (u32, u32) {
+        if self.session == key(s) {
+            (self.read.len() as u32, self.blocked)
+        } else {
+            (0, 0)
+        }
+    }
+}
+
+/// How the gate names a session: `<profile id>@<start ms>`. Saving the live
+/// profile keeps its start, so the tally carries on.
+fn key(s: &Session) -> String {
+    format!("{}@{}", s.profile_id, s.started_at.timestamp_millis())
+}
+
 impl Sessions {
+    /// Counts a call for the live card: the items it read, and whether it
+    /// was refused. Ignored unless `session` is the live one.
+    pub fn note_call(&self, session: &str, read: &[String], blocked: bool) {
+        let counts = {
+            let mut i = self.lock();
+            let Some(s) = i.active.as_ref() else { return };
+            if key(s) != session {
+                return;
+            }
+            if i.tally.session != session {
+                i.tally = Tally {
+                    session: session.to_owned(),
+                    ..Tally::default()
+                };
+            }
+            let before = (i.tally.read.len(), i.tally.blocked);
+            i.tally.read.extend(read.iter().cloned());
+            if blocked {
+                i.tally.blocked += 1;
+            }
+            if before == (i.tally.read.len(), i.tally.blocked) {
+                return;
+            }
+            (i.tally.read.len() as u32, i.tally.blocked)
+        };
+        self.core.update(|snap| {
+            if let Some(v) = snap.session.as_mut() {
+                v.items_read = counts.0;
+                v.blocked = counts.1;
+            }
+        });
+    }
+
     fn log_change(&self, before: Option<&Session>, after: Option<&Session>, ended: Option<&Ended>) {
         let Some(audit) = &self.audit else { return };
         let entry = |event: &str, s: &Session| {

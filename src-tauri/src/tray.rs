@@ -191,6 +191,8 @@ mod tests {
                 profile_id: "p1".into(),
                 started_at_ms: NOW - 60_000,
                 ends_at_ms: NOW + mins * 60_000 + 30_000,
+                items_read: 0,
+                blocked: 0,
             }),
             ..Snapshot::default()
         }

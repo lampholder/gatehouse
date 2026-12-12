@@ -110,8 +110,9 @@ pub(crate) struct Done {
     query: Option<String>,
     /// Memory only: what an edit asked to write.
     sent: Option<String>,
-    /// More about the decision, for the log: a stable code.
-    detail: Option<&'static str>,
+    /// More about the decision, for the log: a stable code, or for Jira
+    /// labels their names (labels aren't content).
+    detail: Option<String>,
 }
 
 impl Done {
@@ -408,13 +409,20 @@ impl Gate {
             file_ids: d.file_ids.clone(),
             counts,
             query_len: d.query_len.map(|n| n as u64),
-            detail: d.detail.map(str::to_owned),
+            detail: d.detail.clone(),
             ..Entry::event("tool_call")
         };
         if let Some(c) = ctx {
             entry = entry
                 .profile(&c.profile.id, &c.profile.name)
                 .version(c.profile.version);
+            // The live card's "N items read · N blocked".
+            let read = d.decision == "allow" && names::READS.contains(&tool);
+            self.sessions.note_call(
+                &c.session,
+                if read { &d.file_ids } else { &[] },
+                d.decision == "deny",
+            );
         }
         self.audit
             .append_with(

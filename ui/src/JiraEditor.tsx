@@ -230,6 +230,6 @@ export function JiraProjectsPane({
 /** Why outsiders write here, or that they don't, in a few words. */
 function why(p: JiraProject, f: JiraFlags | undefined): string {
   if (f?.reasons.length) return f.reasons.join(" · ");
-  if (p.type_key === "service_desk") return "Detected: Jira Service Management project";
+  if (p.type_key === "service_desk") return "Service desk: customers raise issues here";
   return "";
 }

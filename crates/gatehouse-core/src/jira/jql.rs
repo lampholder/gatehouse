@@ -134,6 +134,55 @@ fn order_by_at(chars: &[char], i: usize) -> Option<usize> {
     word(j, "by")
 }
 
+/// Whether `jql` could refer to the labels field, for Set labels (rework
+/// handoff 4.2): with a narrowing search on labels, adding one could pull
+/// an issue into Claude's own reach. Errs on yes: any word or string that
+/// is `labels` in any case counts, even inside a text search, and so does
+/// JQL that can't be read.
+pub fn mentions_labels(jql: &str) -> bool {
+    let chars: Vec<char> = jql.chars().collect();
+    let is = |t: &str| t.trim().eq_ignore_ascii_case("labels");
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '"' || c == '\'' {
+            let mut t = String::new();
+            i += 1;
+            loop {
+                match chars.get(i) {
+                    None => return true,
+                    Some('\\') => {
+                        if let Some(&n) = chars.get(i + 1) {
+                            t.push(n);
+                        }
+                        i += 2;
+                    }
+                    Some(&q) if q == c => break,
+                    Some(&x) => {
+                        t.push(x);
+                        i += 1;
+                    }
+                }
+            }
+            if is(&t) {
+                return true;
+            }
+            i += 1;
+        } else if is_word_char(c) {
+            let start = i;
+            while chars.get(i).is_some_and(|c| is_word_char(*c)) {
+                i += 1;
+            }
+            if is(&chars[start..i].iter().collect::<String>()) {
+                return true;
+            }
+        } else {
+            i += 1;
+        }
+    }
+    false
+}
+
 /// The query Gatehouse sends: Claude's conditions inside the profile's
 /// projects and narrowing search. `project_ids` must not be empty.
 pub fn combine(project_ids: &[String], narrow: &str, claude: &Split) -> String {
@@ -153,6 +202,30 @@ pub fn combine(project_ids: &[String], narrow: &str, claude: &Split) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn labels_are_spotted_however_they_are_written() {
+        for yes in [
+            "labels = x",
+            "status = Done AND LABELS in (a, b)",
+            "\"labels\" = x",
+            "'Labels' = x",
+            "(labels is EMPTY)",
+            "text ~ \"unclosed",
+        ] {
+            assert!(mentions_labels(yes), "{yes}");
+        }
+        for no in [
+            "",
+            "status != Done",
+            "label = x",
+            "summary ~ \"labelsX\"",
+            "mylabels = 1",
+        ] {
+            assert!(!mentions_labels(no), "{no}");
+        }
+    }
+
     use super::*;
 
     fn s(jql: &str) -> Result<Split, JqlError> {

@@ -42,6 +42,9 @@ pub const CALLBACK_PORT: u16 = 51735;
 pub const CALLBACK_PATH: &str = "/callback";
 /// Read-only Jira, who wrote what, and a refresh token.
 pub const SCOPES: &str = "read:jira-work read:jira-user offline_access";
+/// Added, by signing in again, the first time a profile turns on comments
+/// or Set labels: Atlassian has no incremental consent.
+pub const WRITE_SCOPES: &str = "write:jira-work write:servicedesk-request";
 /// Without this there's nothing to read.
 const NEEDED_SCOPE: &str = "read:jira-work";
 const ACCOUNT_FILE: &str = "jira-account.json";
@@ -120,6 +123,9 @@ pub struct JiraAccount {
     pub account_id: String,
     pub name: String,
     pub site: Site,
+    /// Atlassian granted the write scopes: comments and labels can work.
+    #[serde(default)]
+    pub can_write: bool,
 }
 
 impl JiraAccount {
@@ -144,6 +150,7 @@ impl Tokens {
                 name: a.name.clone(),
                 site_url: a.site.url.clone(),
                 site_name: a.site.name.clone(),
+                can_write: a.can_write,
             },
             (Some(a), None) => JiraStatus::NeedsSignIn {
                 name: a.name.clone(),
@@ -226,6 +233,16 @@ impl JiraAuth {
         self.client.is_some()
     }
 
+    /// Whether the signed-in account has the write scopes.
+    pub async fn can_write(&self) -> bool {
+        self.tokens
+            .lock()
+            .await
+            .account
+            .as_ref()
+            .is_some_and(|a| a.can_write)
+    }
+
     /// The signed-in site, if any.
     pub fn site(&self) -> Option<Site> {
         self.site.lock().unwrap_or_else(|e| e.into_inner()).clone()
@@ -258,11 +275,22 @@ impl JiraAuth {
         self.core.update(|s| s.jira = status);
     }
 
-    /// The whole sign-in. A second call cancels the first.
+    /// The whole sign-in, read-only. A second call cancels the first.
     pub async fn sign_in(
         &self,
         open_browser: impl FnOnce(&str) -> Result<(), String>,
     ) -> Result<JiraAccount, JiraAuthError> {
+        self.sign_in_for(false, open_browser).await
+    }
+
+    /// The whole sign-in, asking for the write scopes too if `write`, or
+    /// if they were granted before (so signing in again never loses them).
+    pub async fn sign_in_for(
+        &self,
+        write: bool,
+        open_browser: impl FnOnce(&str) -> Result<(), String>,
+    ) -> Result<JiraAccount, JiraAuthError> {
+        let write = write || self.can_write().await;
         let Some(client) = self.client.clone() else {
             return Err(JiraAuthError::NotConfigured);
         };
@@ -277,7 +305,7 @@ impl JiraAuth {
             s.jira = JiraStatus::SigningIn;
             s.jira_error = None;
         });
-        let result = self.run_sign_in(&client, cancel, open_browser).await;
+        let result = self.run_sign_in(&client, write, cancel, open_browser).await;
         {
             let mut slot = self.lock_sign_in();
             if slot.as_ref().is_some_and(|(n, _)| *n == id) {
@@ -304,6 +332,7 @@ impl JiraAuth {
     async fn run_sign_in(
         &self,
         client: &OAuthClient,
+        write: bool,
         cancel: CancellationToken,
         open_browser: impl FnOnce(&str) -> Result<(), String>,
     ) -> Result<JiraAccount, JiraAuthError> {
@@ -312,7 +341,7 @@ impl JiraAuth {
             .map_err(|_| JiraAuthError::PortTaken)?;
         let redirect_uri = listener.redirect_uri();
         let state = random_state();
-        let url = authorize_url(&self.endpoints, client, &redirect_uri, &state)?;
+        let url = authorize_url(&self.endpoints, client, &redirect_uri, &state, write)?;
         open_browser(&url).map_err(JiraAuthError::Browser)?;
         let code = listener
             .wait_for_code(&state, SIGN_IN_TIMEOUT, cancel.clone())
@@ -340,10 +369,14 @@ impl JiraAuth {
         if cancel.is_cancelled() {
             return Err(JiraAuthError::Cancelled);
         }
+        let granted: Vec<&str> = tokens.scope.split_whitespace().collect();
         let account = JiraAccount {
             account_id,
             name,
             site,
+            can_write: WRITE_SCOPES
+                .split_whitespace()
+                .all(|w| granted.contains(&w)),
         };
 
         let mut t = self.tokens.lock().await;
@@ -621,13 +654,19 @@ pub fn authorize_url(
     client: &OAuthClient,
     redirect_uri: &str,
     state: &str,
+    write: bool,
 ) -> Result<String, JiraAuthError> {
+    let scopes = if write {
+        format!("{SCOPES} {WRITE_SCOPES}")
+    } else {
+        SCOPES.to_owned()
+    };
     let mut url =
         url::Url::parse(&ep.authorize).map_err(|e| JiraAuthError::Local(e.to_string()))?;
     url.query_pairs_mut()
         .append_pair("audience", "api.atlassian.com")
         .append_pair("client_id", &client.client_id)
-        .append_pair("scope", SCOPES)
+        .append_pair("scope", &scopes)
         .append_pair("redirect_uri", redirect_uri)
         .append_pair("state", state)
         .append_pair("response_type", "code")

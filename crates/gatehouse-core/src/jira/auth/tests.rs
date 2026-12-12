@@ -46,6 +46,15 @@ fn browser(
     code: &'static str,
     state: Option<&'static str>,
 ) -> impl FnOnce(&str) -> Result<(), String> {
+    browser_asking(code, state, SCOPES.to_owned())
+}
+
+/// `browser`, expecting the consent page to ask for `scopes`.
+fn browser_asking(
+    code: &'static str,
+    state: Option<&'static str>,
+    scopes: String,
+) -> impl FnOnce(&str) -> Result<(), String> {
     move |url: &str| {
         let q: HashMap<String, String> = url::Url::parse(url)
             .unwrap()
@@ -53,7 +62,7 @@ fn browser(
             .into_owned()
             .collect();
         assert_eq!(q["audience"], "api.atlassian.com");
-        assert_eq!(q["scope"], SCOPES);
+        assert_eq!(q["scope"], scopes);
         assert_eq!(q["prompt"], "consent");
         assert!(q["redirect_uri"].ends_with("/callback"));
         assert!(q["state"].len() >= 40);
@@ -81,7 +90,8 @@ async fn signs_in_finds_the_site_and_survives_a_restart() {
         JiraStatus::SignedIn {
             name: "Ada Lovelace".into(),
             site_url: "https://example.atlassian.net".into(),
-            site_name: "example".into()
+            site_name: "example".into(),
+            can_write: false,
         }
     );
     // The secret went to the token endpoint; the refresh token is in the
@@ -138,6 +148,45 @@ async fn one_site_exactly() {
     });
     let a = auth.sign_in(browser("good-code", None)).await.unwrap();
     assert_eq!(a.site.cloud_id, "one");
+}
+
+#[tokio::test]
+async fn write_access_is_asked_for_only_when_wanted_and_then_kept() {
+    let s = Setup::new().await;
+    let auth = s.auth().await;
+    let all = format!("{SCOPES} {WRITE_SCOPES}");
+    s.fake
+        .behave(|b| b.scope = format!("{SCOPES} {WRITE_SCOPES}"));
+    let a = auth
+        .sign_in_for(true, browser_asking("good-code", None, all.clone()))
+        .await
+        .unwrap();
+    assert!(a.can_write);
+    assert!(auth.can_write().await);
+    assert!(matches!(
+        s.core.snapshot().jira,
+        JiraStatus::SignedIn {
+            can_write: true,
+            ..
+        }
+    ));
+    // Signing in again later asks for them again, so they're never lost;
+    // and after a restart the account still says so.
+    auth.sign_in_for(false, browser_asking("good-code", None, all))
+        .await
+        .unwrap();
+    assert!(s.auth().await.can_write().await);
+    // Atlassian may grant less than asked for.
+    let s = Setup::new().await;
+    let auth = s.auth().await;
+    let a = auth
+        .sign_in_for(
+            true,
+            browser_asking("good-code", None, format!("{SCOPES} {WRITE_SCOPES}")),
+        )
+        .await
+        .unwrap();
+    assert!(!a.can_write);
 }
 
 #[tokio::test]

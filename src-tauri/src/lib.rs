@@ -148,14 +148,15 @@ async fn sign_out(state: tauri::State<'_, AppState>) -> Result<(), String> {
 }
 
 /// Starts Jira sign-in in the system browser and returns straight away;
-/// progress and errors arrive through `status-changed`.
+/// progress and errors arrive through `status-changed`. `write` asks for
+/// permission to comment and add labels too.
 #[tauri::command]
-fn jira_sign_in(app: AppHandle, state: tauri::State<'_, AppState>) {
+fn jira_sign_in(app: AppHandle, state: tauri::State<'_, AppState>, write: Option<bool>) {
     let auth = state.services.jira_auth.clone();
     tauri::async_runtime::spawn(async move {
         let opener = app.clone();
         let result = auth
-            .sign_in(move |url| {
+            .sign_in_for(write.unwrap_or(false), move |url| {
                 opener
                     .opener()
                     .open_url(url, None::<&str>)
@@ -503,6 +504,9 @@ struct JiraFlagsView {
     marked: bool,
     /// The user can mark (or unmark) only what isn't detected or sampled.
     can_mark: bool,
+    /// Why it can't be switched off: `service_desk` or `detected` (by
+    /// sampling). `None` when it can.
+    locked: Option<&'static str>,
     sampled_at: Option<String>,
 }
 
@@ -520,6 +524,13 @@ impl From<&gatehouse_core::jira::outsiders::ProjectFlags> for JiraFlagsView {
             reasons,
             marked: f.marked,
             can_mark: !f.service_desk && !sampled,
+            locked: if f.service_desk {
+                Some("service_desk")
+            } else if sampled {
+                Some("detected")
+            } else {
+                None
+            },
             sampled_at: f.sample.as_ref().map(|s| s.at.to_rfc3339()),
         }
     }

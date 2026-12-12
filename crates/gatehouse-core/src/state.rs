@@ -70,6 +70,8 @@ pub enum JiraStatus {
         name: String,
         site_url: String,
         site_name: String,
+        /// Comments and labels can work: the write scopes were granted.
+        can_write: bool,
     },
     NeedsSignIn {
         name: String,
