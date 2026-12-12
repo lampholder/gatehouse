@@ -255,6 +255,11 @@ pub enum ProfileError {
     Archived,
     #[error("{0}")]
     Invalid(String),
+    /// The risk rating would be red; says which three parts combine.
+    #[error(
+        "Gatehouse can't save a profile rated red. It would combine {0}. Remove one of the three to save it."
+    )]
+    Red(String),
     #[error("Couldn't save profiles.json: {0}")]
     Io(String),
 }

@@ -184,7 +184,7 @@ export function JiraProjectsPane({
                 <span className="gh-tree-name">{p.name}</span>
                 {p.type_key === "service_desk" && (
                   <Badge kind="red">
-                    Customers write here
+                    Outsiders write here
                   </Badge>
                 )}
                 <span className="gh-tree-meta">

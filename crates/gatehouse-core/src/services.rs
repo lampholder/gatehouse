@@ -11,6 +11,7 @@ use crate::gate::Gate;
 use crate::jira::JiraClient;
 use crate::jira::auth::JiraAuth;
 use crate::profiles::ProfileStore;
+use crate::risk::{Level, Rater, Rating};
 use crate::secrets::SecretStore;
 use crate::session::Sessions;
 use crate::settings::{Settings, SettingsStore};
@@ -27,6 +28,7 @@ pub struct Services {
     pub gate: Arc<Gate>,
     pub audit: Arc<AuditLog>,
     pub settings: Arc<SettingsStore>,
+    pub rater: Arc<Rater>,
     /// Where the audit log goes unless the user chose a folder.
     default_audit_dir: Option<PathBuf>,
 }
@@ -79,7 +81,14 @@ impl Services {
             Default::default(),
         ));
         let jira = Arc::new(JiraClient::new(jira_auth.clone()));
+        let outsiders = Arc::new(crate::jira::outsiders::OutsiderStore::load(dir.as_deref()));
         let drive = Arc::new(DriveClient::new(auth.clone()));
+        let rater = Arc::new(Rater::new(
+            core.clone(),
+            drive.clone(),
+            Some(jira.clone()),
+            outsiders,
+        ));
         let settings = Arc::new(SettingsStore::load(dir.as_deref()));
         let audit = Arc::new(open_audit(
             core.clone(),
@@ -110,6 +119,7 @@ impl Services {
             gate,
             audit,
             settings,
+            rater,
             default_audit_dir,
         }
     }
@@ -166,6 +176,81 @@ impl Services {
         self.jira_auth.load().await;
         tokio::spawn(audit_sign_ins(self.core.clone(), self.audit.clone()));
         tokio::spawn(watch_sessions(self.core.clone(), self.gate.clone()));
+        tokio::spawn(watch_ratings(
+            self.rater.clone(),
+            self.profiles.clone(),
+            self.sessions.clone(),
+        ));
+    }
+
+    /// A profile's rating, looking up what isn't known yet.
+    pub async fn rate(&self, services: &crate::profiles::Services) -> Rating {
+        self.rater.rate(services).await
+    }
+
+    /// Every profile's rating from what's known, by profile id, for lists.
+    pub async fn ratings(&self) -> std::collections::HashMap<String, Rating> {
+        self.profiles
+            .list()
+            .await
+            .profiles
+            .iter()
+            .map(|p| (p.id.clone(), self.rater.rate_cached(&p.services)))
+            .collect()
+    }
+
+    /// Starts a session on `profile_id`, unless it's archived or rated red.
+    pub async fn start_session(
+        &self,
+        profile_id: &str,
+        length: crate::profiles::SessionLength,
+    ) -> Result<(), String> {
+        let profile = self
+            .profiles
+            .get_active(profile_id)
+            .await
+            .ok_or("That profile is archived, or doesn't exist any more.")?;
+        let rating = self.rater.rate(&profile.services).await;
+        if rating.level == Level::Red {
+            return Err(format!(
+                "Gatehouse can't start a profile rated red. It combines {}.",
+                rating.words()
+            ));
+        }
+        self.sessions
+            .start(&profile, length)
+            .map_err(|e| e.to_string())?;
+        self.gate.session_changed();
+        Ok(())
+    }
+
+    /// The user marks a Jira project as one where outsiders write, or undoes
+    /// it. A live profile that's red because of it ends.
+    pub async fn mark_jira_outsiders(
+        &self,
+        cloud_id: &str,
+        project_id: &str,
+        marked: bool,
+    ) -> Result<crate::jira::outsiders::ProjectFlags, String> {
+        let flags = self
+            .rater
+            .mark(cloud_id, project_id, marked)
+            .await
+            .map_err(|e| format!("Couldn't save that ({e})."))?;
+        end_if_red(&self.rater, &self.profiles, &self.sessions).await;
+        Ok(flags)
+    }
+
+    /// Refuses `services` if they'd be rated red.
+    async fn refuse_red(
+        &self,
+        services: &crate::profiles::Services,
+    ) -> Result<(), crate::profiles::ProfileError> {
+        let rating = self.rater.rate(services).await;
+        if rating.level == Level::Red {
+            return Err(crate::profiles::ProfileError::Red(rating.words()));
+        }
+        Ok(())
     }
 
     /// Saves a profile. If that made a new version, logs it and applies it
@@ -174,7 +259,12 @@ impl Services {
         &self,
         edit: crate::profiles::ProfileEdit,
     ) -> Result<crate::profiles::Profile, crate::profiles::ProfileError> {
-        let before = self.profiles.get(&edit.id).await.map(|p| p.version);
+        let current = self.profiles.get(&edit.id).await;
+        let before = current.as_ref().map(|p| p.version);
+        // Only a change of access is rated: a rename always saves.
+        if current.is_none_or(|p| p.services != edit.services) {
+            self.refuse_red(&edit.services).await?;
+        }
         let saved = self.profiles.save(edit).await?;
         self.apply_saved(before, &saved, None);
         Ok(saved)
@@ -187,6 +277,14 @@ impl Services {
         version: u32,
     ) -> Result<crate::profiles::Profile, crate::profiles::ProfileError> {
         let before = self.profiles.get(id).await.map(|p| p.version);
+        let old = self
+            .profiles
+            .history(id)
+            .await
+            .into_iter()
+            .find(|p| p.version == version)
+            .ok_or(crate::profiles::ProfileError::NoSuchVersion)?;
+        self.refuse_red(&old.services).await?;
         let saved = self.profiles.restore(id, version).await?;
         self.apply_saved(before, &saved, Some(format!("restored_v{version}")));
         Ok(saved)
@@ -295,6 +393,44 @@ fn open_audit(
 
 /// Whenever the live session ends, expires or switches profile, changes
 /// still waiting for an answer are refused (they were asked for under it).
+/// How often Jira projects' outsider flags are checked for staleness.
+const RATING_CHECK: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+/// Keeps outsider flags fresh, and ends a live session whose profile turns
+/// red (Jira handoff 5).
+async fn watch_ratings(rater: Arc<Rater>, profiles: Arc<ProfileStore>, sessions: Arc<Sessions>) {
+    // Let sign-in restore first.
+    tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+    loop {
+        let scopes: Vec<crate::profiles::Services> = profiles
+            .list()
+            .await
+            .profiles
+            .into_iter()
+            .filter(|p| !p.archived)
+            .map(|p| p.services)
+            .collect();
+        if rater.refresh(scopes.iter()).await {
+            end_if_red(&rater, &profiles, &sessions).await;
+        }
+        tokio::time::sleep(RATING_CHECK).await;
+    }
+}
+
+/// Ends the live session if its profile is rated red now.
+async fn end_if_red(rater: &Rater, profiles: &ProfileStore, sessions: &Sessions) {
+    let Some(live) = sessions.current() else {
+        return;
+    };
+    let Some(p) = profiles.get(&live.profile_id).await else {
+        return;
+    };
+    if rater.rate(&p.services).await.level == Level::Red {
+        tracing::warn!("the live profile is rated red now; ending its session");
+        sessions.profile_rated_red(&p.id);
+    }
+}
+
 async fn watch_sessions(core: Core, gate: Arc<Gate>) {
     let key = |s: &crate::state::Snapshot| {
         s.session
@@ -435,6 +571,64 @@ mod tests {
         assert_eq!(saves(&s)[0], (Some(3), Some("restored_v1".into())));
         assert_eq!(s.sessions.current().unwrap().profile_version, 3);
         assert!(v2.services.drive.access.edits);
+    }
+
+    fn included_folder() -> crate::policy::Rule {
+        crate::policy::Rule {
+            id: "r-1".into(),
+            target_id: "f-1".into(),
+            target_kind: crate::policy::TargetKind::Folder,
+            effect: crate::policy::Effect::Include,
+            display_path: "Folder".into(),
+            drive_id: None,
+            ancestor_ids: vec![],
+            via_shortcut: false,
+        }
+    }
+
+    #[tokio::test]
+    async fn red_profiles_can_t_be_saved_restored_or_started() {
+        let tmp = tempfile::tempdir().unwrap();
+        let s = services(&tmp.path().join("app"), &tmp.path().join("Logs")).await;
+        let p = s.profiles.create().await.unwrap();
+        let edit = |edits: bool, name: &str| crate::profiles::ProfileEdit {
+            id: p.id.clone(),
+            name: name.into(),
+            default_length: p.default_length,
+            services: crate::profiles::Services::drive_only(vec![included_folder()], edits, true),
+        };
+        // Signed out of Google, the folder's owner can't be checked, so it
+        // counts as untrusted content: read-only is amber, edits make red.
+        let amber = s.save_profile(edit(false, "Amber")).await.unwrap();
+        assert_eq!(s.rate(&amber.services).await.level, Level::Amber);
+        let r = s.save_profile(edit(true, "Amber")).await;
+        assert!(
+            matches!(&r, Err(crate::profiles::ProfileError::Red(w)) if w.contains("external communication (Drive edits)")),
+            "{r:?}"
+        );
+        assert_eq!(s.profiles.get(&p.id).await.unwrap().version, amber.version);
+
+        // A profile already red (saved before the rating existed, say) can
+        // still be renamed, but not started, and its red versions can't be
+        // restored.
+        let red = s.profiles.save(edit(true, "Amber")).await.unwrap();
+        let renamed = s.save_profile(edit(true, "Renamed")).await.unwrap();
+        assert_eq!(renamed.name, "Renamed");
+        let r = s
+            .start_session(&p.id, crate::profiles::SessionLength::Hour)
+            .await;
+        assert!(r.unwrap_err().contains("can't start a profile rated red"));
+        assert!(s.sessions.current().is_none());
+        let back = s.save_profile(edit(false, "Renamed")).await.unwrap();
+        assert!(matches!(
+            s.restore_profile(&p.id, red.version).await,
+            Err(crate::profiles::ProfileError::Red(_))
+        ));
+        s.start_session(&p.id, crate::profiles::SessionLength::Hour)
+            .await
+            .unwrap();
+        assert_eq!(s.sessions.current().unwrap().profile_version, back.version);
+        assert_eq!(s.ratings().await[&p.id].level, Level::Amber);
     }
 
     #[tokio::test]

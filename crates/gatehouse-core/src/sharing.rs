@@ -49,17 +49,18 @@ pub fn organisation(user_email: &str) -> Option<String> {
     (!PERSONAL.contains(&domain.as_str())).then_some(domain)
 }
 
+/// Whether `email` is the user or in the user's organisation.
+pub fn is_inside(email: &str, user_email: &str) -> bool {
+    let email = email.to_ascii_lowercase();
+    email == user_email.to_ascii_lowercase()
+        || organisation(user_email)
+            .is_some_and(|o| email.rsplit_once('@').is_some_and(|(_, d)| d == o))
+}
+
 /// The first way `perms` reach outside, if any.
 pub fn exposure(perms: &[Permission], user_email: &str) -> Option<Exposure> {
     let org = organisation(user_email);
-    let me = user_email.to_ascii_lowercase();
-    let inside = |email: &str| {
-        let email = email.to_ascii_lowercase();
-        email == me
-            || org
-                .as_deref()
-                .is_some_and(|o| email.rsplit_once('@').is_some_and(|(_, d)| d == o))
-    };
+    let inside = |email: &str| is_inside(email, user_email);
     for p in perms.iter().filter(|p| !p.deleted) {
         match p.kind.as_str() {
             "anyone" => return Some(Exposure::Anyone),
@@ -99,6 +100,16 @@ mod tests {
             domain: Some(d.into()),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn who_is_inside() {
+        assert!(is_inside("Me@Example.com", "me@example.com"));
+        assert!(is_inside("colleague@example.com", "me@example.com"));
+        assert!(!is_inside("someone@other.org", "me@example.com"));
+        // A personal account has no organisation: only the user is inside.
+        assert!(is_inside("me@gmail.com", "me@gmail.com"));
+        assert!(!is_inside("friend@gmail.com", "me@gmail.com"));
     }
 
     #[test]

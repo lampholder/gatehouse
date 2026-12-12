@@ -8,6 +8,7 @@
 pub mod adf;
 pub mod auth;
 pub mod jql;
+pub mod outsiders;
 
 #[cfg(test)]
 pub mod fake;

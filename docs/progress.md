@@ -828,3 +828,37 @@ reconnects; this client didn't act on it.
   profile (Jira Test), so this call is refused. Call gatehouse_status…".
   Reason `service_not_in_profile`. Drive counts as included when the
   profile has at least one include rule; Jira when it has a project.
+
+## Unreleased: J3 core, the risk rating (rework, step one)
+
+The rating the rework's trifecta panel shows (`JIRA-HANDOFF.md` sections
+5 and 6, with `REWORK-HANDOFF.md`'s names for the parts). Core only; the
+panel comes with R1.
+
+- **Rating** (`risk.rs`). Three parts across all services: private data
+  (any Drive include rule, any Jira project), untrusted content (an
+  explicitly included Drive item owned outside the organisation, a Jira
+  project where outsiders write) and external communication (Drive edits;
+  Jira comments join in J4). 0–1 green, 2 amber, 3 red. Each present part
+  has reasons, tagged by service, for the panel and the service cards.
+  What can't be checked counts as present, saying so ("couldn't check who
+  owns 2 Drive items").
+- **Drive owners.** `owners(emailAddress)` joins the file projection (never
+  shown to Claude). Owners inside the user's organisation (or the user,
+  on a personal account) are inside; items in a shared drive count as
+  inside, since Drive gives them no owner. Looked up once per account and
+  item while the app runs.
+- **Jira outsider flags** (`jira/outsiders.rs`, `jira-projects.json`, per
+  site and project): detected (a service desk), sampled (customer or
+  integration among the reporters and creators of the 50 most recently
+  updated issues, or the comment authors on the newest 20; one search per
+  project) and marked by the user. A project is sampled when first rated
+  and again when its sample is a day old; the check runs hourly.
+- **Enforced.** A save that changes access, or a restore, is refused if the
+  result would be red; a rename always saves. A red profile can't be
+  started. When a flag change makes the live profile red, its session ends
+  (`session_end`, `rated_red`).
+- **Commands** for the window: `profile_ratings` (known facts only, for
+  lists), `rate_services` (looks up what's missing, for the editor),
+  `jira_project_flags` and `jira_mark_outsiders`.
+- Jira's badge reads "Outsiders write here".

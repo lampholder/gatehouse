@@ -152,6 +152,14 @@ impl FakeDrive {
         d
     }
 
+    /// `id` is owned by `email`.
+    pub fn owned_by(mut self, id: &str, email: &str) -> Self {
+        self.files.get_mut().unwrap().get_mut(id).unwrap().owners = vec![crate::drive::Owner {
+            email_address: Some(email.into()),
+        }];
+        self
+    }
+
     pub fn trash(mut self, id: &str) -> Self {
         self.files.get_mut().unwrap().get_mut(id).unwrap().trashed = true;
         self

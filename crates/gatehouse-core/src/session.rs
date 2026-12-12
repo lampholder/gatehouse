@@ -39,6 +39,9 @@ pub enum EndReason {
     EndedByUser,
     /// Its profile was archived (or, before archiving, deleted).
     ProfileArchived,
+    /// Its profile's risk rating turned red (a Jira project's outsider
+    /// flag changed, say).
+    RatedRed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -161,6 +164,14 @@ impl Sessions {
         }
     }
 
+    /// Ends the session if `profile_id` is the live one: it's rated red now.
+    pub fn profile_rated_red(&self, profile_id: &str) {
+        let live = self.current().is_some_and(|s| s.profile_id == profile_id);
+        if live {
+            self.end_with(EndReason::RatedRed);
+        }
+    }
+
     /// Keeps the name shown in stamps up to date after a rename.
     pub fn profile_saved(&self, profile: &Profile) {
         self.set(|i| {
@@ -273,6 +284,7 @@ impl Sessions {
                     Some(EndReason::ProfileArchived) => {
                         entry("session_end", a).detail("profile_archived")
                     }
+                    Some(EndReason::RatedRed) => entry("session_end", a).detail("rated_red"),
                     _ => entry("session_end", a).detail("ended_by_user"),
                 };
                 audit.note(e);

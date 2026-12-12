@@ -94,6 +94,7 @@ const ENDED: Record<string, string> = {
   ended_by_user: "ended in Gatehouse",
   profile_deleted: "its profile was deleted",
   profile_archived: "its profile was archived",
+  rated_red: "its profile was rated red",
 };
 
 function lengthPhrase(code: string | null): string {

@@ -446,24 +446,98 @@ fn editor_remove_rule(rules: Vec<Rule>, rule_id: String) -> Vec<Rule> {
 
 // -- Sessions (spec 7.1) -----------------------------------------------------
 
-/// Starts `profile_id` for `length`, replacing any live session.
+/// Starts `profile_id` for `length`, replacing any live session, unless
+/// it's rated red.
 #[tauri::command]
 async fn start_session(
     state: tauri::State<'_, AppState>,
     profile_id: String,
     length: SessionLength,
 ) -> Result<(), String> {
-    let s = &state.services;
-    let profile = s
-        .profiles
-        .get_active(&profile_id)
-        .await
-        .ok_or("That profile is archived, or doesn't exist any more.")?;
-    s.sessions
-        .start(&profile, length)
-        .map_err(|e| e.to_string())?;
-    s.gate.session_changed();
-    Ok(())
+    state.services.start_session(&profile_id, length).await
+}
+
+// -- Risk rating (Jira handoff 6) --------------------------------------------
+
+/// Every profile's rating from what's already known, by profile id.
+#[tauri::command]
+async fn profile_ratings(
+    state: tauri::State<'_, AppState>,
+) -> Result<std::collections::HashMap<String, gatehouse_core::risk::Rating>, String> {
+    Ok(state.services.ratings().await)
+}
+
+/// The rating `services` would have, looking up what isn't known yet: for
+/// the editor, before saving.
+#[tauri::command]
+async fn rate_services(
+    state: tauri::State<'_, AppState>,
+    services: gatehouse_core::profiles::Services,
+) -> Result<gatehouse_core::risk::Rating, String> {
+    Ok(state.services.rate(&services).await)
+}
+
+/// What Gatehouse knows about who writes in these projects, by id.
+#[tauri::command]
+fn jira_project_flags(
+    state: tauri::State<'_, AppState>,
+    cloud_id: String,
+    project_ids: Vec<String>,
+) -> std::collections::HashMap<String, JiraFlagsView> {
+    let store = state.services.rater.outsiders();
+    project_ids
+        .into_iter()
+        .filter_map(|id| {
+            let f = store.get(&cloud_id, &id)?;
+            Some((id, JiraFlagsView::from(&f)))
+        })
+        .collect()
+}
+
+#[derive(Serialize)]
+struct JiraFlagsView {
+    outsiders: bool,
+    /// Why outsiders write here, or why not ("No customer or integration
+    /// authors in the last 50 issues").
+    reasons: Vec<String>,
+    marked: bool,
+    /// The user can mark (or unmark) only what isn't detected or sampled.
+    can_mark: bool,
+    sampled_at: Option<String>,
+}
+
+impl From<&gatehouse_core::jira::outsiders::ProjectFlags> for JiraFlagsView {
+    fn from(f: &gatehouse_core::jira::outsiders::ProjectFlags) -> Self {
+        let mut reasons = f.reasons();
+        if reasons.is_empty()
+            && let Some(s) = &f.sample
+        {
+            reasons.push(s.reason.clone());
+        }
+        let sampled = f.sample.as_ref().is_some_and(|s| s.outsiders);
+        Self {
+            outsiders: f.outsiders(),
+            reasons,
+            marked: f.marked,
+            can_mark: !f.service_desk && !sampled,
+            sampled_at: f.sample.as_ref().map(|s| s.at.to_rfc3339()),
+        }
+    }
+}
+
+/// Marks a Jira project as one where outsiders write, or undoes the mark.
+#[tauri::command]
+async fn jira_mark_outsiders(
+    state: tauri::State<'_, AppState>,
+    cloud_id: String,
+    project_id: String,
+    marked: bool,
+) -> Result<JiraFlagsView, String> {
+    let f = state
+        .services
+        .mark_jira_outsiders(&cloud_id, &project_id, marked)
+        .await?;
+    Ok(JiraFlagsView::from(&f))
 }
 
 #[tauri::command]
@@ -888,6 +962,10 @@ pub fn run() {
             editor_toggle,
             editor_remove_rule,
             start_session,
+            profile_ratings,
+            rate_services,
+            jira_project_flags,
+            jira_mark_outsiders,
             extend_session,
             end_session,
             open_main,

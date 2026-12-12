@@ -21,6 +21,7 @@ pub mod mcp_server;
 pub mod policy;
 pub mod profiles;
 pub mod resolve;
+pub mod risk;
 pub mod secrets;
 pub mod services;
 pub mod session;
