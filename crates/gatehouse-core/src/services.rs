@@ -83,12 +83,10 @@ impl Services {
         let jira = Arc::new(JiraClient::new(jira_auth.clone()));
         let outsiders = Arc::new(crate::jira::outsiders::OutsiderStore::load(dir.as_deref()));
         let drive = Arc::new(DriveClient::new(auth.clone()));
-        let rater = Arc::new(Rater::new(
-            core.clone(),
-            drive.clone(),
-            Some(jira.clone()),
-            outsiders,
-        ));
+        let rater = Arc::new(
+            Rater::new(core.clone(), drive.clone(), Some(jira.clone()), outsiders)
+                .with_owners_in(dir.as_deref()),
+        );
         let settings = Arc::new(SettingsStore::load(dir.as_deref()));
         let audit = Arc::new(open_audit(
             core.clone(),
@@ -197,15 +195,16 @@ impl Services {
         self.rater.rate_with_marks(services, marks).await
     }
 
-    /// Every profile's rating from what's known, by profile id, for lists.
+    /// Every profile's rating, by profile id, for lists: the same rating as
+    /// its page, so the two never disagree. What's been looked up before
+    /// isn't looked up again.
     pub async fn ratings(&self) -> std::collections::HashMap<String, Rating> {
-        self.profiles
-            .list()
-            .await
-            .profiles
-            .iter()
-            .map(|p| (p.id.clone(), self.rater.rate_cached(&p.services)))
-            .collect()
+        let mut out = std::collections::HashMap::new();
+        for p in self.profiles.list().await.profiles {
+            let r = self.rater.rate(&p.services).await;
+            out.insert(p.id, r);
+        }
+        out
     }
 
     /// Starts a session on `profile_id`, unless it's archived or rated red.

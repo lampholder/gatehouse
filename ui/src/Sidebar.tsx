@@ -69,7 +69,9 @@ export function Sidebar({
           <span className="gh-profile-sub">
             {servicesLine(p.services)}
             {canLine(p.services) && ` · ${canLine(p.services)}`}
-            {r && !p.archived && <RatingPill level={r.level} />}
+            {/* Only Red: it can't be started. Green and Amber are on the
+                profile page, the only place a profile starts. */}
+            {r?.level === "red" && !p.archived && <RatingPill level="red" />}
           </span>
         </span>
         {live && <span className="gh-status-tag gh-status-tag--live">Live</span>}

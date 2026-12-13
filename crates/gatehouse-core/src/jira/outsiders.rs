@@ -7,8 +7,9 @@
 //! - **Detected:** it's a Jira Service Management project. Can't be undone.
 //! - **Sampled:** among the reporters and creators of its 50 most recently
 //!   updated issues, and the comment authors on the 20 newest of those, at
-//!   least one is a customer or an integration. Clears itself when a later
-//!   sample is clean. Guests and partners with ordinary Atlassian accounts
+//!   least one is a customer or an integration. Sampled at most once a day,
+//!   and sticky: a later clean sample never clears it, so a rating never
+//!   drops by itself. Guests and partners with ordinary Atlassian accounts
 //!   look like colleagues here; that's what the manual mark is for.
 //! - **Marked:** the user said so. Only the user can undo it.
 

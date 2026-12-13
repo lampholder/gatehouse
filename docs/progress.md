@@ -1006,3 +1006,27 @@ outsiders write (Q4); the outsider switch stays on the Jira edit screen
   Before step 1, the Atlassian app needs `write:jira-work` and
   `write:servicedesk-request` in the developer console, and "Give
   permission" on the Jira edit screen.
+
+## Unreleased: rework follow-ups
+
+- **Ratings no longer change by themselves.** Two causes:
+  - The sidebar rated from cached facts only, and Drive owners were cached
+    in memory only. After a restart every owner was unknown (which counts
+    as untrusted content) until a profile page looked it up, so pills
+    dropped as you clicked around. Owners are now kept in
+    `drive-owners.json` and looked up once, and the list uses the same
+    rating as the page.
+  - A project's daily re-sample of 50 issues could clear "outsiders write
+    here", and its service desk type was read afresh each time. Detection
+    now only ever adds: at most one sample a day per project, a clean
+    sample keeps an earlier outsider finding (only its time moves), and a
+    service desk stays one.
+  - Still possible: a Drive owner lookup that fails counts as untrusted
+    until one succeeds. Failures aren't stored.
+- **Trifecta panel:** each part shows its dot and name only; the reason is
+  a tooltip (and read out to screen readers). The rule between the word
+  and the parts is in the rating's colour.
+- **Sidebar:** no Green or Amber pills. A Red profile still shows "Red".
+- Popup corners: the menu bar popup's window is transparent, so the card's
+  rounded corners show. Profile page: Services sits 12px under its
+  heading like the trifecta, whether "Add a service" shows or not.

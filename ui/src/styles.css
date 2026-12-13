@@ -1529,6 +1529,8 @@ body {
   background: var(--cpd-color-bg-success-subtle);
   --gh-level: var(--cpd-color-icon-success-primary);
   --gh-level-text: var(--cpd-color-text-success-primary);
+  /* The rule between the word and the parts, in the rating's colour. */
+  --gh-divider: color-mix(in srgb, var(--cpd-color-icon-success-primary) 30%, transparent);
 }
 
 .gh-trifecta--amber {
@@ -1536,6 +1538,7 @@ body {
   background: var(--gh-amber-tint);
   --gh-level: var(--gh-amber-stroke);
   --gh-level-text: var(--gh-amber-text);
+  --gh-divider: color-mix(in srgb, var(--gh-amber-stroke) 35%, transparent);
 }
 
 .gh-trifecta--red {
@@ -1543,11 +1546,13 @@ body {
   background: var(--cpd-color-bg-critical-subtle);
   --gh-level: var(--cpd-color-icon-critical-primary);
   --gh-level-text: var(--cpd-color-text-critical-primary);
+  --gh-divider: color-mix(in srgb, var(--cpd-color-icon-critical-primary) 30%, transparent);
 }
 
 .gh-trifecta--pending {
   border-color: var(--cpd-color-separator-primary);
   background: none;
+  --gh-divider: var(--cpd-color-separator-primary);
   --gh-level-text: var(--cpd-color-text-secondary);
 }
 
@@ -1562,7 +1567,7 @@ body {
   flex: 1 1 280px;
   margin: 0;
   padding: 0 0 0 var(--cpd-space-5x);
-  border-left: 1px solid var(--cpd-color-separator-primary);
+  border-left: 1px solid var(--gh-divider);
   list-style: none;
   display: flex;
   flex-direction: column;
@@ -1603,10 +1608,6 @@ body {
   font: var(--cpd-font-body-md-semibold);
 }
 
-.gh-part-why {
-  font: var(--cpd-font-body-sm-regular);
-  color: var(--cpd-color-text-secondary);
-}
 
 .gh-yesno {
   display: inline-flex;
