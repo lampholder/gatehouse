@@ -1498,7 +1498,9 @@ body {
 }
 
 /* The trifecta panel (rework handoff 3): the rating word is the headline. */
-.gh-trifecta-section {
+/* A profile page section: its heading, then its content, 12px apart. */
+.gh-trifecta-section,
+.gh-psection {
   display: flex;
   flex-direction: column;
   gap: var(--cpd-space-3x);
@@ -1668,7 +1670,11 @@ body {
 }
 
 /* Service cards */
+/* As tall as the heading alone, like the trifecta's, so the cards start
+ * the same distance below it. "Add a service" is centred on the heading
+ * and overflows the row a little rather than making it taller. */
 .gh-services-head {
+  height: 24px;
   display: flex;
   align-items: center;
   justify-content: space-between;
