@@ -2191,6 +2191,17 @@ body {
   border-radius: 14px;
 }
 
+/* The popup's window is transparent, so only the card shows, corners and
+ * all. The card's gradient fades to nothing, so it gets a solid base. */
+html.gh-tray-root,
+html.gh-tray-root body {
+  background: transparent;
+}
+
+.gh-tray > .gh-lc:not(.gh-lc--idle) {
+  background: var(--cpd-color-gradient-subtle-linear), var(--cpd-color-bg-canvas-default);
+}
+
 /* "What Claude can do": a settings list (rework handoff 4.1, 4.2). */
 .gh-caps {
   margin: 0;
