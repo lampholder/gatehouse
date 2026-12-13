@@ -110,8 +110,11 @@ pub(crate) struct Done {
     query: Option<String>,
     /// Memory only: what an edit asked to write.
     sent: Option<String>,
-    /// More about the decision, for the log: a stable code.
-    detail: Option<&'static str>,
+    /// More about the decision, for the log: a stable code, or for Jira
+    /// labels their names (labels aren't content).
+    detail: Option<String>,
+    /// Jira: the projects of the issues in `file_ids`.
+    project_ids: Vec<String>,
 }
 
 impl Done {
@@ -140,6 +143,7 @@ impl Done {
             query: None,
             sent: None,
             detail: None,
+            project_ids: Vec::new(),
         }
     }
 
@@ -161,6 +165,7 @@ impl Done {
             query: None,
             sent: None,
             detail: None,
+            project_ids: Vec::new(),
         }
     }
 
@@ -314,7 +319,13 @@ impl Gate {
                 } else {
                     match service.connected() {
                         Err(d) => d,
-                        Ok(()) => service.call(&ctx, tool, args).await,
+                        Ok(()) => {
+                            let flight = self.core.call_started();
+                            let done = service.call(&ctx, tool, args).await;
+                            let allowed = matches!(done.decision, "allow" | "filtered");
+                            flight.finish(allowed, names::is_write(tool));
+                            done
+                        }
                     }
                 };
                 (done, Some(ctx))
@@ -408,13 +419,22 @@ impl Gate {
             file_ids: d.file_ids.clone(),
             counts,
             query_len: d.query_len.map(|n| n as u64),
-            detail: d.detail.map(str::to_owned),
+            detail: d.detail.clone(),
+            service: names::service_of(tool).map(str::to_owned),
+            project_ids: d.project_ids.clone(),
             ..Entry::event("tool_call")
         };
         if let Some(c) = ctx {
             entry = entry
                 .profile(&c.profile.id, &c.profile.name)
                 .version(c.profile.version);
+            // The live card's "N items read · N blocked".
+            let read = d.decision == "allow" && names::READS.contains(&tool);
+            self.sessions.note_call(
+                &c.session,
+                if read { &d.file_ids } else { &[] },
+                d.decision == "deny",
+            );
         }
         self.audit
             .append_with(

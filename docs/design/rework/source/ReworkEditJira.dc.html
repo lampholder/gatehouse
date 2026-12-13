@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Gatehouse: edit Jira access (rework)</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/compound/styles.css">
+<link rel="stylesheet" href="ds/compound/components/bundle.css">
+<script src="ds/compound/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+.cardlink::after{content:"";position:absolute;inset:0;border-radius:12px}
+[data-theme="light"]{--gh-tint-info:var(--cpd-color-bg-info-subtle);--gh-tint-critical:var(--cpd-color-bg-critical-subtle);--gh-tint-success:var(--cpd-color-bg-success-subtle);--gh-amber-stroke:var(--cpd-color-orange-700);--gh-amber-tint:color-mix(in srgb,var(--cpd-color-orange-300) 40%,var(--cpd-color-bg-canvas-default));--gh-amber-border:var(--cpd-color-orange-700);--gh-amber-chip:var(--cpd-color-orange-300)}
+[data-theme="dark"]{--gh-tint-info:color-mix(in srgb,var(--cpd-color-bg-info-subtle) 45%,var(--cpd-color-bg-canvas-default));--gh-tint-critical:color-mix(in srgb,var(--cpd-color-bg-critical-subtle) 45%,var(--cpd-color-bg-canvas-default));--gh-tint-success:color-mix(in srgb,var(--cpd-color-bg-success-subtle) 70%,var(--cpd-color-bg-canvas-default));--gh-amber-stroke:var(--cpd-color-orange-1100);--gh-amber-tint:color-mix(in srgb,var(--cpd-color-orange-1100) 8%,var(--cpd-color-bg-canvas-default));--gh-amber-border:color-mix(in srgb,var(--cpd-color-orange-1100) 55%,transparent);--gh-amber-chip:color-mix(in srgb,var(--cpd-color-orange-1100) 18%,var(--cpd-color-bg-canvas-default))}
+body{margin:0;background:var(--cpd-color-bg-canvas-default)}
+a{color:var(--cpd-color-text-link-external)}a:hover{color:var(--cpd-color-blue-1200)}
+.ic{display:inline-block;flex:none;width:20px;height:20px;background-color:currentColor;-webkit-mask-position:center;mask-position:center;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-size:contain;mask-size:contain}
+.i-lock{-webkit-mask-image:url(ds/compound/assets/icons/lock.svg);mask-image:url(ds/compound/assets/icons/lock.svg)}
+.i-search{-webkit-mask-image:url(ds/compound/assets/icons/search.svg);mask-image:url(ds/compound/assets/icons/search.svg)}
+.i-check{-webkit-mask-image:url(ds/compound/assets/icons/check.svg);mask-image:url(ds/compound/assets/icons/check.svg)}
+.i-close{-webkit-mask-image:url(ds/compound/assets/icons/close.svg);mask-image:url(ds/compound/assets/icons/close.svg)}
+.i-chevron-down{-webkit-mask-image:url(ds/compound/assets/icons/chevron-down.svg);mask-image:url(ds/compound/assets/icons/chevron-down.svg)}
+.i-chevron-right{-webkit-mask-image:url(ds/compound/assets/icons/chevron-right.svg);mask-image:url(ds/compound/assets/icons/chevron-right.svg)}
+.i-info{-webkit-mask-image:url(ds/compound/assets/icons/info.svg);mask-image:url(ds/compound/assets/icons/info.svg)}
+.i-settings{-webkit-mask-image:url(ds/compound/assets/icons/settings.svg);mask-image:url(ds/compound/assets/icons/settings.svg)}
+.i-plus{-webkit-mask-image:url(ds/compound/assets/icons/plus.svg);mask-image:url(ds/compound/assets/icons/plus.svg)}
+.i-link{-webkit-mask-image:url(ds/compound/assets/icons/link.svg);mask-image:url(ds/compound/assets/icons/link.svg)}
+.i-overflow{-webkit-mask-image:url(ds/compound/assets/icons/overflow-horizontal.svg);mask-image:url(ds/compound/assets/icons/overflow-horizontal.svg)}
+.i-user{-webkit-mask-image:url(ds/compound/assets/icons/user-profile.svg);mask-image:url(ds/compound/assets/icons/user-profile.svg)}
+.i-error{-webkit-mask-image:url(ds/compound/assets/icons/error.svg);mask-image:url(ds/compound/assets/icons/error.svg)}
+.i-none{background-color:transparent}
+.i-dash{-webkit-mask-image:none;mask-image:none;width:10px !important;height:2px !important;border-radius:1px}
+.hov:hover{background:var(--cpd-color-bg-action-secondary-hovered) !important}
+.navlink{text-decoration:none;color:var(--cpd-color-text-primary)}
+.navlink:hover{color:var(--cpd-color-text-primary);background:var(--cpd-color-bg-subtle-secondary)}
+.mono{font-family:var(--font-mono)}
+</style>
+</helmet>
+<div data-theme="{{theme}}" style="color-scheme: {{theme}}; min-height: 1340px; display: flex; flex-wrap: wrap; font-family: var(--font-sans); color: var(--cpd-color-text-primary); background: var(--cpd-color-bg-canvas-default)"><nav aria-label="Gatehouse" style="flex: 1 1 280px; box-sizing: border-box; padding: 28px 14px 20px; display: flex; flex-direction: column; gap: 18px; border-right: 1px solid var(--cpd-color-separator-primary); background: var(--cpd-color-gray-100)">
+    <div style="display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 0 6px">
+      <span style="flex: none; width: 40px; height: 40px; border-radius: 10px; background: var(--cpd-color-bg-accent-rest); color: var(--cpd-color-icon-on-solid-primary); display: flex; align-items: center; justify-content: center"><svg width="26" height="26" viewBox="0 0 18 18" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M2 16.5V3h2.5v3h3.25V3h2.5v3h3.25V3H16v13.5ZM6.5 16.5V11a2.5 2.5 0 0 1 5 0v5.5Z"></path></svg></span>
+      <span style="font: var(--cpd-font-heading-sm-semibold); letter-spacing: var(--cpd-font-letter-spacing-heading-sm)">Gatehouse</span>
+    </div>
+    <section aria-label="Live session" style="position: relative; border-radius: 12px; padding: 12px 14px; background: var(--cpd-color-gradient-subtle-linear); border: 1px solid var(--cpd-color-border-accent-subtle); display: flex; flex-direction: column; gap: 6px">
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px"><span style="display: flex; align-items: center; gap: 6px; white-space: nowrap; font: var(--cpd-font-body-sm-semibold); color: var(--cpd-color-text-success-primary)"><span style="flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--cpd-color-bg-accent-rest)"></span>Live</span><span style="white-space: nowrap; font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">47 min left</span></div>
+      <a href="ReworkProfile.dc.html" class="cardlink" style="display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--cpd-color-text-primary); text-decoration: none; font: var(--cpd-font-body-md-semibold)"><span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Product research</span><span class="ic i-chevron-right" style="flex: none; width: 16px; height: 16px; color: var(--cpd-color-icon-secondary)"></span></a>
+      <div style="height: 4px; border-radius: 2px; background: var(--cpd-color-alpha-gray-400)"><div style="width: 22%; height: 4px; border-radius: 2px; background: var(--cpd-color-bg-accent-rest)"></div></div>
+      <div style="display: flex; align-items: center; gap: 6px; white-space: nowrap; font: var(--cpd-font-body-xs-regular); color: var(--cpd-color-text-secondary)"><span>12 items read</span><span aria-hidden="true">·</span><a href="ActivityV2.dc.html" style="position: relative; z-index: 1; color: var(--cpd-color-text-critical-primary); font: var(--cpd-font-body-xs-semibold); text-decoration: none">2 blocked</a></div>
+      <div style="position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px">
+        <button type="button" class="hov" style="flex: 1 1 96px; min-height: 36px; padding: 0 12px; border: 1px solid var(--cpd-color-border-interactive-secondary); border-radius: 9999px; background: var(--cpd-color-bg-canvas-default); color: var(--cpd-color-text-primary); font: var(--cpd-font-body-sm-semibold); cursor: pointer; white-space: nowrap">Add 30 min</button>
+        <button type="button" class="hov" style="flex: 1 1 96px; min-height: 36px; padding: 0 12px; border: 1px solid var(--cpd-color-border-critical-subtle); border-radius: 9999px; background: var(--cpd-color-bg-canvas-default); color: var(--cpd-color-text-critical-primary); font: var(--cpd-font-body-sm-semibold); cursor: pointer; white-space: nowrap">End session</button>
+      </div>
+    </section>
+    <div style="display: flex; flex-direction: column; gap: 4px">
+      <div style="display: flex; align-items: center; justify-content: space-between; padding: 0 8px 4px">
+        <h2 style="margin: 0; font: var(--cpd-font-body-sm-semibold); color: var(--cpd-color-text-secondary)">Profiles</h2>
+        <button type="button" class="hov" aria-label="New profile" style="width: 32px; height: 32px; border: 0; border-radius: 50%; background: transparent; color: var(--cpd-color-icon-secondary); display: flex; align-items: center; justify-content: center; cursor: pointer"><span class="ic i-plus"></span></button>
+      </div>
+      <div style="display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 0; border-radius: 8px; background: var(--cpd-color-bg-subtle-secondary)">
+          <a class="navlink" href="ReworkProfile.dc.html" aria-current="page" style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 8px">
+            <span style="font: var(--cpd-font-body-md-semibold)">Product research</span>
+            <span style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap"><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Drive and Jira</span><span style="display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 9999px; background: var(--gh-amber-chip); color: var(--cpd-color-orange-1100); font: var(--cpd-font-body-xs-semibold); white-space: nowrap">Amber</span></span>
+          </a>
+          <span style="display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 9999px; background: var(--cpd-color-bg-accent-rest); color: var(--cpd-color-text-on-solid-primary); font: var(--cpd-font-body-xs-semibold); white-space: nowrap">Live</span>
+        </div><div style="display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 0; border-radius: 8px; background: transparent">
+          <a class="navlink" href="ReworkSwitch.dc.html"  style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 8px">
+            <span style="font: var(--cpd-font-body-md-medium)">Customer Success playbooks</span>
+            <span style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap"><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Drive</span><span style="display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 9999px; background: var(--cpd-color-bg-success-subtle); color: var(--cpd-color-text-success-primary); font: var(--cpd-font-body-xs-semibold); white-space: nowrap">Green</span></span>
+          </a>
+          
+        </div><div style="display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 0; border-radius: 8px; background: transparent">
+          <a class="navlink" href="#"  style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 8px">
+            <span style="font: var(--cpd-font-body-md-medium)">Battlecard refresh</span>
+            <span style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap"><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Drive and Jira · can comment</span><span style="display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 9999px; background: var(--gh-amber-chip); color: var(--cpd-color-orange-1100); font: var(--cpd-font-body-xs-semibold); white-space: nowrap">Amber</span></span>
+          </a>
+          
+        </div>
+      <button type="button" class="hov" aria-expanded="false" style="display: flex; align-items: center; gap: 6px; min-height: 36px; margin-top: 6px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--cpd-color-text-secondary); font: var(--cpd-font-body-sm-medium); cursor: pointer; text-align: left"><span class="ic i-chevron-right" style="width: 16px; height: 16px"></span>Archived (1)</button>
+    </div>
+    <div style="margin-top: auto; display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--cpd-color-separator-primary); padding-top: 12px"><a class="navlink" href="ActivityV2.dc.html" style="display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: 8px; font: var(--cpd-font-body-md-medium)"><span class="ic i-overflow" style="color: var(--cpd-color-icon-secondary)"></span>Activity</a><a class="navlink" href="ConnectV2.dc.html" style="display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: 8px; font: var(--cpd-font-body-md-medium)"><span class="ic i-link" style="color: var(--cpd-color-icon-secondary)"></span>Connection</a><a class="navlink" href="#" style="display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: 8px; font: var(--cpd-font-body-md-medium)"><span class="ic i-settings" style="color: var(--cpd-color-icon-secondary)"></span>Settings</a></div>
+  </nav><main style="flex: 999 1 640px; min-width: 0; box-sizing: border-box; padding: 28px 32px 0; display: flex; flex-direction: column; gap: 20px">
+    <header style="display: flex; flex-direction: column; gap: 6px">
+      <div style="display: flex; align-items: center; gap: 12px; min-height: 40px">
+        <a href="ReworkProfile.dc.html" class="hov" aria-label="Back to Product research" title="Back to Product research" style="flex: none; width: 40px; height: 40px; box-sizing: border-box; border: 1px solid var(--cpd-color-border-interactive-secondary); border-radius: 50%; color: var(--cpd-color-icon-primary); display: flex; align-items: center; justify-content: center; text-decoration: none"><span class="ic i-chevron-right" style="width: 20px; height: 20px; transform: rotate(180deg)"></span></a>
+        <h1 style="margin: 0; font: var(--cpd-font-heading-lg-semibold); letter-spacing: var(--cpd-font-letter-spacing-heading-lg)">Edit Jira access</h1>
+      </div>
+      <p style="margin: 0 0 0 52px; font: var(--cpd-font-body-md-regular); color: var(--cpd-color-text-secondary)">Product research, version 3. Nothing changes for Claude until you save.</p>
+    </header>
+
+    <section aria-labelledby="do-h" style="display: flex; flex-direction: column; gap: 8px">
+      <h2 id="do-h" style="margin: 0; font: var(--cpd-font-body-md-semibold)">What Claude can do</h2>
+      <div style="border: 1px solid var(--cpd-color-separator-primary); border-radius: 12px; display: flex; flex-direction: column">
+        <div style="display: flex; align-items: center; gap: 16px; padding: 12px 16px; ">
+          <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span style="font: var(--cpd-font-body-md-medium)">Read issues and comments</span><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">In the projects ticked below, narrowed by the search if you set one.</span></div>
+          <span style="flex: none; display: inline-flex; align-items: center; gap: 6px; font: var(--cpd-font-body-sm-semibold); color: var(--cpd-color-text-secondary)"><span class="ic i-check" style="width: 16px; height: 16px"></span>Always on</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 16px; padding: 12px 16px; border-top: 1px solid var(--cpd-color-separator-secondary)">
+          <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span style="font: var(--cpd-font-body-md-medium)">Add comments</span><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Claude can comment on issues it can read. Comments say they came from Claude.</span></div>
+          <span style="flex: none" aria-label="Add comments"><x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Switch" checked="{{cmtOn}}" on-change="{{toggleCmt}}" label=""></x-import></span>
+        </div>
+        <sc-if value="{{cmtOn}}" hint-placeholder-val="{{no}}"><div style="display: flex; align-items: center; gap: 16px; padding: 12px 16px; padding-left: 40px; border-top: 1px solid var(--cpd-color-separator-secondary)">
+          <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span style="font: var(--cpd-font-body-md-medium)">In service desks, internal notes only</span><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Customers never see Claude's comments. Gatehouse checks each one after posting.</span></div>
+          <span style="flex: none; display: inline-flex; align-items: center; gap: 6px; font: var(--cpd-font-body-sm-semibold); color: var(--cpd-color-text-secondary)"><span class="ic i-lock" style="width: 16px; height: 16px"></span>Always</span>
+        </div></sc-if>
+        <div style="display: flex; align-items: center; gap: 16px; padding: 12px 16px; border-top: 1px solid var(--cpd-color-separator-secondary)">
+          <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span style="font: var(--cpd-font-body-md-medium)">Set labels</span><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Claude can add labels to issues it can read.</span></div>
+          <span style="flex: none" aria-label="Set labels"><x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Switch" checked="{{lblOn}}" on-change="{{toggleLbl}}" label=""></x-import></span>
+        </div>
+        <sc-if value="{{lblOn}}" hint-placeholder-val="{{no}}"><div style="display: flex; flex-direction: column; gap: 8px; padding: 12px 16px 12px 40px; border-top: 1px solid var(--cpd-color-separator-secondary)">
+          <span style="font: var(--cpd-font-body-md-medium)">Only these labels</span>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 36px; padding: 4px 8px; border: 1px solid var(--cpd-color-border-interactive-secondary); border-radius: 8px"><span style="display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 6px 0 10px; border-radius: 9999px; background: var(--cpd-color-bg-subtle-secondary); font: 600 12px/1 var(--font-mono)">claude-reviewed<span class="ic i-close" style="width: 12px; height: 12px; color: var(--cpd-color-icon-secondary)"></span></span><span style="display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 6px 0 10px; border-radius: 9999px; background: var(--cpd-color-bg-subtle-secondary); font: 600 12px/1 var(--font-mono)">needs-triage<span class="ic i-close" style="width: 12px; height: 12px; color: var(--cpd-color-icon-secondary)"></span></span><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Add a label</span></div>
+          <span style="font: var(--cpd-font-body-xs-regular); color: var(--cpd-color-text-secondary)">Add only: Claude never removes labels. Refused if your narrowing search uses labels, so Claude can't pull issues into its own reach.</span>
+        </div></sc-if>
+      </div>
+      <p style="margin: 0; font: var(--cpd-font-body-xs-regular); color: var(--cpd-color-text-secondary)">Never: create, move, assign or delete issues, remove labels, or change any other field.</p>
+    </section>
+
+    <section aria-labelledby="reach-h" style="display: flex; flex-direction: column; gap: 8px">
+      <div style="display: flex; align-items: baseline; gap: 4px 12px; flex-wrap: wrap"><h2 id="reach-h" style="margin: 0; font: var(--cpd-font-body-md-semibold)">What Claude can reach</h2><p style="margin: 0; font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Tick the projects Claude can read. Projects are the boundary: labels and components aren't.</p></div>
+      <div style="border: 1px solid var(--cpd-color-separator-primary); border-radius: 12px; overflow: hidden">
+        <div style="display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--cpd-color-separator-primary)">
+          <span style="flex: 1; font: var(--cpd-font-body-sm-medium); color: var(--cpd-color-text-secondary)">element.atlassian.net</span>
+          <label style="flex: 0 1 260px; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; border: 1px solid var(--cpd-color-border-interactive-secondary); border-radius: 8px; color: var(--cpd-color-icon-secondary)"><span class="ic i-search" style="width: 18px; height: 18px"></span><input type="search" value="{{q}}" onChange="{{onQ}}" placeholder="Filter projects" aria-label="Filter projects" style="border: 0; outline: none; background: transparent; flex: 1; min-width: 0; font: var(--cpd-font-body-md-regular); color: var(--cpd-color-text-primary)"></label>
+        </div>
+        <div style="display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 8px 16px; padding: 12px 16px; border-bottom: 1px solid var(--cpd-color-separator-primary)">
+          <label for="jql" style="align-self: start; padding-top: 8px; font: var(--cpd-font-body-sm-semibold)">Narrow with a search</label>
+          <span style="display: flex; flex-direction: column; gap: 4px; min-width: 0"><input id="jql" class="mono" value='status != Done AND component in ("Matrix 2.0", Calls)' placeholder="Optional JQL, e.g. component = Calls" style="box-sizing: border-box; width: 100%; min-height: 36px; padding: 0 12px; border: 1px solid var(--cpd-color-border-interactive-secondary); border-radius: 8px; background: transparent; color: var(--cpd-color-text-primary); font-size: 13px"><span style="font: var(--cpd-font-body-xs-regular); color: var(--cpd-color-text-secondary)">Optional. Only narrows: it can never reach outside the ticked projects.</span></span>
+          <span style="font: var(--cpd-font-body-sm-semibold)">Linked issues elsewhere</span>
+          <span style="display: inline-flex; align-items: center; gap: 6px; font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)"><span class="ic i-lock" style="width: 14px; height: 14px"></span>Key only. Claude never sees their content.</span>
+        </div>
+        <div role="row" style="display: grid; grid-template-columns: 44px 64px minmax(0, 1fr) 104px 80px 168px; align-items: center; column-gap: 12px; padding: 8px 16px; background: var(--cpd-color-bg-subtle-secondary); border-bottom: 1px solid var(--cpd-color-separator-primary)">
+          <span></span><span style="font: var(--cpd-font-body-xs-semibold); letter-spacing: 0.04em; text-transform: uppercase; color: var(--cpd-color-text-secondary)">Key</span><span style="font: var(--cpd-font-body-xs-semibold); letter-spacing: 0.04em; text-transform: uppercase; color: var(--cpd-color-text-secondary)">Project</span><span style="font: var(--cpd-font-body-xs-semibold); letter-spacing: 0.04em; text-transform: uppercase; color: var(--cpd-color-text-secondary)">Type</span><span style="font: var(--cpd-font-body-xs-semibold); letter-spacing: 0.04em; text-transform: uppercase; color: var(--cpd-color-text-secondary); text-align: right">Issues</span><span style="font: var(--cpd-font-body-xs-semibold); letter-spacing: 0.04em; text-transform: uppercase; color: var(--cpd-color-text-secondary); text-align: center">Outsiders write here</span>
+        </div>
+        <ul style="list-style: none; margin: 0; padding: 0">
+          <sc-for list="{{rows}}" as="r" hint-placeholder-count="8">
+          <li style="display: grid; grid-template-columns: 44px 64px minmax(0, 1fr) 104px 80px 168px; align-items: center; column-gap: 12px; min-height: 56px; padding: 6px 16px; border-top: 1px solid var(--cpd-color-separator-secondary); background: {{r.bg}}">
+            <button type="button" role="checkbox" aria-checked="{{r.aria}}" aria-label="Include {{r.name}}" onClick="{{r.toggle}}" style="width: 44px; height: 44px; margin: 0 -12px; border: 0; padding: 0; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer"><span style="width: 20px; height: 20px; box-sizing: border-box; border-radius: 5px; border: 2px solid {{r.boxBorder}}; background: {{r.boxBg}}; color: var(--cpd-color-icon-on-solid-primary); display: flex; align-items: center; justify-content: center"><span class="ic {{r.glyph}}" style="width: 14px; height: 14px"></span></span></button>
+            <span style="justify-self: start; min-width: 44px; box-sizing: border-box; padding: 2px 8px; border-radius: 6px; background: var(--cpd-color-bg-subtle-secondary); font: 600 12px/1.4 var(--font-mono); text-align: center">{{r.key}}</span>
+            <span style="min-width: 0; display: flex; flex-direction: column; gap: 1px">
+              <span style="display: flex; align-items: center; gap: 8px; min-width: 0"><span style="font: var(--cpd-font-body-md-medium); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.name}}</span><sc-if value="{{r.changed}}" hint-placeholder-val="{{no}}"><span style="flex: none; display: inline-flex; align-items: center; min-height: 20px; padding: 0 7px; border-radius: 9999px; background: var(--cpd-color-bg-badge-info); color: var(--cpd-color-text-badge-info); font: var(--cpd-font-body-xs-semibold)">Changed</span></sc-if></span>
+              <span style="font: var(--cpd-font-body-xs-regular); color: {{r.whyColor}}">{{r.why}}</span>
+            </span>
+            <span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">{{r.type}}</span>
+            <span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary); text-align: right; font-variant-numeric: tabular-nums">{{r.issues}}</span>
+            <span style="display: flex; justify-content: center">
+              <sc-if value="{{r.locked}}" hint-placeholder-val="{{no}}"><span title="{{r.lockTip}}" style="display: inline-flex; align-items: center; gap: 6px; font: var(--cpd-font-body-sm-semibold); color: var(--cpd-color-text-critical-primary)"><span class="ic i-lock" style="width: 14px; height: 14px"></span>Always</span></sc-if>
+              <sc-if value="{{r.free}}" hint-placeholder-val="{{yes}}"><span aria-label="Outsiders write in {{r.name}}"><x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Switch" checked="{{r.out}}" on-change="{{r.flip}}" label=""></x-import></span></sc-if>
+            </span>
+          </li>
+          </sc-for>
+        </ul>
+      </div>
+    </section>
+    <div style="position: sticky; bottom: 0; margin: auto -32px 0; padding: 12px 32px; border-top: 1px solid var(--cpd-color-separator-primary); background: var(--cpd-color-bg-canvas-default); display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+      <span style="font: var(--cpd-font-body-md-semibold); white-space: nowrap">{{diffText}}</span>
+      <ul aria-label="Unsaved changes" style="flex: 1 1 300px; min-width: 0; list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px">
+        <sc-for list="{{chips}}" as="c" hint-placeholder-count="2">
+          <li style="display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 10px; border-radius: 9999px; background: {{c.bg}}; color: {{c.color}}; font: var(--cpd-font-body-xs-semibold)"><span aria-hidden="true">{{c.sign}}</span><span>{{c.label}}</span></li>
+        </sc-for>
+      </ul>
+      <div style="display: flex; gap: 8px; align-items: center; margin-left: auto">
+        <x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Button" kind="tertiary" size="md" disabled="{{clean}}" on-click="{{discard}}">Discard</x-import>
+        <x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Button" kind="primary" size="md" disabled="{{clean}}" on-click="{{save}}">Save and restart</x-import>
+      </div>
+      <sc-if value="{{dirty}}" hint-placeholder-val="{{no}}"><span style="flex: 1 1 100%; font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Product research is live. Saving makes version 4: version 3 stops and version 4 starts straight away. Whatever Claude already read in an open chat stays there.</span></sc-if>
+    </div>
+  </main></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":1340}}'>
+var P = [
+  { key: 'PROD', name: 'Product', type: 'Software', issues: '1,942', det: 'clean' },
+  { key: 'ESS', name: 'Element Server Suite', type: 'Software', issues: '3,118', det: 'clean' },
+  { key: 'SUP', name: 'Support', type: 'Service desk', issues: '12,406', det: 'desk' },
+  { key: 'BIZ', name: 'BizOps', type: 'Software', issues: '1,232', det: 'clean' },
+  { key: 'BUD', name: 'Budget', type: 'Business', issues: '13', det: 'clean' },
+  { key: 'PSB', name: 'BWI (External)', type: 'Software', issues: '1,152', det: 'clean' },
+  { key: 'POC', name: 'Customer PoCs', type: 'Software', issues: '102', det: 'found' },
+  { key: 'CSI', name: 'Customer Success Insights', type: 'Software', issues: '894', det: 'clean' }
+];
+var INC = { PROD: true, ESS: true, SUP: true };
+var OUTS = { PSB: true };
+var DEF = { inc: INC, sInc: INC, out: OUTS, sOut: OUTS, cmt: false, sCmt: false, lbl: false, sLbl: false, q: '' };
+class Component extends DCLogic {
+  st() { return Object.assign({}, DEF, this.state || {}); }
+  renderVals() {
+    var self = this, s = this.st(), chips = [];
+    var auto = function (p) { return p.det === 'desk' || p.det === 'found'; };
+    var outOf = function (p, m) { return auto(p) ? true : !!m[p.key]; };
+    var q = (s.q || '').toLowerCase();
+    var rows = P.filter(function (p) { return !q || (p.key + ' ' + p.name).toLowerCase().indexOf(q) >= 0; }).map(function (p) {
+      var inc = !!s.inc[p.key], out = outOf(p, s.out), why, whyColor = 'var(--cpd-color-text-secondary)';
+      if (p.det === 'desk') { why = 'Service desk: customers raise issues here'; whyColor = 'var(--cpd-color-text-critical-primary)'; }
+      else if (p.det === 'found' && out) { why = 'Detected: 4 of the last 50 issues have customer authors'; whyColor = 'var(--cpd-color-text-critical-primary)'; }
+      else if (out) { why = 'Marked by you'; whyColor = 'var(--cpd-color-text-critical-primary)'; }
+      else why = 'No customer or integration authors in the last 50 issues';
+      var changed = inc !== !!s.sInc[p.key] || (!auto(p) && out !== !!s.sOut[p.key]);
+      return { key: p.key, name: p.name, type: p.type, issues: p.issues, why: why, whyColor: whyColor, changed: changed,
+        aria: inc ? 'true' : 'false', boxBorder: inc ? 'var(--cpd-color-bg-accent-rest)' : 'var(--cpd-color-border-interactive-primary)', boxBg: inc ? 'var(--cpd-color-bg-accent-rest)' : 'transparent', glyph: inc ? 'i-check' : 'i-none',
+        bg: inc ? 'var(--gh-tint-success)' : 'transparent', locked: auto(p), free: !auto(p), lockTip: p.det === 'desk' ? 'Service desks always count: customers write here' : 'Detected from recent authors. Locked so it can\'t be switched off by mistake.', out: out,
+        toggle: function () { var m = Object.assign({}, self.st().inc); m[p.key] = !m[p.key]; self.setState({ inc: m }); },
+        flip: function () { var m = Object.assign({}, self.st().out); m[p.key] = !m[p.key]; self.setState({ out: m }); } };
+    });
+    P.forEach(function (p) {
+      var a = !!s.sInc[p.key], b = !!s.inc[p.key];
+      if (a !== b) chips.push({ sign: b ? '+' : '×', label: p.key, bg: b ? 'var(--cpd-color-bg-badge-accent)' : 'var(--cpd-color-bg-subtle-secondary)', color: b ? 'var(--cpd-color-text-badge-accent)' : 'var(--cpd-color-text-secondary)' });
+      if (!auto(p) && !!s.sOut[p.key] !== !!s.out[p.key]) chips.push({ sign: s.out[p.key] ? '!' : '−', label: (s.out[p.key] ? 'Outsiders: ' : 'Not outsiders: ') + p.key, bg: 'var(--cpd-color-bg-critical-subtle)', color: 'var(--cpd-color-text-critical-primary)' });
+    });
+    if (s.lbl !== s.sLbl) chips.unshift({ sign: s.lbl ? '+' : '−', label: 'Set labels ' + (s.lbl ? 'on' : 'off'), bg: 'var(--cpd-color-bg-badge-accent)', color: 'var(--cpd-color-text-badge-accent)' });
+    if (s.cmt !== s.sCmt) chips.unshift({ sign: s.cmt ? '+' : '−', label: 'Add comments ' + (s.cmt ? 'on' : 'off'), bg: 'var(--cpd-color-bg-badge-accent)', color: 'var(--cpd-color-text-badge-accent)' });
+    var n = chips.length;
+    return { theme: this.props.theme ?? 'light', yes: true, no: false, rows: rows, chips: chips, q: s.q,
+      onQ: function (ev) { self.setState({ q: ev.target.value }); },
+      cmtOn: !!s.cmt, toggleCmt: function () { self.setState({ cmt: !self.st().cmt }); }, lblOn: !!s.lbl, toggleLbl: function () { self.setState({ lbl: !self.st().lbl }); },
+      clean: n === 0, dirty: n > 0, diffText: n === 0 ? 'No unsaved changes' : n + (n === 1 ? ' unsaved change:' : ' unsaved changes:'),
+      discard: function () { var t = self.st(); self.setState({ inc: t.sInc, out: t.sOut, cmt: t.sCmt, lbl: t.sLbl }); },
+      save: function () { var t = self.st(); self.setState({ sInc: t.inc, sOut: t.out, sCmt: t.cmt, sLbl: t.lbl }); } };
+  }
+}
+</script>
+</body>
+</html>

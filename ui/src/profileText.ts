@@ -48,6 +48,11 @@ export function changesFrom(before: Profile | undefined, after: Profile): string
     out.push(after.services.jira?.narrow_jql ? "Changed the Jira narrowing search" : "Removed the Jira narrowing search");
   if (before.services.jira && after.services.jira && before.services.jira.linked !== after.services.jira.linked)
     out.push(after.services.jira.linked === "hide" ? "Hides linked issues elsewhere" : "Shows keys of linked issues elsewhere");
+  const [jab, jaa] = [before.services.jira?.access, after.services.jira?.access];
+  if (!!jab?.comments !== !!jaa?.comments) out.push(jaa?.comments ? "Jira comments on" : "Jira comments off");
+  if (!!jab?.set_labels !== !!jaa?.set_labels) out.push(jaa?.set_labels ? "Set labels on" : "Set labels off");
+  else if (jaa?.set_labels && (jab?.labels ?? []).join() !== (jaa.labels ?? []).join())
+    out.push(`Labels allowed: ${(jaa.labels ?? []).join(", ")}`);
   if (b.access.edits !== a.access.edits) out.push(a.access.edits ? "Edits on" : "Edits off");
   else if (a.access.edits && b.access.ask_before_edits !== a.access.ask_before_edits)
     out.push(a.access.ask_before_edits ? "Asks before each edit" : "Edits go ahead without asking");
@@ -87,7 +92,9 @@ export function servicesLine(s: Profile["services"]): string {
 
 /** "read-only", or "read and write" if any service can change anything. */
 export const accessLine = (s: Profile["services"]): string =>
-  hasDrive(s) && s.drive.access.edits ? "read and write" : "read-only";
+  (hasDrive(s) && s.drive.access.edits) || (hasJira(s) && (s.jira?.access?.comments || s.jira?.access?.set_labels))
+    ? "read and write"
+    : "read-only";
 
 /** "3 included · 1 exception". */
 export function driveSummary(rules: Rule[]): string {
@@ -96,9 +103,14 @@ export function driveSummary(rules: Rule[]): string {
   return [`${ins} included`, outs ? plural(outs, "exception") : ""].filter(Boolean).join(" · ");
 }
 
-/** "example.atlassian.net · 3 projects". */
-export function jiraSummary(s: Profile["services"]): string {
-  const j = s.jira;
-  if (!j) return "No projects";
-  return `${j.site.url.replace(/^https?:\/\//, "")} · ${plural(j.projects.length, "project")}`;
+
+/** What Claude can change, for the sidebar: "can edit and comment". */
+export function canLine(s: Profile["services"]): string {
+  const can = [
+    hasDrive(s) && s.drive.access.edits && "edit",
+    hasJira(s) && s.jira?.access?.comments && "comment",
+    hasJira(s) && s.jira?.access?.set_labels && "label",
+  ].filter(Boolean) as string[];
+  if (!can.length) return "";
+  return `can ${can.length > 1 ? `${can.slice(0, -1).join(", ")} and ${can[can.length - 1]}` : can[0]}`;
 }

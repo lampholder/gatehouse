@@ -12,7 +12,7 @@ mod tray_panel;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gatehouse_core::audit::{Activity, AuditView};
 use gatehouse_core::auth::{OAuthClient, Secret};
@@ -148,14 +148,15 @@ async fn sign_out(state: tauri::State<'_, AppState>) -> Result<(), String> {
 }
 
 /// Starts Jira sign-in in the system browser and returns straight away;
-/// progress and errors arrive through `status-changed`.
+/// progress and errors arrive through `status-changed`. `write` asks for
+/// permission to comment and add labels too.
 #[tauri::command]
-fn jira_sign_in(app: AppHandle, state: tauri::State<'_, AppState>) {
+fn jira_sign_in(app: AppHandle, state: tauri::State<'_, AppState>, write: Option<bool>) {
     let auth = state.services.jira_auth.clone();
     tauri::async_runtime::spawn(async move {
         let opener = app.clone();
         let result = auth
-            .sign_in(move |url| {
+            .sign_in_for(write.unwrap_or(false), move |url| {
                 opener
                     .opener()
                     .open_url(url, None::<&str>)
@@ -473,8 +474,12 @@ async fn profile_ratings(
 async fn rate_services(
     state: tauri::State<'_, AppState>,
     services: gatehouse_core::profiles::Services,
+    marks: Option<std::collections::HashMap<String, bool>>,
 ) -> Result<gatehouse_core::risk::Rating, String> {
-    Ok(state.services.rate(&services).await)
+    Ok(match marks {
+        Some(m) if !m.is_empty() => state.services.rate_with_marks(&services, &m).await,
+        _ => state.services.rate(&services).await,
+    })
 }
 
 /// What Gatehouse knows about who writes in these projects, by id.
@@ -503,6 +508,9 @@ struct JiraFlagsView {
     marked: bool,
     /// The user can mark (or unmark) only what isn't detected or sampled.
     can_mark: bool,
+    /// Why it can't be switched off: `service_desk` or `detected` (by
+    /// sampling). `None` when it can.
+    locked: Option<&'static str>,
     sampled_at: Option<String>,
 }
 
@@ -520,6 +528,13 @@ impl From<&gatehouse_core::jira::outsiders::ProjectFlags> for JiraFlagsView {
             reasons,
             marked: f.marked,
             can_mark: !f.service_desk && !sampled,
+            locked: if f.service_desk {
+                Some("service_desk")
+            } else if sampled {
+                Some("detected")
+            } else {
+                None
+            },
             sampled_at: f.sample.as_ref().map(|s| s.at.to_rfc3339()),
         }
     }
@@ -629,20 +644,27 @@ fn close_tray(app: AppHandle) {
     hide_tray_window(&app);
 }
 
-/// The tray popover's height, for the content it shows now. Its width and
-/// top edge (under the menu bar) stay put.
-const TRAY_WIDTH: f64 = 400.0;
+/// The tray popover's size, for the content it shows now: 300 wide for the
+/// live card (rework handoff 2.6), 400 for a change waiting for Allow. Its
+/// top edge (under the menu bar) stays put.
+const TRAY_WIDTH: f64 = 300.0;
+const TRAY_WIDE: f64 = 400.0;
 const TRAY_MAX_HEIGHT: f64 = 640.0;
 
 #[tauri::command]
-fn size_tray(app: AppHandle, height: f64) {
+fn size_tray(app: AppHandle, height: f64, wide: Option<bool>) {
     if let Some(w) = app.get_webview_window(TRAY_WINDOW) {
         let h = if height.is_finite() {
             height.clamp(120.0, TRAY_MAX_HEIGHT)
         } else {
             TRAY_MAX_HEIGHT
         };
-        let _ = w.set_size(tauri::LogicalSize::new(TRAY_WIDTH, h.ceil()));
+        let width = if wide.unwrap_or(false) {
+            TRAY_WIDE
+        } else {
+            TRAY_WIDTH
+        };
+        let _ = w.set_size(tauri::LogicalSize::new(width, h.ceil()));
     }
 }
 
@@ -722,6 +744,7 @@ async fn refresh_tray(app: &AppHandle) {
 struct TrayImages {
     shapes: Vec<(tray::Shape, Image<'static>)>,
     doors: Vec<((tray::Seq, usize), Image<'static>)>,
+    traffic: Vec<((tray::Way, usize, bool), Image<'static>)>,
 }
 
 impl TrayImages {
@@ -734,7 +757,18 @@ impl TrayImages {
                 }
             }
         }
+        let mut traffic = Vec::new();
+        for way in [tray::Way::Reads, tray::Way::Writes] {
+            for dot in [false, true] {
+                for i in 0..tray::TRAFFIC_FRAMES {
+                    if let Some(png) = way.png(i, dot) {
+                        traffic.push(((way, i, dot), Image::from_bytes(png)?));
+                    }
+                }
+            }
+        }
         Ok(Self {
+            traffic,
             shapes: tray::Shape::ALL
                 .iter()
                 .map(|&s| Ok((s, Image::from_bytes(s.png())?)))
@@ -751,6 +785,11 @@ impl TrayImages {
                 .iter()
                 .find(|(k, _)| *k == (q, n))
                 .map(|(_, i)| i),
+            tray::Shown::Traffic(w, n, dot) => self
+                .traffic
+                .iter()
+                .find(|(k, _)| *k == (w, n, dot))
+                .map(|(_, i)| i),
         };
         img.cloned()
     }
@@ -758,13 +797,16 @@ impl TrayImages {
 
 /// Draws the menu bar icon: on each new shape, plays the door's frames
 /// (unless Reduce Motion is on) and ends on the static icon. A new shape
-/// mid-way takes over from the frame on screen. Each frame sets the image
-/// and its template flag in one call, so it keeps following light and dark
-/// mode.
+/// mid-way takes over from the frame on screen. With the door open, plays
+/// traffic loops while calls pass through ([`tray::next_loop`]); a loop
+/// always finishes, unless the door shuts. Each frame sets the image and
+/// its template flag in one call, so it keeps following light and dark
+/// mode. Between animations nothing ticks: it waits for a change.
 async fn animate_tray(
     app: AppHandle,
     images: TrayImages,
     mut target: tokio::sync::watch::Receiver<tray::Shape>,
+    mut traffic: tokio::sync::watch::Receiver<gatehouse_core::Traffic>,
 ) {
     use tray::Shown;
     let draw = |shown: Shown| {
@@ -772,10 +814,11 @@ async fn animate_tray(
             let _ = icon.set_icon_templated(Some(img));
         }
     };
-    let mut shown = Shown::Shape(*target.borrow_and_update());
-    while target.changed().await.is_ok() {
-        let mut to = *target.borrow_and_update();
-        'redraw: loop {
+    let mut to = *target.borrow_and_update();
+    let mut shown = Shown::Shape(to);
+    loop {
+        // The door, to the shape wanted.
+        'door: while shown != Shown::Shape(to) {
             let frames = if tray::reduce_motion() {
                 Vec::new()
             } else {
@@ -796,14 +839,76 @@ async fn animate_tray(
                                 return;
                             }
                             to = *target.borrow_and_update();
-                            continue 'redraw;
+                            continue 'door;
                         }
                     }
                 }
                 draw(step);
                 shown = step;
             }
-            break;
+        }
+
+        // Traffic through the open door. Reduce Motion is checked before
+        // every loop, so turning it on stops the next one.
+        traffic.borrow_and_update();
+        let mut way = tray::next_loop(&traffic.borrow(), false, Instant::now());
+        'traffic: while let (Some(w), Some(_)) = (way, tray::open_door(to)) {
+            if tray::reduce_motion() {
+                break;
+            }
+            for i in 0..tray::TRAFFIC_FRAMES {
+                // The dot can come and go mid-loop; it's drawn on every frame.
+                let Some(dot) = tray::open_door(to) else {
+                    break 'traffic;
+                };
+                let frame = Shown::Traffic(w, i, dot);
+                draw(frame);
+                shown = frame;
+                let tick = tokio::time::sleep(Duration::from_millis(tray::TRAFFIC_FRAME_MS));
+                tokio::pin!(tick);
+                loop {
+                    tokio::select! {
+                        _ = &mut tick => break,
+                        changed = target.changed() => {
+                            if changed.is_err() {
+                                return;
+                            }
+                            to = *target.borrow_and_update();
+                            if tray::open_door(to).is_none() {
+                                // The session ended: stop now, shut the door.
+                                break 'traffic;
+                            }
+                        }
+                    }
+                }
+            }
+            way = tray::next_loop(&traffic.borrow(), true, Instant::now());
+        }
+        if matches!(shown, Shown::Traffic(..)) {
+            match tray::open_door(to) {
+                // Back to the plain open door.
+                Some(_) => {
+                    draw(Shown::Shape(to));
+                    shown = Shown::Shape(to);
+                }
+                // The door drops from open, below.
+                None => continue,
+            }
+        }
+
+        // Nothing moving: wait for a new shape or a call.
+        tokio::select! {
+            changed = target.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                to = *target.borrow_and_update();
+            }
+            changed = traffic.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+            }
         }
     }
 }
@@ -989,8 +1094,15 @@ pub fn run() {
             tray_panel::install(app.handle(), TRAY_WINDOW);
             build_tray(app.handle())?;
             let images = TrayImages::load()?;
-            let target = app.state::<AppState>().tray_target.subscribe();
-            tauri::async_runtime::spawn(animate_tray(app.handle().clone(), images, target));
+            let state = app.state::<AppState>();
+            let target = state.tray_target.subscribe();
+            let traffic = state.services.core.traffic();
+            tauri::async_runtime::spawn(animate_tray(
+                app.handle().clone(),
+                images,
+                target,
+                traffic,
+            ));
             start_core(app.handle());
             Ok(())
         })

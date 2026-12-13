@@ -6,10 +6,14 @@
 //! needs the user (with the door open or shut as the session is).
 //!
 //! The door lifts when a session starts and drops when it ends
-//! ([`transition`]); anything involving the dot just swaps. Playback lives
-//! in the app shell; this module only decides what to show.
+//! ([`transition`]); anything involving the dot just swaps. While calls
+//! pass through an open door, chevrons stream through the doorway
+//! ([`next_loop`]). Playback lives in the app shell; this module only
+//! decides what to show.
 
-use gatehouse_core::{GoogleStatus, Snapshot};
+use std::time::{Duration, Instant};
+
+use gatehouse_core::{GoogleStatus, Snapshot, Traffic};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shape {
@@ -113,6 +117,85 @@ pub enum Shown {
     Shape(Shape),
     /// An in-between frame of a door animation.
     Door(Seq, usize),
+    /// A frame of traffic through the open door, with the dot or not.
+    Traffic(Way, usize, bool),
+}
+
+// -- Traffic (docs/design/traffic/TRAFFIC-ANIMATION-HANDOFF.md) ---------------
+
+/// Time between traffic frames: a loop of 7 every 0.6 s.
+pub const TRAFFIC_FRAME_MS: u64 = 86;
+pub const TRAFFIC_FRAMES: usize = 7;
+/// How long the traffic keeps going after the last call let through.
+pub const LINGER: Duration = Duration::from_secs(1);
+
+/// Which way the chevrons run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    /// Right to left: out of the gate, towards Claude.
+    Reads,
+    /// Left to right: Claude changing something.
+    Writes,
+}
+
+impl Way {
+    /// A frame's @2x PNG; `dot` for the one with the "needs you" dot.
+    pub fn png(self, i: usize, dot: bool) -> Option<&'static [u8]> {
+        macro_rules! way {
+            ($w:literal, $s:literal) => {
+                [
+                    include_bytes!(concat!("../icons/tray/traffic/", $w, "-0", $s, "@2x.png"))
+                        as &[u8],
+                    include_bytes!(concat!("../icons/tray/traffic/", $w, "-1", $s, "@2x.png")),
+                    include_bytes!(concat!("../icons/tray/traffic/", $w, "-2", $s, "@2x.png")),
+                    include_bytes!(concat!("../icons/tray/traffic/", $w, "-3", $s, "@2x.png")),
+                    include_bytes!(concat!("../icons/tray/traffic/", $w, "-4", $s, "@2x.png")),
+                    include_bytes!(concat!("../icons/tray/traffic/", $w, "-5", $s, "@2x.png")),
+                    include_bytes!(concat!("../icons/tray/traffic/", $w, "-6", $s, "@2x.png")),
+                ]
+            };
+        }
+        const READS: [&[u8]; TRAFFIC_FRAMES] = way!("reads", "");
+        const READS_DOT: [&[u8]; TRAFFIC_FRAMES] = way!("reads", "-dot");
+        const WRITES: [&[u8]; TRAFFIC_FRAMES] = way!("writes", "");
+        const WRITES_DOT: [&[u8]; TRAFFIC_FRAMES] = way!("writes", "-dot");
+        let set = match (self, dot) {
+            (Way::Reads, false) => &READS,
+            (Way::Reads, true) => &READS_DOT,
+            (Way::Writes, false) => &WRITES,
+            (Way::Writes, true) => &WRITES_DOT,
+        };
+        set.get(i).copied()
+    }
+}
+
+/// Whether the door is open in `shape`, and if so whether the dot shows.
+/// Traffic only ever plays through an open door.
+pub fn open_door(shape: Shape) -> Option<bool> {
+    match shape {
+        Shape::Live => Some(false),
+        Shape::NeedsYouLive => Some(true),
+        Shape::Closed | Shape::NeedsYou => None,
+    }
+}
+
+/// At a loop boundary, the way the next loop runs, or `None` to stop and
+/// show the plain open door. `playing`: a loop just finished.
+///
+/// A loop starts once Gatehouse has let a call through (a refused one
+/// never starts it), and they keep coming while calls are in flight and
+/// for [`LINGER`] after the last one let through. A write let through in
+/// that time makes the loop run as writes; direction only changes here,
+/// between loops, so it can't jitter.
+pub fn next_loop(t: &Traffic, playing: bool, now: Instant) -> Option<Way> {
+    let recent = |at: Option<Instant>| at.is_some_and(|at| now.duration_since(at) < LINGER);
+    if recent(t.last_write) {
+        Some(Way::Writes)
+    } else if recent(t.last_read) || (playing && t.in_flight > 0) {
+        Some(Way::Reads)
+    } else {
+        None
+    }
 }
 
 /// The in-between frames to show, [`FRAME_MS`] apart, before the static
@@ -128,7 +211,7 @@ pub fn transition(from: Shown, to: Shape) -> Vec<(Seq, usize)> {
     let frames = seq.raised();
     let start = match from {
         Shown::Shape(Shape::Closed) if seq == Seq::Open => 1,
-        Shown::Shape(Shape::Live) if seq == Seq::Close => 1,
+        Shown::Shape(Shape::Live) | Shown::Traffic(..) if seq == Seq::Close => 1,
         Shown::Door(s, i) => {
             let at = s.raised()[i];
             let ahead = |r: f32| match seq {
@@ -191,6 +274,8 @@ mod tests {
                 profile_id: "p1".into(),
                 started_at_ms: NOW - 60_000,
                 ends_at_ms: NOW + mins * 60_000 + 30_000,
+                items_read: 0,
+                blocked: 0,
             }),
             ..Snapshot::default()
         }
@@ -307,5 +392,64 @@ mod tests {
         );
         // Mid-way, and the dot appears: just swap.
         assert_eq!(t(Shown::Door(Seq::Open, 3), Shape::NeedsYouLive), vec![]);
+        // Traffic flowing when the session ends: the door drops at once.
+        assert_eq!(
+            t(Shown::Traffic(Way::Reads, 4, false), Shape::Closed),
+            vec![(Seq::Close, 1), (Seq::Close, 2), (Seq::Close, 3)]
+        );
+    }
+
+    #[test]
+    fn every_traffic_frame_is_there() {
+        for way in [Way::Reads, Way::Writes] {
+            for dot in [false, true] {
+                for i in 0..TRAFFIC_FRAMES {
+                    assert!(way.png(i, dot).is_some_and(|p| p.starts_with(b"\x89PNG")));
+                }
+                assert!(way.png(TRAFFIC_FRAMES, dot).is_none());
+            }
+        }
+        assert_eq!(open_door(Shape::NeedsYouLive), Some(true));
+        assert_eq!(open_door(Shape::NeedsYou), None);
+    }
+
+    #[test]
+    fn traffic_starts_on_calls_let_through_and_writes_win() {
+        let now = Instant::now();
+        let ago = |ms| Some(now - Duration::from_millis(ms));
+        let t = |in_flight, last_read, last_write| Traffic {
+            in_flight,
+            last_read,
+            last_write,
+        };
+        // Nothing yet, or only calls in flight (they may yet be refused).
+        assert_eq!(next_loop(&t(0, None, None), false, now), None);
+        assert_eq!(next_loop(&t(2, None, None), false, now), None);
+        // A read let through starts it; a write let through runs it the
+        // other way, even while reads continue.
+        assert_eq!(
+            next_loop(&t(0, ago(10), None), false, now),
+            Some(Way::Reads)
+        );
+        assert_eq!(
+            next_loop(&t(3, ago(10), ago(400)), true, now),
+            Some(Way::Writes)
+        );
+        // Once going, calls still in flight keep it going.
+        assert_eq!(
+            next_loop(&t(1, ago(5_000), None), true, now),
+            Some(Way::Reads)
+        );
+        // About a second after the last one, it stops.
+        assert_eq!(
+            next_loop(&t(0, ago(999), None), true, now),
+            Some(Way::Reads)
+        );
+        assert_eq!(next_loop(&t(0, ago(1_000), ago(1_200)), true, now), None);
+        // The write is over but reads go on: back to reads.
+        assert_eq!(
+            next_loop(&t(1, ago(100), ago(1_500)), true, now),
+            Some(Way::Reads)
+        );
     }
 }

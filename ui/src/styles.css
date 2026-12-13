@@ -24,7 +24,8 @@ body {
   flex: 1 1 260px;
   max-width: 320px;
   box-sizing: border-box;
-  padding: var(--cpd-space-5x) var(--cpd-space-4x);
+  /* 28px at the top, like the main pane (rework handoff 2.0). */
+  padding: 28px var(--cpd-space-4x) var(--cpd-space-5x);
   display: flex;
   flex-direction: column;
   gap: var(--cpd-space-5x);
@@ -49,10 +50,21 @@ body {
 }
 
 .gh-brand {
+  min-height: 40px;
   display: flex;
   align-items: center;
-  gap: var(--cpd-space-2x);
+  gap: var(--cpd-space-3x);
   padding: 0 var(--cpd-space-2x);
+}
+
+.gh-brand .gh-mark {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+}
+
+.gh-sidebar .gh-brand-name {
+  font: var(--cpd-font-heading-sm-semibold);
 }
 
 .gh-mark {
@@ -66,29 +78,9 @@ body {
   justify-content: center;
 }
 
-.gh-mark--small {
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
-}
-
 .gh-brand-name {
   font: var(--cpd-font-body-lg-semibold);
   letter-spacing: var(--cpd-font-letter-spacing-body-lg);
-}
-
-.gh-live {
-  border-radius: 12px;
-  padding: var(--cpd-space-4x);
-  display: flex;
-  flex-direction: column;
-  gap: var(--cpd-space-2x);
-  border: 1px solid var(--cpd-color-separator-primary);
-  background: var(--cpd-color-bg-canvas-default);
-}
-
-.gh-live-title {
-  font: var(--cpd-font-body-md-semibold);
 }
 
 .gh-live-sub {
@@ -220,70 +212,6 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: var(--cpd-space-3x);
-}
-
-/* Google account card */
-.gh-account {
-  display: flex;
-  align-items: center;
-  gap: var(--cpd-space-3x);
-  padding: var(--cpd-space-3x);
-  border-radius: 8px;
-  background: var(--cpd-color-bg-subtle-secondary);
-}
-
-.gh-avatar {
-  width: 36px;
-  height: 36px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--cpd-color-bg-badge-accent);
-  color: var(--cpd-color-text-badge-accent);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font: var(--cpd-font-body-md-semibold);
-}
-
-.gh-account-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.gh-account-name {
-  font: var(--cpd-font-body-md-semibold);
-  overflow-wrap: anywhere;
-}
-
-.gh-facts {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.gh-facts li {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--cpd-space-3x);
-  padding: 10px 0;
-  border-bottom: 1px solid var(--cpd-color-separator-secondary);
-}
-
-.gh-facts li:last-child {
-  border-bottom: 0;
-}
-
-/* A fact's value, with any explanation and Google's scope name under it. */
-.gh-fact-value {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  text-align: right;
-  gap: 2px;
-  max-width: 65%;
 }
 
 .gh-note {
@@ -475,15 +403,6 @@ body {
   padding: 10px var(--cpd-space-2x);
 }
 
-.gh-profile-dot {
-  width: 8px;
-  height: 8px;
-  flex: none;
-  box-sizing: border-box;
-  border-radius: 50%;
-  border: 1.5px solid var(--cpd-color-border-interactive-primary);
-}
-
 .gh-profile-text {
   display: flex;
   flex-direction: column;
@@ -532,99 +451,6 @@ body {
 /* Profile editor (spec 9.2) */
 .gh-main--wide {
   max-width: 1280px;
-}
-
-.gh-editor-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--cpd-space-4x);
-}
-
-.gh-editor-title {
-  display: flex;
-  flex-direction: column;
-  gap: var(--cpd-space-1-5x);
-  min-width: 0;
-  flex: 1 1 320px;
-}
-
-.gh-name {
-  display: flex;
-  align-items: center;
-  gap: var(--cpd-space-1x);
-  min-width: 0;
-  cursor: text;
-}
-
-.gh-name-icon {
-  flex: none;
-  color: var(--cpd-color-icon-tertiary);
-}
-
-.gh-name:hover .gh-name-icon,
-.gh-name:focus-within .gh-name-icon {
-  color: var(--cpd-color-icon-primary);
-}
-
-.gh-name-input {
-  margin: 0 0 0 -6px;
-  padding: 2px 6px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--cpd-color-text-primary);
-  font: var(--cpd-font-heading-lg-semibold);
-  letter-spacing: var(--cpd-font-letter-spacing-heading-lg);
-  min-width: 0;
-  max-width: 100%;
-  box-sizing: border-box;
-}
-
-.gh-name-input:hover:not(:disabled) {
-  border-color: var(--cpd-color-border-interactive-secondary);
-}
-
-.gh-name-input:focus {
-  outline: none;
-  border-color: var(--cpd-color-border-interactive-primary);
-}
-
-.gh-editor {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--cpd-space-6x);
-  align-items: flex-start;
-}
-
-.gh-editor-tree {
-  flex: 999 1 520px;
-  min-width: 0;
-}
-
-.gh-editor-side {
-  flex: 1 1 300px;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--cpd-space-4x);
-}
-
-.gh-toggle-row {
-  display: flex;
-  align-items: center;
-  gap: var(--cpd-space-3x);
-}
-
-.gh-toggle-row--sub {
-  align-items: flex-start;
-  padding-left: var(--cpd-space-4x);
-}
-
-.gh-block {
-  display: block;
-  margin-top: 2px;
 }
 
 .gh-alert-body {
@@ -810,48 +636,6 @@ body {
   background: currentColor;
 }
 
-/* Sessions (M3, spec 9.1 and 9.5) */
-.gh-live--on {
-  border-color: var(--cpd-color-border-success-subtle);
-  background: linear-gradient(var(--cpd-color-bg-success-subtle), var(--cpd-color-bg-canvas-default));
-}
-
-.gh-live-top {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--cpd-space-2x);
-  font: var(--cpd-font-body-sm-regular);
-}
-
-.gh-live-kicker {
-  font: var(--cpd-font-body-sm-semibold);
-  color: var(--cpd-color-text-success-primary);
-}
-
-.gh-live-left {
-  color: var(--cpd-color-text-secondary);
-}
-
-.gh-progress {
-  height: 4px;
-  border-radius: 2px;
-  background: var(--cpd-color-alpha-gray-400);
-  overflow: hidden;
-}
-
-.gh-progress > span {
-  display: block;
-  height: 100%;
-  background: var(--cpd-color-icon-success-primary);
-  transition: width 0.5s;
-}
-
-.gh-live-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--cpd-space-4x);
-}
-
 .gh-link {
   padding: 0;
   border: 0;
@@ -860,10 +644,6 @@ body {
   color: var(--cpd-color-text-link-external);
   text-decoration: underline;
   cursor: pointer;
-}
-
-.gh-link--critical {
-  color: var(--cpd-color-text-critical-primary);
 }
 
 .gh-text-critical {
@@ -876,20 +656,6 @@ body {
 
 .gh-note--critical .gh-note-icon {
   color: var(--cpd-color-icon-critical-primary);
-}
-
-.gh-profile-dot--live {
-  border-color: var(--cpd-color-icon-success-primary);
-  background: var(--cpd-color-icon-success-primary);
-}
-
-.gh-live-line {
-  margin: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--cpd-space-2x);
-  font: var(--cpd-font-body-sm-medium);
-  color: var(--cpd-color-text-success-primary);
 }
 
 .gh-tray {
@@ -929,31 +695,6 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: var(--cpd-space-2x);
-}
-
-.gh-claude {
-  display: flex;
-  align-items: center;
-  gap: var(--cpd-space-1-5x);
-  font: var(--cpd-font-body-sm-medium);
-  color: var(--cpd-color-text-secondary);
-}
-
-.gh-claude--on {
-  color: var(--cpd-color-text-success-primary);
-}
-
-.gh-claude-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.gh-tray-links {
-  margin-top: auto;
-  display: flex;
-  justify-content: space-between;
 }
 
 .gh-dialog {
@@ -1063,36 +804,8 @@ body {
     overflow-y: auto;
   }
 
-  /* Profile editor: the header and its buttons stay put; the tree's list
-     scrolls between its tabs and footer, and the right-hand column
-     scrolls on its own. */
-  .gh-main--fill .gh-editor {
-    flex: 1 1 auto;
-    min-height: 0;
-    flex-wrap: nowrap;
-    align-items: stretch;
-  }
-
-  .gh-main--fill .gh-editor-tree {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-  }
-
-  .gh-main--fill .gh-editor-tree .gh-tree {
-    flex: 0 1 auto;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-  }
-
   .gh-main--fill .gh-tree-list {
     flex: 1 1 auto;
-    min-height: 0;
-    overflow-y: auto;
-  }
-
-  .gh-main--fill .gh-editor-side {
     min-height: 0;
     overflow-y: auto;
   }
@@ -1493,56 +1206,6 @@ body {
   }
 }
 
-/* Service tabs in the profile editor (Jira handoff 7). */
-.gh-service-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--cpd-space-2x);
-}
-
-.gh-service-tab {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  padding: 0 var(--cpd-space-4x) 0 var(--cpd-space-3x);
-  border-radius: 10px;
-  border: 1px solid var(--cpd-color-separator-primary);
-  background: transparent;
-  color: var(--cpd-color-text-primary);
-  font: var(--cpd-font-body-md-semibold);
-  cursor: pointer;
-}
-
-.gh-service-tab[aria-pressed="true"] {
-  border-color: var(--cpd-color-text-primary);
-  background: var(--cpd-color-bg-subtle-secondary);
-}
-
-.gh-service-tab-count {
-  font: var(--cpd-font-body-sm-regular);
-  color: var(--cpd-color-text-secondary);
-}
-
-.gh-service-tab--add {
-  gap: var(--cpd-space-2x);
-  padding: 0 var(--cpd-space-4x);
-  border-style: dashed;
-  border-color: var(--cpd-color-border-interactive-secondary);
-  color: var(--cpd-color-text-secondary);
-  font: var(--cpd-font-body-md-medium);
-}
-
-.gh-service-tab:hover {
-  background: var(--cpd-color-bg-subtle-secondary);
-}
-
-.gh-service-tab:focus-visible {
-  outline: 2px solid var(--cpd-color-border-focused);
-  outline-offset: 2px;
-}
-
 /* Jira tab */
 .gh-jira-input {
   width: 100%;
@@ -1561,20 +1224,31 @@ body {
   outline-offset: 1px;
 }
 
-.gh-jira-filter {
-  width: auto;
-  flex: 0 1 220px;
+/* Rework (rework handoff): profile page, service cards, edit screens.
+ * Amber goes through these aliases (rework handoff 3): Compound's dark
+ * orange-300 and orange-700 are dark reds, so amber would read as red. */
+:root {
+  --gh-amber-stroke: var(--cpd-color-orange-700);
+  --gh-amber-tint: color-mix(in srgb, var(--cpd-color-orange-300) 40%, var(--cpd-color-bg-canvas-default));
+  --gh-amber-border: var(--cpd-color-orange-700);
+  --gh-amber-chip: var(--cpd-color-orange-300);
+  --gh-amber-text: var(--cpd-color-orange-1100);
 }
 
-.gh-jira-key {
-  flex: none;
-  min-width: 56px;
+@media (prefers-color-scheme: dark) {
+  :root {
+    --gh-amber-stroke: var(--cpd-color-orange-1100);
+    --gh-amber-tint: color-mix(in srgb, var(--cpd-color-orange-1100) 8%, var(--cpd-color-bg-canvas-default));
+    --gh-amber-border: color-mix(in srgb, var(--cpd-color-orange-1100) 55%, transparent);
+    --gh-amber-chip: color-mix(in srgb, var(--cpd-color-orange-1100) 18%, var(--cpd-color-bg-canvas-default));
+  }
+}
+
+.gh-switch-label {
+  margin: 0 0 var(--cpd-space-2x);
   font: var(--cpd-font-body-sm-semibold);
   color: var(--cpd-color-text-secondary);
 }
-
-/* Rework (rework handoff): profile page, service cards, edit screens.
- * Amber uses Compound's orange scale, which flips for dark mode. */
 .gh-rating {
   display: inline-flex;
   align-items: baseline;
@@ -1590,8 +1264,8 @@ body {
 }
 
 .gh-rating--amber {
-  background: var(--cpd-color-orange-300);
-  color: var(--cpd-color-orange-1100);
+  background: var(--gh-amber-chip);
+  color: var(--gh-amber-text);
 }
 
 .gh-rating--red {
@@ -1644,23 +1318,69 @@ body {
   font: var(--cpd-font-body-xs-semibold);
 }
 
-/* Profile page header */
+/* Page headers (rework handoff 2.0): the title row is 40px high, so its
+ * centre lines up with the sidebar's logo. */
 .gh-ppage-head {
   display: flex;
-  align-items: flex-start;
+  flex-direction: column;
+  gap: var(--cpd-space-1x);
+}
+
+.gh-titlerow {
+  min-height: 40px;
+  display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: var(--cpd-space-4x);
 }
 
+.gh-titlerow--back {
+  justify-content: flex-start;
+  gap: var(--cpd-space-3x);
+}
+
 .gh-ppage-name {
   margin: 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--cpd-space-3x);
   font: var(--cpd-font-heading-lg-semibold);
   letter-spacing: var(--cpd-font-letter-spacing-heading-lg);
 }
 
+.gh-ppage-name-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .gh-ppage-sub {
-  margin: var(--cpd-space-1x) 0 0;
+  margin: 0;
   color: var(--cpd-color-text-secondary);
+}
+
+/* Lines up with the title, not the back button. */
+.gh-ppage-sub--back {
+  padding-left: calc(40px + var(--cpd-space-3x));
+}
+
+.gh-h1 {
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+}
+
+.gh-section-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--cpd-space-3x);
+}
+
+.gh-section-title > p {
+  margin: 0;
 }
 
 .gh-split {
@@ -1695,8 +1415,9 @@ body {
 }
 
 .gh-icon-button--outline {
-  width: 44px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
+  flex: none;
   border: 1px solid var(--cpd-color-border-interactive-secondary);
 }
 
@@ -1776,63 +1497,79 @@ body {
   gap: var(--cpd-space-3x);
 }
 
-/* The trifecta panel */
-.gh-trifecta {
-  padding: var(--cpd-space-4x) var(--cpd-space-5x);
-  border-radius: 12px;
-  border: 2px solid var(--cpd-color-border-success-subtle);
+/* The trifecta panel (rework handoff 3): the rating word is the headline. */
+.gh-trifecta-section {
   display: flex;
   flex-direction: column;
   gap: var(--cpd-space-3x);
 }
 
+.gh-trifecta-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--cpd-space-3x);
+}
+
+.gh-trifecta-title > p {
+  margin: 0;
+}
+
+.gh-trifecta {
+  min-height: 100px;
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: var(--cpd-space-4x) var(--cpd-space-5x) var(--cpd-space-4x) 0;
+  border-radius: 12px;
+  border: 1px solid var(--cpd-color-border-success-subtle);
+  background: var(--cpd-color-bg-success-subtle);
+  --gh-level: var(--cpd-color-icon-success-primary);
+  --gh-level-text: var(--cpd-color-text-success-primary);
+}
+
 .gh-trifecta--amber {
-  border-color: var(--cpd-color-orange-700);
+  border-color: var(--gh-amber-border);
+  background: var(--gh-amber-tint);
+  --gh-level: var(--gh-amber-stroke);
+  --gh-level-text: var(--gh-amber-text);
 }
 
 .gh-trifecta--red {
   border-color: var(--cpd-color-border-critical-primary);
+  background: var(--cpd-color-bg-critical-subtle);
+  --gh-level: var(--cpd-color-icon-critical-primary);
+  --gh-level-text: var(--cpd-color-text-critical-primary);
 }
 
-.gh-trifecta-top {
-  display: flex;
-  align-items: center;
-  gap: var(--cpd-space-4x);
+.gh-trifecta--pending {
+  border-color: var(--cpd-color-separator-primary);
+  background: none;
+  --gh-level-text: var(--cpd-color-text-secondary);
 }
 
-.gh-trifecta-label {
-  margin: 0;
-  font: var(--cpd-font-body-sm-semibold);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--cpd-color-text-secondary);
-  white-space: nowrap;
-}
-
-.gh-trifecta-caveat {
-  flex: 1;
-  margin: 0;
-  font: var(--cpd-font-body-sm-regular);
-  color: var(--cpd-color-text-secondary);
-}
-
-.gh-trifecta-top .gh-rating {
-  font: var(--cpd-font-body-lg-semibold);
-  padding: var(--cpd-space-1x) var(--cpd-space-3x);
+.gh-trifecta-word {
+  flex: 0 0 140px;
+  text-align: center;
+  font: var(--cpd-font-heading-lg-semibold);
+  color: var(--gh-level-text);
 }
 
 .gh-trifecta-parts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--cpd-space-3x) var(--cpd-space-8x);
+  flex: 1 1 280px;
   margin: 0;
-  padding: 0;
+  padding: 0 0 0 var(--cpd-space-5x);
+  border-left: 1px solid var(--cpd-color-separator-primary);
   list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--cpd-space-1x);
 }
 
 .gh-part {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: var(--cpd-space-2x);
   color: var(--cpd-color-text-secondary);
 }
@@ -1841,7 +1578,26 @@ body {
   color: var(--cpd-color-text-primary);
 }
 
+.gh-part-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 1px dashed var(--cpd-color-border-interactive-secondary);
+  transform: translateY(1px);
+}
+
+.gh-part-dot--yes {
+  border: 0;
+  background: var(--gh-level);
+}
+
 .gh-part-name {
+  font: var(--cpd-font-body-md-regular);
+}
+
+.gh-part--yes .gh-part-name {
   font: var(--cpd-font-body-md-semibold);
 }
 
@@ -1871,19 +1627,44 @@ body {
   color: var(--cpd-color-icon-on-solid-primary);
 }
 
-.gh-yesno--yes.gh-yesno--green {
+/* A service card's three parts. */
+.gh-partchips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cpd-space-2x);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gh-partchip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cpd-space-1x);
+  padding: 2px var(--cpd-space-3x) 2px var(--cpd-space-2x);
+  border-radius: 999px;
+  font: var(--cpd-font-body-sm-medium);
+  white-space: nowrap;
+}
+
+.gh-partchip--no {
+  border: 1px dashed var(--cpd-color-border-interactive-secondary);
+  color: var(--cpd-color-text-secondary);
+}
+
+.gh-partchip--green {
   background: var(--cpd-color-bg-success-subtle);
-  color: var(--cpd-color-icon-success-primary);
+  color: var(--cpd-color-text-success-primary);
 }
 
-.gh-yesno--yes.gh-yesno--amber {
-  background: var(--cpd-color-orange-300);
-  color: var(--cpd-color-orange-1100);
+.gh-partchip--amber {
+  background: var(--gh-amber-chip);
+  color: var(--gh-amber-text);
 }
 
-.gh-yesno--yes.gh-yesno--red {
+.gh-partchip--red {
   background: var(--cpd-color-bg-critical-subtle);
-  color: var(--cpd-color-icon-critical-primary);
+  color: var(--cpd-color-text-critical-primary);
 }
 
 /* Service cards */
@@ -1908,18 +1689,42 @@ body {
 
 .gh-scards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(400px, 1fr));
   gap: var(--cpd-space-4x);
-  align-items: start;
 }
 
 .gh-scard {
-  display: flex;
-  flex-direction: column;
-  gap: var(--cpd-space-4x);
+  display: grid;
+  grid-row: span 4;
+  grid-template-rows: subgrid;
+  row-gap: var(--cpd-space-4x);
   padding: var(--cpd-space-5x);
   border: 1px solid var(--cpd-color-separator-primary);
   border-radius: 16px;
+}
+
+.gh-scard > * {
+  align-self: start;
+  min-width: 0;
+}
+
+.gh-scard-summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--cpd-color-text-secondary);
+}
+
+.gh-keypill {
+  display: inline-block;
+  min-width: 48px;
+  box-sizing: border-box;
+  padding: 2px var(--cpd-space-2x);
+  border-radius: 6px;
+  background: var(--cpd-color-bg-subtle-secondary);
+  font: var(--cpd-font-body-sm-semibold);
+  font-family: var(--cpd-font-family-mono);
+  text-align: center;
 }
 
 .gh-scard-head {
@@ -1945,15 +1750,15 @@ body {
   min-width: 0;
 }
 
+.gh-scard-title > h3 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .gh-scard-name {
   margin: 0;
   font: var(--cpd-font-body-lg-semibold);
-}
-
-.gh-scard-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--cpd-space-2x);
 }
 
 .gh-scard-section {
@@ -1979,7 +1784,7 @@ body {
 .gh-cando {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--cpd-space-2x) var(--cpd-space-6x);
+  gap: 6px var(--cpd-space-6x);
 }
 
 .gh-cando-item {
@@ -2033,19 +1838,6 @@ body {
 }
 
 /* Sidebar additions */
-.gh-live-title--link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.gh-live-actions > * {
-  flex: 1;
-}
-
 .gh-profile-sub {
   display: flex;
   flex-wrap: wrap;
@@ -2081,19 +1873,6 @@ body {
   gap: var(--cpd-space-4x);
 }
 
-.gh-back {
-  display: inline-flex;
-  align-self: flex-start;
-  align-items: center;
-  gap: var(--cpd-space-1x);
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--cpd-color-text-link-external, var(--cpd-color-text-action-accent));
-  font: var(--cpd-font-body-md-semibold);
-  cursor: pointer;
-}
-
 .gh-editscreen > .gh-ppage-sub {
   margin-top: calc(-1 * var(--cpd-space-3x));
 }
@@ -2111,11 +1890,6 @@ body {
 .gh-h3 {
   margin: 0;
   font: var(--cpd-font-body-lg-semibold);
-}
-
-.gh-h4 {
-  margin: var(--cpd-space-2x) 0 0;
-  font: var(--cpd-font-body-md-semibold);
 }
 
 .gh-pill-count {
@@ -2163,10 +1937,6 @@ body {
 .gh-segmented > button[aria-pressed="true"] {
   background: var(--cpd-color-bg-canvas-default);
   box-shadow: 0 1px 3px var(--cpd-color-alpha-gray-400);
-}
-
-.gh-jira-name {
-  flex: 1;
 }
 
 /* The sticky save bar */
@@ -2242,4 +2012,560 @@ body {
 .gh-history .gh-versions {
   max-height: 60vh;
   overflow-y: auto;
+}
+
+/* The live card (rework handoff 2.1.1, a contract: these values are the
+ * design's). Used in the sidebar and the menu bar popup. */
+.gh-lc {
+  position: relative;
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: var(--cpd-color-gradient-subtle-linear);
+  border: 1px solid var(--cpd-color-border-accent-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gh-lc--idle {
+  background: var(--cpd-color-bg-canvas-default);
+  border-color: var(--cpd-color-separator-primary);
+}
+
+.gh-lc-row1 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.gh-lc-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font: var(--cpd-font-body-sm-semibold);
+  color: var(--cpd-color-text-success-primary);
+}
+
+.gh-lc-status--idle {
+  color: var(--cpd-color-text-primary);
+}
+
+.gh-lc-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--cpd-color-bg-accent-rest);
+}
+
+.gh-lc-dot--idle {
+  box-sizing: border-box;
+  background: none;
+  border: 1.5px solid var(--cpd-color-icon-secondary);
+}
+
+.gh-lc-left {
+  white-space: nowrap;
+  font: var(--cpd-font-body-sm-regular);
+  color: var(--cpd-color-text-secondary);
+}
+
+.gh-lc-name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--cpd-color-text-primary);
+  text-decoration: none;
+  font: var(--cpd-font-body-md-semibold);
+}
+
+/* The whole card opens the profile. */
+.gh-lc-name::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+}
+
+.gh-lc-name:focus-visible {
+  outline: none;
+}
+
+.gh-lc-name:focus-visible::after {
+  outline: 2px solid var(--cpd-color-border-focused);
+}
+
+.gh-lc-name-text {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gh-lc-chevron {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--cpd-color-icon-secondary);
+}
+
+.gh-lc-bar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--cpd-color-alpha-gray-400);
+}
+
+.gh-lc-bar > div {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--cpd-color-bg-accent-rest);
+  transition: width 0.5s;
+}
+
+.gh-lc-activity {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font: var(--cpd-font-body-xs-regular);
+  color: var(--cpd-color-text-secondary);
+}
+
+.gh-lc-activity--off {
+  font: var(--cpd-font-body-xs-semibold);
+  color: var(--cpd-color-text-critical-primary);
+}
+
+.gh-lc-blocked {
+  position: relative;
+  z-index: 1;
+  text-decoration: none;
+  color: var(--cpd-color-text-critical-primary);
+  font: var(--cpd-font-body-xs-semibold);
+}
+
+.gh-lc-actions {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.gh-lc-button {
+  flex: 1 1 96px;
+  min-height: 36px;
+  padding: 0 12px;
+  white-space: nowrap;
+  border: 1px solid var(--cpd-color-border-interactive-secondary);
+  border-radius: 9999px;
+  background: var(--cpd-color-bg-canvas-default);
+  color: var(--cpd-color-text-primary);
+  font: var(--cpd-font-body-sm-semibold);
+  cursor: pointer;
+}
+
+.gh-lc-button--end {
+  border-color: var(--cpd-color-border-critical-subtle);
+  color: var(--cpd-color-text-critical-primary);
+}
+
+.gh-lc-idle-text {
+  margin: 0;
+  font: var(--cpd-font-body-sm-regular);
+  color: var(--cpd-color-text-secondary);
+}
+
+/* The menu bar popup is only the card (rework handoff 2.6). */
+.gh-tray:not(.gh-tray--asking) {
+  padding: 0;
+  border-radius: 14px;
+  background: none;
+}
+
+.gh-tray:not(.gh-tray--asking) > .gh-lc {
+  border-radius: 14px;
+}
+
+/* "What Claude can do": a settings list (rework handoff 4.1, 4.2). */
+.gh-caps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--cpd-color-separator-primary);
+  border-radius: 12px;
+}
+
+.gh-cap {
+  padding: var(--cpd-space-3x) var(--cpd-space-4x);
+  border-top: 1px solid var(--cpd-color-separator-primary);
+}
+
+.gh-cap:first-child {
+  border-top: 0;
+}
+
+.gh-cap--sub {
+  padding-left: calc(var(--cpd-space-4x) + 24px);
+}
+
+.gh-cap-row {
+  display: flex;
+  align-items: center;
+  gap: var(--cpd-space-4x);
+}
+
+.gh-cap-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.gh-cap-name {
+  font: var(--cpd-font-body-md-medium);
+}
+
+.gh-cap-desc {
+  font: var(--cpd-font-body-sm-regular);
+  color: var(--cpd-color-text-secondary);
+}
+
+.gh-cap-desc:empty {
+  display: none;
+}
+
+.gh-cap-control {
+  flex: none;
+}
+
+.gh-cap-fixed {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cpd-space-1x);
+  white-space: nowrap;
+  font: var(--cpd-font-body-sm-semibold);
+  color: var(--cpd-color-text-secondary);
+}
+
+.gh-cap-fixed--critical {
+  color: var(--cpd-color-text-critical-primary);
+}
+
+.gh-cap-extra {
+  margin-top: var(--cpd-space-2x);
+  display: flex;
+  flex-direction: column;
+  gap: var(--cpd-space-2x);
+}
+
+.gh-cap-extra p {
+  margin: 0;
+}
+
+.gh-labelinput {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cpd-space-2x);
+  padding: var(--cpd-space-2x);
+  border: 1px solid var(--cpd-color-border-interactive-primary);
+  border-radius: 8px;
+}
+
+.gh-labelinput > input {
+  flex: 1 1 120px;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: inherit;
+  font: var(--cpd-font-body-md-regular);
+}
+
+.gh-labelchip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cpd-space-1x);
+  padding: 2px var(--cpd-space-1x) 2px var(--cpd-space-2x);
+  border-radius: 6px;
+  background: var(--cpd-color-bg-subtle-secondary);
+  font: var(--cpd-font-body-sm-regular);
+  font-family: var(--cpd-font-family-mono);
+}
+
+.gh-labelchip > button {
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--cpd-color-icon-secondary);
+  cursor: pointer;
+}
+
+/* "What Claude can reach" in Jira: one box, fixed columns. */
+.gh-jbox {
+  border: 1px solid var(--cpd-color-separator-primary);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.gh-jbox-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cpd-space-4x);
+  padding: var(--cpd-space-3x) var(--cpd-space-4x);
+  border-bottom: 1px solid var(--cpd-color-separator-primary);
+}
+
+.gh-search {
+  flex: 0 1 300px;
+  display: flex;
+  align-items: center;
+  gap: var(--cpd-space-2x);
+  padding: var(--cpd-space-2x) var(--cpd-space-3x);
+  border: 1px solid var(--cpd-color-border-interactive-primary);
+  border-radius: 8px;
+  color: var(--cpd-color-icon-secondary);
+}
+
+.gh-search > input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--cpd-color-text-primary);
+  font: var(--cpd-font-body-md-regular);
+}
+
+.gh-jbox-narrow {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--cpd-space-3x) var(--cpd-space-6x);
+  padding: var(--cpd-space-4x);
+  border-bottom: 1px solid var(--cpd-color-separator-primary);
+}
+
+.gh-jbox-label {
+  font: var(--cpd-font-body-md-semibold);
+}
+
+.gh-jbox-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cpd-space-1x);
+}
+
+.gh-jbox-field > input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.gh-jbox-locked {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cpd-space-2x);
+  color: var(--cpd-color-text-secondary);
+}
+
+.gh-jtable {
+  overflow-x: auto;
+}
+
+.gh-jrow {
+  display: grid;
+  grid-template-columns: 44px 64px minmax(0, 1fr) 104px 80px 168px;
+  align-items: center;
+  gap: 0 var(--cpd-space-2x);
+  min-width: 620px;
+  padding: var(--cpd-space-3x) var(--cpd-space-4x);
+  border-top: 1px solid var(--cpd-color-separator-primary);
+}
+
+.gh-jrow--head {
+  border-top: 0;
+  padding-top: var(--cpd-space-2x);
+  padding-bottom: var(--cpd-space-2x);
+  background: var(--cpd-color-bg-subtle-secondary);
+  font: var(--cpd-font-body-sm-semibold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--cpd-color-text-secondary);
+}
+
+.gh-jrow--on {
+  background: var(--cpd-color-bg-success-subtle);
+}
+
+.gh-jrow--status {
+  grid-template-columns: 1fr;
+  color: var(--cpd-color-text-secondary);
+}
+
+.gh-jproject {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.gh-jname {
+  display: flex;
+  align-items: center;
+  gap: var(--cpd-space-2x);
+  font: var(--cpd-font-body-md-medium);
+}
+
+.gh-jwhy {
+  font: var(--cpd-font-body-sm-regular);
+  color: var(--cpd-color-text-secondary);
+}
+
+.gh-jwhy.gh-text-critical {
+  color: var(--cpd-color-text-critical-primary);
+}
+
+.gh-jnum {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.gh-jcenter {
+  display: flex;
+  justify-content: center;
+  text-align: center;
+}
+
+/* Activity: which service a call went to (Jira handoff 7). */
+.gh-log-call {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cpd-space-2x);
+}
+
+.gh-log-icon {
+  flex: none;
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  color: var(--cpd-color-icon-secondary);
+}
+
+/* Connection: services (Jira handoff 7, screen 06). */
+.gh-card-head--wrap {
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--cpd-space-4x);
+}
+
+.gh-svcs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gh-svc {
+  padding: var(--cpd-space-3x) 0;
+  border-top: 1px solid var(--cpd-color-separator-primary);
+}
+
+.gh-svc:first-child {
+  border-top: 0;
+}
+
+.gh-svc-row {
+  display: grid;
+  grid-template-columns: 40px minmax(100px, 1fr) minmax(0, 1.4fr) minmax(0, 1.2fr) auto 96px;
+  align-items: center;
+  gap: var(--cpd-space-4x);
+}
+
+.gh-svc-icon,
+.gh-svc-add-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--cpd-color-bg-subtle-secondary);
+  color: var(--cpd-color-icon-secondary);
+}
+
+.gh-svc-name {
+  font: var(--cpd-font-body-md-semibold);
+}
+
+.gh-svc-account,
+.gh-svc-scopes {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gh-svc-action {
+  justify-self: end;
+}
+
+.gh-svc-note {
+  margin: var(--cpd-space-2x) 0 0 calc(40px + var(--cpd-space-4x));
+}
+
+.gh-svc-add {
+  display: flex;
+  align-items: center;
+  gap: var(--cpd-space-4x);
+  margin-top: var(--cpd-space-2x);
+  padding: var(--cpd-space-3x) var(--cpd-space-4x);
+  border: 1px dashed var(--cpd-color-border-interactive-secondary);
+  border-radius: 12px;
+}
+
+.gh-svc-add-icon {
+  background: none;
+  border: 1px dashed var(--cpd-color-border-interactive-secondary);
+}
+
+.gh-svc-add-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.gh-conn-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  gap: var(--cpd-space-6x);
+  align-items: start;
+}
+
+.gh-card--critical {
+  border-color: var(--cpd-color-border-critical-subtle);
+}
+
+.gh-checked {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--cpd-space-3x);
+  margin: 0;
+}
+
+.gh-checked > span {
+  display: flex;
+  flex-direction: column;
+}
+
+.gh-checked-icon {
+  flex: none;
+  color: var(--cpd-color-icon-success-primary);
+}
+
+.gh-checked-title {
+  font: var(--cpd-font-body-md-semibold);
 }

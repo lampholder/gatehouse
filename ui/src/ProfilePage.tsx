@@ -119,23 +119,18 @@ export function ProfilePage({
   return (
     <>
       <header className="gh-ppage-head">
-        <div className="gh-ppage-title">
+        <div className="gh-titlerow">
           <h1 className="gh-ppage-name">
-            {profile.name}{" "}
-            <span className={`gh-status-tag gh-status-tag--${live ? "live" : archived ? "archived" : "off"}`}>
-              {live ? "Live" : archived ? "Archived" : "Not running"}
-            </span>
+            <span className="gh-ppage-name-text">{profile.name}</span>
+            {live && <span className="gh-status-tag gh-status-tag--live">Live</span>}
+            {archived && <span className="gh-status-tag gh-status-tag--archived">Archived</span>}
           </h1>
-          <p className="gh-ppage-sub">
-            Version {profile.version} · {servicesLine(s)} · {accessLine(s)}
-          </p>
-        </div>
         <div className="gh-actions">
           {!live && !archived && (
             <div className="gh-split" title={startHint}>
               <Button
                 kind="primary"
-                size="lg"
+                size="md"
                 disabled={busy || !!startHint || locked}
                 onClick={() => start("1h")}
                 aria-describedby={startHint ? "start-hint" : undefined}
@@ -193,6 +188,10 @@ export function ProfilePage({
             ]}
           />
         </div>
+        </div>
+        <p className="gh-ppage-sub">
+          Version {profile.version} · {servicesLine(s)} · {accessLine(s)}
+        </p>
       </header>
 
       {archived && (

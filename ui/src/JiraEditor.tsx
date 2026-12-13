@@ -1,10 +1,12 @@
-// The Jira project list for the Jira edit screen (Jira handoff 2.2, rework
-// handoff 4.2): tick projects on the signed-in site, each with whether
-// outsiders write there and why. The core checks it all again on save.
+// "What Claude can reach" on the Jira edit screen (rework handoff 4.2): the
+// site and a filter, the narrowing strip, then the project table with
+// fixed columns. Outsider marks are global (per project, every profile)
+// and wait for Save like the rest. The core checks it all again on save.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Badge, Button } from "@vector-im/compound-web";
+import { Alert, Button, ToggleInput } from "@vector-im/compound-web";
 import CheckIcon from "@vector-im/compound-design-tokens/assets/web/icons/check";
 import LockIcon from "@vector-im/compound-design-tokens/assets/web/icons/lock";
+import SearchIcon from "@vector-im/compound-design-tokens/assets/web/icons/search";
 
 import { jiraProjects, type JiraFlags, type JiraProject, type JiraScope, type JiraSite, type Status } from "./api";
 import { startJiraSignIn } from "./JiraAccount";
@@ -24,22 +26,48 @@ export function tidyJira(j: JiraScope | undefined): JiraScope | undefined {
   if (!j) return undefined;
   const narrow = (j.narrow_jql ?? "").trim();
   if (j.projects.length === 0 && !narrow) return undefined;
+  const a = j.access;
+  const labels = a?.labels ?? [];
+  const on = !!a && (a.comments || a.set_labels || labels.length > 0);
   return {
     site: { cloud_id: j.site.cloud_id, url: j.site.url },
     projects: j.projects.map((p) => ({ id: p.id, key: p.key })),
     ...(narrow ? { narrow_jql: j.narrow_jql } : {}),
     linked: j.linked,
+    ...(on
+      ? {
+          access: {
+            comments: !!a.comments,
+            set_labels: !!a.set_labels,
+            ...(labels.length ? { labels } : {}),
+          },
+        }
+      : {}),
   };
 }
 
-/** The left-hand pane: sign-in, or the site's projects to tick. */
+/** Whether JQL could mention the labels field: the core's check, loosely. */
+export const mentionsLabels = (jql: string | undefined): boolean => /\blabels\b/i.test(jql ?? "");
+
+/** Why a project is or isn't flagged, for its row. */
+function why(p: JiraProject, f: JiraFlags | undefined, marked: boolean): { text: string; flagged: boolean } {
+  if (p.type_key === "service_desk" || f?.locked === "service_desk")
+    return { text: "Service desk: customers raise issues here", flagged: true };
+  if (f?.locked === "detected") return { text: f.reasons[0] ?? "Detected from recent authors", flagged: true };
+  if (marked) return { text: "Marked by you", flagged: true };
+  if (f?.sampled_at) return { text: "No customer or integration authors in the last 50 issues", flagged: false };
+  return { text: "Not checked yet", flagged: false };
+}
+
 export function JiraProjectsPane({
   status,
   scope,
   onChange,
   frozen,
-  flags = {},
+  flags,
+  marks,
   onMark,
+  saved,
   onSite,
   onProjects,
 }: {
@@ -48,13 +76,14 @@ export function JiraProjectsPane({
   onChange: (s: JiraScope | undefined) => void;
   frozen: boolean;
   /** What Gatehouse knows about who writes where, by project id. */
-  flags?: Record<string, JiraFlags>;
-  /** Mark (or unmark) a project as one where outsiders write. */
-  onMark?: (projectId: string, marked: boolean) => void;
-  /** The signed-in site, once known. */
-  onSite?: (site: JiraSite) => void;
-  /** Every project the user can see, once loaded. */
-  onProjects?: (projects: JiraProject[]) => void;
+  flags: Record<string, JiraFlags>;
+  /** Unsaved marks, by project id. */
+  marks: Record<string, boolean>;
+  onMark: (projectId: string, marked: boolean) => void;
+  /** The saved scope, for "Changed" tags. */
+  saved: JiraScope | undefined;
+  onSite: (site: JiraSite) => void;
+  onProjects: (projects: JiraProject[]) => void;
 }) {
   const j = status?.jira;
   const siteUrl = j?.state === "signed_in" ? j.site_url : null;
@@ -63,10 +92,8 @@ export function JiraProjectsPane({
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const [reload, setReload] = useState(0);
-  const onSiteRef = useRef(onSite);
-  onSiteRef.current = onSite;
-  const onProjectsRef = useRef(onProjects);
-  onProjectsRef.current = onProjects;
+  const cb = useRef({ onSite, onProjects });
+  cb.current = { onSite, onProjects };
 
   useEffect(() => {
     if (!siteUrl) return;
@@ -77,8 +104,8 @@ export function JiraProjectsPane({
       .then((r) => {
         if (!live) return;
         setSite(r.site);
-        onSiteRef.current?.(r.site);
-        onProjectsRef.current?.(r.projects);
+        cb.current.onSite(r.site);
+        cb.current.onProjects(r.projects);
         setProjects(r.projects);
       })
       .catch((e) => live && setError(String(e)));
@@ -95,141 +122,204 @@ export function JiraProjectsPane({
 
   if (!j || j.state === "not_configured")
     return (
-      <div className="gh-editor-tree">
-        <Alert type="info" title="Jira isn't set up in this build">
-          This copy of Gatehouse was built without an Atlassian client ID.
-        </Alert>
-      </div>
+      <Alert type="info" title="Jira isn't set up in this build">
+        This copy of Gatehouse was built without an Atlassian client ID.
+      </Alert>
     );
   if (j.state !== "signed_in")
     return (
-      <div className="gh-editor-tree">
-        <Alert type="info" title="Sign in to Jira to choose projects">
-          <div className="gh-banner-body">
-            <span>
-              {j.state === "signing_in"
-                ? "Finish signing in in your browser."
-                : "Gatehouse reads Jira as you, so it needs you to sign in first."}
-            </span>
-            {j.state !== "signing_in" && (
-              <Button kind="primary" size="md" onClick={startJiraSignIn}>
-                {j.state === "needs_sign_in" ? "Sign in again" : "Sign in to Jira"}
-              </Button>
-            )}
-          </div>
-        </Alert>
-      </div>
+      <Alert type="info" title="Sign in to Jira to choose projects">
+        <div className="gh-banner-body">
+          <span>
+            {j.state === "signing_in"
+              ? "Finish signing in in your browser."
+              : "Gatehouse reads Jira as you, so it needs you to sign in first."}
+          </span>
+          {j.state !== "signing_in" && (
+            <Button kind="primary" size="md" onClick={startJiraSignIn}>
+              {j.state === "needs_sign_in" ? "Sign in again" : "Sign in to Jira"}
+            </Button>
+          )}
+        </div>
+      </Alert>
     );
 
   const otherSite = scope && site && scope.site.cloud_id !== site.cloud_id;
   const chosen = new Set(otherSite ? [] : (scope?.projects.map((p) => p.id) ?? []));
+  const was = new Set(saved?.projects.map((p) => p.id) ?? []);
+  const base = (): JiraScope | null =>
+    scope && !otherSite
+      ? scope
+      : site
+        ? { site: { cloud_id: site.cloud_id, url: site.url }, projects: [], linked: scope?.linked ?? "key_only" }
+        : null;
 
   const toggle = (p: JiraProject) => {
-    if (!site) return;
-    const base: JiraScope =
-      scope && !otherSite
-        ? scope
-        : { site: { cloud_id: site.cloud_id, url: site.url }, projects: [], linked: scope?.linked ?? "key_only" };
+    const b = base();
+    if (!b) return;
     const projects = chosen.has(p.id)
-      ? base.projects.filter((x) => x.id !== p.id)
-      : [...base.projects, { id: p.id, key: p.key }];
-    onChange(tidyJira({ ...base, projects }));
+      ? b.projects.filter((x) => x.id !== p.id)
+      : [...b.projects, { id: p.id, key: p.key }];
+    onChange(tidyJira({ ...b, projects }));
+  };
+  const setNarrow = (narrow_jql: string) => {
+    const b = base();
+    if (b) onChange({ ...b, narrow_jql });
   };
 
   return (
-    <div className="gh-editor-tree">
+    <>
       {otherSite && (
         <Alert type="critical" title="This profile is for another Jira site">
           It includes projects on {scope.site.url}, and Gatehouse is signed in to {site.url}. Claude's Jira calls are
           refused until they match. Ticking a project here replaces the old site's projects.
         </Alert>
       )}
-      <section aria-label="Jira projects" className="gh-tree">
-        <div className="gh-tree-head">
-          <span className="gh-secondary gh-small">{site ? site.url : j.site_url}</span>
-          <input
-            className="gh-jira-input gh-jira-filter"
-            type="search"
-            placeholder="Filter projects"
-            aria-label="Filter projects"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          />
+      <section aria-label="Jira projects" className="gh-jbox">
+        <div className="gh-jbox-top">
+          <span className="gh-secondary">{(site?.url ?? j.site_url).replace(/^https?:\/\//, "")}</span>
+          <label className="gh-search">
+            <SearchIcon width={20} height={20} aria-hidden="true" />
+            <input
+              type="search"
+              placeholder="Filter projects"
+              aria-label="Filter projects"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+            />
+          </label>
         </div>
-        <div className="gh-tree-colhead">
-          <span className="gh-tree-colhead-name">PROJECT</span>
+
+        <div className="gh-jbox-narrow">
+          <label className="gh-jbox-label" htmlFor="jnarrow">
+            Narrow with a search
+          </label>
+          <div className="gh-jbox-field">
+            <input
+              id="jnarrow"
+              className="gh-jira-input gh-mono"
+              placeholder='For example: status != Done AND component in ("Matrix 2.0", Calls)'
+              maxLength={1000}
+              disabled={frozen || !site}
+              value={scope?.narrow_jql ?? ""}
+              onChange={(e) => setNarrow(e.target.value)}
+            />
+            <span className="gh-secondary gh-small">
+              Optional. Only narrows: it can never reach outside the ticked projects.
+            </span>
+          </div>
+          <span className="gh-jbox-label">Linked issues elsewhere</span>
+          <span className="gh-jbox-locked">
+            <LockIcon width={16} height={16} aria-hidden="true" />
+            {scope?.linked === "hide"
+              ? "Hidden. Claude doesn't see that they exist."
+              : "Key only. Claude never sees their content."}
+          </span>
         </div>
-        <ul className="gh-tree-list">
+
+        <div className="gh-jtable" role="table" aria-label="Projects">
+          <div className="gh-jrow gh-jrow--head" role="row">
+            <span role="columnheader">
+              <span className="gh-visually-hidden">Included</span>
+            </span>
+            <span role="columnheader">Key</span>
+            <span role="columnheader">Project</span>
+            <span role="columnheader">Type</span>
+            <span role="columnheader" className="gh-jnum">
+              Issues
+            </span>
+            <span role="columnheader" className="gh-jcenter" title="Applies to every profile">
+              Outsiders write here
+            </span>
+          </div>
           {error && (
-            <li className="gh-tree-row gh-tree-status">
-              <span className="gh-tree-meta">Couldn't load the projects: {error}</span>
-              <Button kind="tertiary" size="md" onClick={() => setReload((n) => n + 1)}>
-                Try again
-              </Button>
-            </li>
+            <div className="gh-jrow gh-jrow--status" role="row">
+              <span role="cell">
+                Couldn't load the projects: {error}{" "}
+                <button type="button" className="gh-link" onClick={() => setReload((n) => n + 1)}>
+                  Try again
+                </button>
+              </span>
+            </div>
           )}
           {!error && projects === null && (
-            <li className="gh-tree-row gh-tree-status">
-              <span className="gh-tree-meta">Loading projects…</span>
-            </li>
+            <div className="gh-jrow gh-jrow--status" role="row">
+              <span role="cell">Loading projects…</span>
+            </div>
           )}
           {projects !== null && shown.length === 0 && (
-            <li className="gh-tree-row gh-tree-status">
-              <span className="gh-tree-meta">
-                {projects.length === 0 ? "You can't see any projects on this site." : "No project matches."}
-              </span>
-            </li>
+            <div className="gh-jrow gh-jrow--status" role="row">
+              <span role="cell">{filter ? "No projects match." : "No projects on this site."}</span>
+            </div>
           )}
           {shown.map((p) => {
             const on = chosen.has(p.id);
+            const f = flags[p.id];
+            const marked = marks[p.id] ?? !!f?.marked;
+            const w = why(p, f, marked);
+            const lockedBy = p.type_key === "service_desk" ? "service_desk" : f?.locked;
             return (
-              <li key={p.id} className="gh-tree-row">
-                <button
-                  type="button"
-                  role="checkbox"
-                  className="gh-check-hit"
-                  aria-checked={on}
-                  aria-label={`${p.key} ${p.name}`}
-                  disabled={frozen}
-                  onClick={() => toggle(p)}
-                >
-                  <span className={`gh-check gh-check--${on ? "included" : "off"}`}>
-                    {on && <CheckIcon width={14} height={14} />}
-                  </span>
-                </button>
-                <span className="gh-jira-key gh-mono">{p.key}</span>
-                <span className="gh-tree-name gh-jira-name">
-                  {p.name}
-                  {why(p, flags[p.id]) && <span className="gh-secondary gh-small gh-block">{why(p, flags[p.id])}</span>}
-                </span>
-                {(p.type_key === "service_desk" || flags[p.id]?.outsiders) && (
-                  <Badge kind="red">Outsiders write here</Badge>
-                )}
-                {onMark && !frozen && p.type_key !== "service_desk" && (flags[p.id]?.can_mark ?? true) && (
-                  <button type="button" className="gh-link gh-small" onClick={() => onMark(p.id, !flags[p.id]?.marked)}>
-                    {flags[p.id]?.marked ? "Unmark" : "Mark as outsiders"}
+              <div key={p.id} className={on ? "gh-jrow gh-jrow--on" : "gh-jrow"} role="row">
+                <span role="cell">
+                  <button
+                    type="button"
+                    role="checkbox"
+                    className="gh-check-hit"
+                    aria-checked={on}
+                    aria-label={`${p.key} ${p.name}`}
+                    disabled={frozen}
+                    onClick={() => toggle(p)}
+                  >
+                    <span className={`gh-check gh-check--${on ? "included" : "off"}`}>
+                      {on && <CheckIcon width={14} height={14} />}
+                    </span>
                   </button>
-                )}
-                <span className="gh-tree-meta">
-                  {TYPES[p.type_key] ?? p.type_key}
-                  {p.issue_count !== null && ` · ${p.issue_count.toLocaleString("en-GB")} issues`}
                 </span>
-              </li>
+                <span role="cell">
+                  <span className="gh-keypill">{p.key}</span>
+                </span>
+                <span role="cell" className="gh-jproject">
+                  <span className="gh-jname">
+                    {p.name}
+                    {on !== was.has(p.id) && <span className="gh-tag gh-tag--accent">Changed</span>}
+                  </span>
+                  <span className={w.flagged ? "gh-jwhy gh-text-critical" : "gh-jwhy"}>{w.text}</span>
+                </span>
+                <span role="cell" className="gh-secondary">
+                  {TYPES[p.type_key] ?? p.type_key}
+                </span>
+                <span role="cell" className="gh-jnum gh-secondary">
+                  {p.issue_count !== null ? p.issue_count.toLocaleString("en-GB") : "–"}
+                </span>
+                <span role="cell" className="gh-jcenter">
+                  {lockedBy ? (
+                    <span
+                      className="gh-cap-fixed gh-cap-fixed--critical"
+                      title={
+                        lockedBy === "service_desk"
+                          ? "Service desks always count: customers write here"
+                          : "Detected from recent authors. Locked so it can't be switched off by mistake."
+                      }
+                    >
+                      <LockIcon width={16} height={16} aria-hidden="true" />
+                      Always
+                    </span>
+                  ) : (
+                    <span title="Applies to every profile">
+                      <ToggleInput
+                        aria-label={`Outsiders write in ${p.key}`}
+                        checked={marked}
+                        disabled={frozen}
+                        onChange={(e) => onMark(p.id, e.target.checked)}
+                      />
+                    </span>
+                  )}
+                </span>
+              </div>
             );
           })}
-        </ul>
-        <div className="gh-tree-foot">
-          <LockIcon width={16} height={16} />
-          <span>Browsing as you. Issues in projects that aren't ticked are refused.</span>
         </div>
       </section>
-    </div>
+    </>
   );
-}
-
-/** Why outsiders write here, or that they don't, in a few words. */
-function why(p: JiraProject, f: JiraFlags | undefined): string {
-  if (f?.reasons.length) return f.reasons.join(" · ");
-  if (p.type_key === "service_desk") return "Detected: Jira Service Management project";
-  return "";
 }

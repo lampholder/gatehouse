@@ -12,8 +12,9 @@
 <x-dc>
 <helmet>
 <style>
-[data-theme="light"]{--gh-tint-info:var(--cpd-color-bg-info-subtle);--gh-tint-critical:var(--cpd-color-bg-critical-subtle);--gh-tint-success:var(--cpd-color-bg-success-subtle)}
-[data-theme="dark"]{--gh-tint-info:color-mix(in srgb,var(--cpd-color-bg-info-subtle) 45%,var(--cpd-color-bg-canvas-default));--gh-tint-critical:color-mix(in srgb,var(--cpd-color-bg-critical-subtle) 45%,var(--cpd-color-bg-canvas-default));--gh-tint-success:color-mix(in srgb,var(--cpd-color-bg-success-subtle) 70%,var(--cpd-color-bg-canvas-default))}
+.cardlink::after{content:"";position:absolute;inset:0;border-radius:12px}
+[data-theme="light"]{--gh-tint-info:var(--cpd-color-bg-info-subtle);--gh-tint-critical:var(--cpd-color-bg-critical-subtle);--gh-tint-success:var(--cpd-color-bg-success-subtle);--gh-amber-stroke:var(--cpd-color-orange-700);--gh-amber-tint:color-mix(in srgb,var(--cpd-color-orange-300) 40%,var(--cpd-color-bg-canvas-default));--gh-amber-border:var(--cpd-color-orange-700);--gh-amber-chip:var(--cpd-color-orange-300)}
+[data-theme="dark"]{--gh-tint-info:color-mix(in srgb,var(--cpd-color-bg-info-subtle) 45%,var(--cpd-color-bg-canvas-default));--gh-tint-critical:color-mix(in srgb,var(--cpd-color-bg-critical-subtle) 45%,var(--cpd-color-bg-canvas-default));--gh-tint-success:color-mix(in srgb,var(--cpd-color-bg-success-subtle) 70%,var(--cpd-color-bg-canvas-default));--gh-amber-stroke:var(--cpd-color-orange-1100);--gh-amber-tint:color-mix(in srgb,var(--cpd-color-orange-1100) 8%,var(--cpd-color-bg-canvas-default));--gh-amber-border:color-mix(in srgb,var(--cpd-color-orange-1100) 55%,transparent);--gh-amber-chip:color-mix(in srgb,var(--cpd-color-orange-1100) 18%,var(--cpd-color-bg-canvas-default))}
 body{margin:0;background:var(--cpd-color-bg-canvas-default)}
 a{color:var(--cpd-color-text-link-external)}a:hover{color:var(--cpd-color-blue-1200)}
 .ic{display:inline-block;flex:none;width:20px;height:20px;background-color:currentColor;-webkit-mask-position:center;mask-position:center;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-size:contain;mask-size:contain}
@@ -38,18 +39,19 @@ a{color:var(--cpd-color-text-link-external)}a:hover{color:var(--cpd-color-blue-1
 .mono{font-family:var(--font-mono)}
 </style>
 </helmet>
-<div data-theme="{{theme}}" style="color-scheme: {{theme}}; min-height: 1240px; display: flex; flex-wrap: wrap; font-family: var(--font-sans); color: var(--cpd-color-text-primary); background: var(--cpd-color-bg-canvas-default)"><nav aria-label="Gatehouse" style="flex: 1 1 280px; box-sizing: border-box; padding: 20px 14px; display: flex; flex-direction: column; gap: 18px; border-right: 1px solid var(--cpd-color-separator-primary); background: var(--cpd-color-gray-100)">
-    <div style="display: flex; align-items: center; gap: 10px; padding: 0 8px">
-      <span style="width: 32px; height: 32px; border-radius: 8px; background: var(--cpd-color-bg-accent-rest); color: var(--cpd-color-icon-on-solid-primary); display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 18 18" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M2 16.5V3h2.5v3h3.25V3h2.5v3h3.25V3H16v13.5ZM6.5 16.5V11a2.5 2.5 0 0 1 5 0v5.5Z"></path></svg></span>
-      <span style="font: var(--cpd-font-body-lg-semibold); letter-spacing: var(--cpd-font-letter-spacing-body-lg)">Gatehouse</span>
+<div data-theme="{{theme}}" style="color-scheme: {{theme}}; min-height: 1400px; display: flex; flex-wrap: wrap; font-family: var(--font-sans); color: var(--cpd-color-text-primary); background: var(--cpd-color-bg-canvas-default)"><nav aria-label="Gatehouse" style="flex: 1 1 280px; box-sizing: border-box; padding: 28px 14px 20px; display: flex; flex-direction: column; gap: 18px; border-right: 1px solid var(--cpd-color-separator-primary); background: var(--cpd-color-gray-100)">
+    <div style="display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 0 6px">
+      <span style="flex: none; width: 40px; height: 40px; border-radius: 10px; background: var(--cpd-color-bg-accent-rest); color: var(--cpd-color-icon-on-solid-primary); display: flex; align-items: center; justify-content: center"><svg width="26" height="26" viewBox="0 0 18 18" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M2 16.5V3h2.5v3h3.25V3h2.5v3h3.25V3H16v13.5ZM6.5 16.5V11a2.5 2.5 0 0 1 5 0v5.5Z"></path></svg></span>
+      <span style="font: var(--cpd-font-heading-sm-semibold); letter-spacing: var(--cpd-font-letter-spacing-heading-sm)">Gatehouse</span>
     </div>
-    <section aria-label="Live session" style="border-radius: 12px; padding: 12px 14px; background: var(--cpd-color-gradient-subtle-linear); border: 1px solid var(--cpd-color-border-accent-subtle); display: flex; flex-direction: column; gap: 6px">
-      <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px"><span style="display: flex; align-items: center; gap: 6px; font: var(--cpd-font-body-sm-semibold); color: var(--cpd-color-text-success-primary)"><span style="width: 8px; height: 8px; border-radius: 50%; background: var(--cpd-color-bg-accent-rest)"></span>Live for Claude</span><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">47 min left</span></div>
-      <div style="font: var(--cpd-font-body-md-semibold)">Product research</div>
+    <section aria-label="Live session" style="position: relative; border-radius: 12px; padding: 12px 14px; background: var(--cpd-color-gradient-subtle-linear); border: 1px solid var(--cpd-color-border-accent-subtle); display: flex; flex-direction: column; gap: 6px">
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px"><span style="display: flex; align-items: center; gap: 6px; white-space: nowrap; font: var(--cpd-font-body-sm-semibold); color: var(--cpd-color-text-success-primary)"><span style="flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--cpd-color-bg-accent-rest)"></span>Live</span><span style="white-space: nowrap; font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">47 min left</span></div>
+      <a href="ReworkProfile.dc.html" class="cardlink" style="display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--cpd-color-text-primary); text-decoration: none; font: var(--cpd-font-body-md-semibold)"><span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Product research</span><span class="ic i-chevron-right" style="flex: none; width: 16px; height: 16px; color: var(--cpd-color-icon-secondary)"></span></a>
       <div style="height: 4px; border-radius: 2px; background: var(--cpd-color-alpha-gray-400)"><div style="width: 22%; height: 4px; border-radius: 2px; background: var(--cpd-color-bg-accent-rest)"></div></div>
-      <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 6px">
-        <button type="button" class="hov" style="min-height: 36px; padding: 0 8px; border: 1px solid var(--cpd-color-border-interactive-secondary); border-radius: 9999px; background: var(--cpd-color-bg-canvas-default); color: var(--cpd-color-text-primary); font: var(--cpd-font-body-sm-semibold); cursor: pointer; white-space: nowrap">Add 30 min</button>
-        <button type="button" class="hov" style="min-height: 36px; padding: 0 8px; border: 1px solid var(--cpd-color-border-critical-subtle); border-radius: 9999px; background: var(--cpd-color-bg-canvas-default); color: var(--cpd-color-text-critical-primary); font: var(--cpd-font-body-sm-semibold); cursor: pointer; white-space: nowrap">End session</button>
+      <div style="display: flex; align-items: center; gap: 6px; white-space: nowrap; font: var(--cpd-font-body-xs-regular); color: var(--cpd-color-text-secondary)"><span>12 items read</span><span aria-hidden="true">·</span><a href="ActivityV2.dc.html" style="position: relative; z-index: 1; color: var(--cpd-color-text-critical-primary); font: var(--cpd-font-body-xs-semibold); text-decoration: none">2 blocked</a></div>
+      <div style="position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px">
+        <button type="button" class="hov" style="flex: 1 1 96px; min-height: 36px; padding: 0 12px; border: 1px solid var(--cpd-color-border-interactive-secondary); border-radius: 9999px; background: var(--cpd-color-bg-canvas-default); color: var(--cpd-color-text-primary); font: var(--cpd-font-body-sm-semibold); cursor: pointer; white-space: nowrap">Add 30 min</button>
+        <button type="button" class="hov" style="flex: 1 1 96px; min-height: 36px; padding: 0 12px; border: 1px solid var(--cpd-color-border-critical-subtle); border-radius: 9999px; background: var(--cpd-color-bg-canvas-default); color: var(--cpd-color-text-critical-primary); font: var(--cpd-font-body-sm-semibold); cursor: pointer; white-space: nowrap">End session</button>
       </div>
     </section>
     <div style="display: flex; flex-direction: column; gap: 4px">
@@ -60,7 +62,7 @@ a{color:var(--cpd-color-text-link-external)}a:hover{color:var(--cpd-color-blue-1
       <div style="display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 0; border-radius: 8px; background: var(--cpd-color-bg-subtle-secondary)">
           <a class="navlink" href="ReworkProfile.dc.html" aria-current="page" style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 8px">
             <span style="font: var(--cpd-font-body-md-semibold)">Product research</span>
-            <span style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap"><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Drive and Jira</span><span style="display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 9999px; background: var(--cpd-color-orange-300); color: var(--cpd-color-orange-1100); font: var(--cpd-font-body-xs-semibold); white-space: nowrap">Amber</span></span>
+            <span style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap"><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Drive and Jira</span><span style="display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 9999px; background: var(--gh-amber-chip); color: var(--cpd-color-orange-1100); font: var(--cpd-font-body-xs-semibold); white-space: nowrap">Amber</span></span>
           </a>
           <span style="display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 9999px; background: var(--cpd-color-bg-accent-rest); color: var(--cpd-color-text-on-solid-primary); font: var(--cpd-font-body-xs-semibold); white-space: nowrap">Live</span>
         </div><div style="display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 0; border-radius: 8px; background: transparent">
@@ -72,7 +74,7 @@ a{color:var(--cpd-color-text-link-external)}a:hover{color:var(--cpd-color-blue-1
         </div><div style="display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 0; border-radius: 8px; background: transparent">
           <a class="navlink" href="#"  style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 8px">
             <span style="font: var(--cpd-font-body-md-medium)">Battlecard refresh</span>
-            <span style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap"><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Drive and Jira · can comment</span><span style="display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 9999px; background: var(--cpd-color-orange-300); color: var(--cpd-color-orange-1100); font: var(--cpd-font-body-xs-semibold); white-space: nowrap">Amber</span></span>
+            <span style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap"><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Drive and Jira · can comment</span><span style="display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 9999px; background: var(--gh-amber-chip); color: var(--cpd-color-orange-1100); font: var(--cpd-font-body-xs-semibold); white-space: nowrap">Amber</span></span>
           </a>
           
         </div>
@@ -81,18 +83,30 @@ a{color:var(--cpd-color-text-link-external)}a:hover{color:var(--cpd-color-blue-1
     <div style="margin-top: auto; display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--cpd-color-separator-primary); padding-top: 12px"><a class="navlink" href="ActivityV2.dc.html" style="display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: 8px; font: var(--cpd-font-body-md-medium)"><span class="ic i-overflow" style="color: var(--cpd-color-icon-secondary)"></span>Activity</a><a class="navlink" href="ConnectV2.dc.html" style="display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: 8px; font: var(--cpd-font-body-md-medium)"><span class="ic i-link" style="color: var(--cpd-color-icon-secondary)"></span>Connection</a><a class="navlink" href="#" style="display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: 8px; font: var(--cpd-font-body-md-medium)"><span class="ic i-settings" style="color: var(--cpd-color-icon-secondary)"></span>Settings</a></div>
   </nav><main style="flex: 999 1 640px; min-width: 0; box-sizing: border-box; padding: 28px 32px 0; display: flex; flex-direction: column; gap: 16px">
     <header style="display: flex; flex-direction: column; gap: 6px">
-      <a href="ReworkProfile.dc.html" style="display: inline-flex; align-items: center; gap: 4px; font: var(--cpd-font-body-sm-semibold); text-decoration: none"><span class="ic i-chevron-right" style="width: 16px; height: 16px; transform: rotate(180deg)"></span>Product research</a>
-      <h1 style="margin: 0; font: var(--cpd-font-heading-lg-semibold); letter-spacing: var(--cpd-font-letter-spacing-heading-lg)">Edit Google Drive access</h1>
-      <p style="margin: 0; font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Product research, version 3. Nothing changes for Claude until you save.</p>
+      <div style="display: flex; align-items: center; gap: 12px; min-height: 40px">
+        <a href="ReworkProfile.dc.html" class="hov" aria-label="Back to Product research" title="Back to Product research" style="flex: none; width: 40px; height: 40px; box-sizing: border-box; border: 1px solid var(--cpd-color-border-interactive-secondary); border-radius: 50%; color: var(--cpd-color-icon-primary); display: flex; align-items: center; justify-content: center; text-decoration: none"><span class="ic i-chevron-right" style="width: 20px; height: 20px; transform: rotate(180deg)"></span></a>
+        <h1 style="margin: 0; font: var(--cpd-font-heading-lg-semibold); letter-spacing: var(--cpd-font-letter-spacing-heading-lg)">Edit Google Drive access</h1>
+      </div>
+      <p style="margin: 0 0 0 52px; font: var(--cpd-font-body-md-regular); color: var(--cpd-color-text-secondary)">Product research, version 3. Nothing changes for Claude until you save.</p>
     </header>
 
     <section aria-labelledby="do-h" style="display: flex; flex-direction: column; gap: 8px">
       <h2 id="do-h" style="margin: 0; font: var(--cpd-font-body-md-semibold)">What Claude can do</h2>
-      <div style="display: flex; align-items: center; gap: 24px; flex-wrap: wrap; min-height: 36px">
-        <span style="display: inline-flex; align-items: center; gap: 8px; font: var(--cpd-font-body-md-regular)"><span style="width: 20px; height: 20px; border-radius: 50%; background: var(--cpd-color-bg-accent-rest); color: var(--cpd-color-icon-on-solid-primary); display: flex; align-items: center; justify-content: center"><span class="ic i-check" style="width: 14px; height: 14px"></span></span>Read files</span>
-        <x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Switch" checked="{{editOn}}" on-change="{{toggleEdit}}" label="Edit files"></x-import>
+      <div style="border: 1px solid var(--cpd-color-separator-primary); border-radius: 12px; display: flex; flex-direction: column">
+        <div style="display: flex; align-items: center; gap: 16px; padding: 12px 16px; ">
+          <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span style="font: var(--cpd-font-body-md-medium)">Read files</span><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Open and search the files ticked below.</span></div>
+          <span style="flex: none; display: inline-flex; align-items: center; gap: 6px; font: var(--cpd-font-body-sm-semibold); color: var(--cpd-color-text-secondary)"><span class="ic i-check" style="width: 16px; height: 16px"></span>Always on</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 16px; padding: 12px 16px; border-top: 1px solid var(--cpd-color-separator-secondary)">
+          <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span style="font: var(--cpd-font-body-md-medium)">Edit files</span><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Only files ticked below, and never anything shared outside your organisation or with anyone who has the link.</span></div>
+          <span style="flex: none" aria-label="Edit files"><x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Switch" checked="{{editOn}}" on-change="{{toggleEdit}}" label=""></x-import></span>
+        </div>
+        <sc-if value="{{editOn}}" hint-placeholder-val="{{yes}}"><div style="display: flex; align-items: center; gap: 16px; padding: 12px 16px; padding-left: 40px; border-top: 1px solid var(--cpd-color-separator-secondary)">
+          <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span style="font: var(--cpd-font-body-md-medium)">Ask me before each change</span><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Gatehouse shows each change in the menu bar and waits for Allow.</span></div>
+          <span style="flex: none" aria-label="Ask me before each change"><x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Switch" checked="{{askOn}}" on-change="{{toggleAsk}}" label=""></x-import></span>
+        </div></sc-if>
       </div>
-      <p style="margin: 0; font: var(--cpd-font-body-xs-regular); color: var(--cpd-color-text-secondary)">Edits apply only to files ticked below. Never: share, change permissions, move or delete.</p>
+      <p style="margin: 0; font: var(--cpd-font-body-xs-regular); color: var(--cpd-color-text-secondary)">Never: share, change permissions, move or delete.</p>
     </section>
 
     <section aria-labelledby="reach-h" style="display: flex; flex-direction: column; gap: 4px">
@@ -159,7 +173,7 @@ a{color:var(--cpd-color-text-link-external)}a:hover{color:var(--cpd-color-blue-1
     </div>
   </main></div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":1240}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":1400}}'>
 var NODES = [
   { id: 'd-product', p: null, root: 'shared', type: 'drive', name: 'Product', meta: '412 items' },
   { id: 'f-roadmap', p: 'd-product', type: 'folder', name: 'Roadmap 2027', meta: '38 items' },
@@ -199,7 +213,7 @@ function normalise(ex) {
   return out;
 }
 var SAVED = { 'd-cs': 'in', 'f-roadmap': 'in', 'f-pricing': 'out', 'x-mig': 'in' };
-var DEF = { ex: SAVED, saved: SAVED, edit: false, savedEdit: false, open: { 'd-product': true, 'f-roadmap': true, 'f-specs': true }, tab: 'shared', only: false, q: '' };
+var DEF = { ex: SAVED, saved: SAVED, edit: false, savedEdit: false, ask: true, savedAsk: true, open: { 'd-product': true, 'f-roadmap': true, 'f-specs': true }, tab: 'shared', only: false, q: '' };
 var ROOTS = [['shared', 'Shared drives'], ['mine', 'My Drive'], ['withme', 'Shared with me']];
 var KIND = { drive: 'Whole drive', folder: 'Folder', doc: 'File', sheet: 'File', slides: 'File' };
 class Component extends DCLogic {
@@ -278,6 +292,7 @@ class Component extends DCLogic {
       else changeChips.push({ key: id, sign: '×', label: (a === 'in' ? '' : 'Except ') + n.name, strike: 'line-through', bg: 'var(--cpd-color-bg-subtle-secondary)', color: 'var(--cpd-color-text-secondary)' });
     });
     if (s.edit !== s.savedEdit) { changes++; changeChips.unshift({ key: 'edit', sign: s.edit ? '+' : '−', label: 'Edit files ' + (s.edit ? 'on' : 'off'), strike: 'none', bg: s.edit ? 'var(--cpd-color-bg-badge-accent)' : 'var(--cpd-color-bg-critical-subtle)', color: s.edit ? 'var(--cpd-color-text-badge-accent)' : 'var(--cpd-color-text-critical-primary)' }); }
+    if (s.edit && s.ask !== s.savedAsk) { changes++; changeChips.unshift({ key: 'ask', sign: s.ask ? '+' : '−', label: 'Ask before each change ' + (s.ask ? 'on' : 'off'), strike: 'none', bg: s.ask ? 'var(--cpd-color-bg-badge-accent)' : 'var(--cpd-color-bg-critical-subtle)', color: s.ask ? 'var(--cpd-color-text-badge-accent)' : 'var(--cpd-color-text-critical-primary)' }); }
     var views = [['all', 'Everything', false], ['sel', 'Selected only', true]].map(function (v) { var on = s.only === v[2];
       return { key: v[0], label: v[1], on: on ? 'true' : 'false', bg: on ? 'var(--cpd-color-bg-canvas-default)' : 'transparent', shadow: on ? '0 1px 2px var(--cpd-color-alpha-gray-400)' : 'none', pick: function () { self.setState({ only: v[2] }); } }; });
     return {
@@ -288,8 +303,8 @@ class Component extends DCLogic {
       viewNote: s.only ? 'Listing only selected items and their folders. The selection is unchanged.' : 'Listing everything in ' + label + '.',
       onlyBg: s.only ? 'var(--cpd-color-bg-subtle-secondary)' : 'transparent', onlyBox: s.only ? 'var(--cpd-color-bg-accent-rest)' : 'var(--cpd-color-border-interactive-primary)', onlyFill: s.only ? 'var(--cpd-color-bg-accent-rest)' : 'transparent', onlyGlyph: s.only ? 'i-check' : 'i-none',
       clean: changes === 0, dirty: changes > 0, diffText: changes === 0 ? 'No unsaved changes' : changes + (changes === 1 ? ' unsaved change:' : ' unsaved changes:'),
-      editOn: !!s.edit, toggleEdit: function () { self.setState({ edit: !self.st().edit }); },
-      discard: function () { var t = self.st(); self.setState({ ex: t.saved, edit: t.savedEdit }); }, save: function () { var t = self.st(); self.setState({ saved: t.ex, savedEdit: t.edit }); }
+      editOn: !!s.edit, toggleEdit: function () { self.setState({ edit: !self.st().edit }); }, askOn: !!s.ask, toggleAsk: function () { self.setState({ ask: !self.st().ask }); },
+      discard: function () { var t = self.st(); self.setState({ ex: t.saved, edit: t.savedEdit, ask: t.savedAsk }); }, save: function () { var t = self.st(); self.setState({ saved: t.ex, savedEdit: t.edit, savedAsk: t.ask }); }
     };
   }
 }

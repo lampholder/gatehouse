@@ -166,7 +166,7 @@ impl DriveService {
                 Some("shared_externally"),
             )
             .with_ids(&[&file.id]);
-            d.detail = Some(e.code());
+            d.detail = Some(e.code().to_owned());
             return Err(d);
         }
         Ok(Cleared { file, by })

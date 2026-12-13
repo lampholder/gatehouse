@@ -22,6 +22,30 @@ pub fn to_text(v: &Value) -> String {
     tidy(&out)
 }
 
+/// Plain text as an ADF document, for a comment: a paragraph per blank-line
+/// break, with hard breaks inside. Nothing is read as markup, so what Claude
+/// writes appears as written.
+pub fn from_text(text: &str) -> Value {
+    let paragraphs: Vec<Value> = text
+        .replace("\r\n", "\n")
+        .split("\n\n")
+        .filter(|p| !p.trim().is_empty())
+        .map(|p| {
+            let mut content = Vec::new();
+            for (i, line) in p.split('\n').enumerate() {
+                if i > 0 {
+                    content.push(serde_json::json!({ "type": "hardBreak" }));
+                }
+                if !line.is_empty() {
+                    content.push(serde_json::json!({ "type": "text", "text": line }));
+                }
+            }
+            serde_json::json!({ "type": "paragraph", "content": content })
+        })
+        .collect();
+    serde_json::json!({ "type": "doc", "version": 1, "content": paragraphs })
+}
+
 /// Whether `v` looks like an ADF document.
 pub fn is_doc(v: &Value) -> bool {
     v.get("type").and_then(Value::as_str) == Some("doc") && v.get("content").is_some()
@@ -260,6 +284,18 @@ fn tidy(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn text_becomes_paragraphs_and_comes_back_the_same() {
+        let doc = from_text("First line\nsecond line\n\nNew paragraph with *no* markup");
+        assert!(is_doc(&doc));
+        assert_eq!(doc["content"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            to_text(&doc),
+            "First line\nsecond line\n\nNew paragraph with *no* markup"
+        );
+    }
+
     use super::*;
     use serde_json::json;
 

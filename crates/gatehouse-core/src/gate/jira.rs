@@ -1,5 +1,16 @@
-//! Jira as a Gatehouse service (Jira handoff 4): read-only tools, with the
-//! profile's projects as the boundary.
+//! Jira as a Gatehouse service (Jira handoff 4): tools that read, and two
+//! that write when the profile allows, with the profile's projects as the
+//! boundary.
+//!
+//! - Comments (Jira handoff 4.4) carry a line saying Claude wrote them. In a
+//!   service desk they're internal notes, posted through the service desk
+//!   API, then read back: one that isn't internal is deleted at once and
+//!   the call fails. There's no public reply, ever.
+//! - Labels (rework handoff 4.2) come only from the profile's list, with
+//!   Jira's `add` operation, so none is removed or replaced. They're refused
+//!   while the narrowing search uses labels: Claude could otherwise label
+//!   issues into its own reach.
+//! - Writes are sent once; a failure is reported, never retried blindly.
 //!
 //! - An issue is fetched fresh every time, and allowed only if its project
 //!   (by id) is in the profile. Issues move between projects, so nothing
@@ -58,6 +69,9 @@ pub(crate) struct JiraService {
     /// The profile's projects as Jira has them now, by id, for the project
     /// ids they were looked up for. Cleared when the session changes.
     projects: Mutex<Option<ProjectCache>>,
+    /// Which project each issue Gatehouse looked at is in, by id, so the
+    /// log can say. Ids only; cleared when the session changes.
+    issue_projects: Mutex<HashMap<String, String>>,
 }
 
 impl JiraService {
@@ -66,7 +80,37 @@ impl JiraService {
             core,
             api,
             projects: Mutex::new(None),
+            issue_projects: Mutex::new(HashMap::new()),
         }
+    }
+
+    fn note_project(&self, issue_id: &str, project_id: &str) {
+        if issue_id.is_empty() || project_id.is_empty() {
+            return;
+        }
+        let mut m = self
+            .issue_projects
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if m.len() >= 10_000 {
+            m.clear();
+        }
+        m.insert(issue_id.to_owned(), project_id.to_owned());
+    }
+
+    /// The projects of a call's issues, for its log entry.
+    fn projects_of(&self, issue_ids: &[String]) -> Vec<String> {
+        let m = self
+            .issue_projects
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut out: Vec<String> = Vec::new();
+        for p in issue_ids.iter().filter_map(|i| m.get(i)) {
+            if !out.contains(p) {
+                out.push(p.clone());
+            }
+        }
+        out
     }
 
     fn api(&self) -> Result<&Arc<dyn JiraApi>, Done> {
@@ -160,6 +204,14 @@ impl JiraService {
                 let a = parse!(CommentArgs);
                 self.get_comments(scope, &a.key, a.page_token.as_deref())
                     .await
+            }
+            names::JIRA_ADD_COMMENT => {
+                let a = parse!(AddCommentArgs);
+                self.add_comment(scope, &a.key, &a.body).await
+            }
+            names::JIRA_ADD_LABELS => {
+                let a = parse!(AddLabelsArgs);
+                self.add_labels(scope, &a.key, a.labels).await
             }
             _ => Done::error("[Gatehouse] That isn't a Jira tool.", "error", None),
         }
@@ -265,6 +317,7 @@ impl JiraService {
                 continue;
             }
             if let Some(id) = issue["id"].as_str() {
+                self.note_project(id, f["project"]["id"].as_str().unwrap_or_default());
                 ids_out.push(id.to_owned());
             }
             results.push(json!({
@@ -307,6 +360,7 @@ impl JiraService {
         let Some(project) = project else {
             return Err(refused(key, Some(&id), "lookup_failed"));
         };
+        self.note_project(&id, project);
         if !scope.projects.iter().any(|p| p.id == project) {
             return Err(refused(key, Some(&id), "not_in_profile"));
         }
@@ -398,6 +452,218 @@ impl JiraService {
     }
 }
 
+impl JiraService {
+    /// Refused unless the signed-in account has the write scopes.
+    fn can_write(&self) -> Result<(), Done> {
+        match self.core.snapshot().jira {
+            JiraStatus::SignedIn {
+                can_write: true, ..
+            } => Ok(()),
+            _ => Err(Done::error(
+                "[Gatehouse] Gatehouse doesn't have permission to change anything in Jira yet. Ask the user to give it in Gatehouse (Edit Jira access).",
+                "error",
+                Some("needs_write_access"),
+            )),
+        }
+    }
+
+    /// "Posted by Claude through Gatehouse for Ada."
+    fn attribution(&self) -> String {
+        match self.core.snapshot().jira {
+            JiraStatus::SignedIn { name, .. } if !name.trim().is_empty() => {
+                format!("Posted by Claude through Gatehouse for {}.", name.trim())
+            }
+            _ => "Posted by Claude through Gatehouse.".to_owned(),
+        }
+    }
+
+    async fn add_comment(&self, scope: &JiraScope, key: &str, body: &str) -> Done {
+        let len = body.chars().count();
+        let with_len = |mut d: Done| {
+            d.query_len = Some(len);
+            d
+        };
+        if !scope.access.comments {
+            return with_len(Done::error(
+                "[Gatehouse] The active profile doesn't allow Jira comments.",
+                "deny",
+                Some("comments_off"),
+            ));
+        }
+        if body.trim().is_empty() || len as u64 > limits::JIRA_COMMENT_MAX_CHARS {
+            return with_len(Done::error(
+                format!(
+                    "[Gatehouse] A comment needs some text, and at most {} characters.",
+                    limits::JIRA_COMMENT_MAX_CHARS
+                ),
+                "error",
+                Some("bad_comment"),
+            ));
+        }
+        if let Err(d) = self.can_write() {
+            return with_len(d);
+        }
+        let issue = match self.check(scope, key).await {
+            Ok(i) => i,
+            Err(d) => return with_len(d),
+        };
+        let id = issue["id"].as_str().unwrap_or_default().to_owned();
+        let key = issue["key"].as_str().unwrap_or(key).to_owned();
+        let project = issue["fields"]["project"]["id"]
+            .as_str()
+            .unwrap_or_default();
+        // The project's type now, not as it was when the profile was saved.
+        let service_desk = match self.current_projects(scope).await {
+            Ok(c) => match c.get(project) {
+                Some(p) => p.type_key == "service_desk",
+                None => return with_len(refused(&key, Some(&id), "lookup_failed")),
+            },
+            Err(d) => return with_len(d.with_ids(&[&id])),
+        };
+        let api = match self.api() {
+            Ok(a) => a,
+            Err(d) => return with_len(d),
+        };
+        let text = format!("{}\n\n{}", body.trim_end(), self.attribution());
+        let summary = issue["fields"]["summary"].as_str().unwrap_or_default();
+        let named = format!("{key} {summary}");
+        let posted = if service_desk {
+            api.add_internal_note(&key, &text).await
+        } else {
+            api.add_comment(&key, adf::from_text(&text)).await
+        };
+        let comment = match posted {
+            Ok(c) => c,
+            Err(e) => {
+                let mut d = with_len(jira_done(e).with_ids(&[&id]));
+                d.sent = Some(text);
+                return d;
+            }
+        };
+        if service_desk {
+            // Customers must never see it: confirm, or take it back.
+            let internal = api.comment_is_internal(&key, &comment).await;
+            if !matches!(internal, Ok(Some(true))) || force_not_internal() {
+                let removed = api.delete_comment(&key, &comment).await.is_ok();
+                tracing::warn!(removed, "a service desk note didn't come out internal");
+                let mut d = with_len(Done::error(
+                    if removed {
+                        format!("[Gatehouse] Jira didn't confirm the comment on {key} was an internal note, so Gatehouse deleted it. Nothing was posted. Tell the user.")
+                    } else {
+                        format!("[Gatehouse] Jira didn't confirm the comment on {key} was an internal note, and Gatehouse couldn't delete it. Customers may be able to see it. Tell the user straight away so they can remove it in Jira.")
+                    },
+                    "error",
+                    Some("comment_not_internal"),
+                ))
+                .with_ids(&[&id]);
+                d.detail = Some(if removed { "deleted" } else { "delete_failed" }.to_owned());
+                d.sent = Some(text);
+                return d.named(&named);
+            }
+        }
+        let mut d = with_len(Done::listing(
+            format!(
+                "[Gatehouse] Added {} to {key}.",
+                if service_desk {
+                    "an internal note (customers can't see it)"
+                } else {
+                    "a comment"
+                }
+            ),
+            vec![id],
+        ));
+        d.reason = Some("project_include");
+        d.detail = Some(
+            if service_desk {
+                "internal_note"
+            } else {
+                "comment"
+            }
+            .to_owned(),
+        );
+        d.sent = Some(text);
+        d.named(&named)
+    }
+
+    async fn add_labels(&self, scope: &JiraScope, key: &str, labels: Vec<String>) -> Done {
+        let a = &scope.access;
+        if !a.set_labels {
+            return Done::error(
+                "[Gatehouse] The active profile doesn't allow setting Jira labels.",
+                "deny",
+                Some("labels_off"),
+            );
+        }
+        if jql::mentions_labels(&scope.narrow_jql) {
+            return Done::error(
+                "[Gatehouse] Labels can't be set while the profile's narrowing search uses labels. Ask the user to change it in Gatehouse.",
+                "deny",
+                Some("labels_in_narrowing"),
+            );
+        }
+        let mut wanted: Vec<String> = Vec::new();
+        for l in labels {
+            let l = l.trim().to_owned();
+            if !wanted.contains(&l) {
+                wanted.push(l);
+            }
+        }
+        if wanted.is_empty() || wanted.len() > 20 {
+            return Done::error(
+                "[Gatehouse] Give between 1 and 20 labels.",
+                "error",
+                Some("bad_labels"),
+            );
+        }
+        let not_allowed: Vec<&String> = wanted.iter().filter(|l| !a.labels.contains(l)).collect();
+        if !not_allowed.is_empty() {
+            let mut d = Done::error(
+                format!(
+                    "[Gatehouse] Nothing was added: the profile doesn't allow {}. Allowed: {}.",
+                    not_allowed
+                        .iter()
+                        .map(|l| format!("\"{l}\""))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                    a.labels.join(", ")
+                ),
+                "deny",
+                Some("label_not_allowed"),
+            );
+            // Only allowed labels' names go in the log.
+            d.detail = Some(format!("{} not allowed", not_allowed.len()));
+            return d;
+        }
+        if let Err(d) = self.can_write() {
+            return d;
+        }
+        let issue = match self.check(scope, key).await {
+            Ok(i) => i,
+            Err(d) => return d,
+        };
+        let id = issue["id"].as_str().unwrap_or_default().to_owned();
+        let key = issue["key"].as_str().unwrap_or(key).to_owned();
+        let api = match self.api() {
+            Ok(a) => a,
+            Err(d) => return d,
+        };
+        let names = wanted.join(", ");
+        if let Err(e) = api.add_labels(&key, &wanted).await {
+            let mut d = jira_done(e).with_ids(&[&id]);
+            d.detail = Some(names);
+            return d;
+        }
+        let summary = issue["fields"]["summary"].as_str().unwrap_or_default();
+        let mut d = Done::listing(
+            format!("[Gatehouse] Added {names} to {key}. Its other labels are unchanged."),
+            vec![id],
+        );
+        d.reason = Some("project_include");
+        d.detail = Some(names);
+        d.named(&format!("{key} {summary}"))
+    }
+}
+
 impl Service for JiraService {
     fn id(&self) -> &'static str {
         "jira"
@@ -427,7 +693,11 @@ impl Service for JiraService {
     }
 
     fn call<'a>(&'a self, ctx: &'a Ctx, tool: &'a str, args: Value) -> CallFuture<'a> {
-        Box::pin(self.run(ctx, tool, args))
+        Box::pin(async move {
+            let mut d = self.run(ctx, tool, args).await;
+            d.project_ids = self.projects_of(&d.file_ids);
+            d
+        })
     }
 
     fn in_profile(&self, p: &Profile) -> bool {
@@ -437,12 +707,20 @@ impl Service for JiraService {
             .is_some_and(|j| !j.projects.is_empty())
     }
 
-    fn writes(&self, _p: &Profile) -> bool {
-        false
+    fn writes(&self, p: &Profile) -> bool {
+        self.in_profile(p)
+            && p.services
+                .jira
+                .as_ref()
+                .is_some_and(|j| j.access.comments || j.access.set_labels)
     }
 
     fn session_changed(&self) {
         *self.lock_projects() = None;
+        self.issue_projects
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
     }
 
     fn status_lines(&self, live: Option<&Profile>) -> Vec<String> {
@@ -454,7 +732,8 @@ impl Service for JiraService {
             lines.push(
                 match p.services.jira.as_ref().filter(|_| self.in_profile(p)) {
                     Some(j) => format!(
-                        "Jira: read-only, projects {}",
+                        "Jira: {}, projects {}",
+                        jira_access(j),
                         j.projects
                             .iter()
                             .map(|p| p.key.as_str())
@@ -478,6 +757,24 @@ impl Service for JiraService {
         };
         lines.push(format!("Jira account: {account}"));
         lines
+    }
+}
+
+/// "read-only", or what Claude may change: "can comment (internal notes in
+/// service desks) and add the labels a, b".
+fn jira_access(j: &JiraScope) -> String {
+    let a = &j.access;
+    let mut can = Vec::new();
+    if a.comments {
+        can.push("comment (internal notes in service desks)".to_owned());
+    }
+    if a.set_labels {
+        can.push(format!("add the labels {}", a.labels.join(", ")));
+    }
+    if can.is_empty() {
+        "read-only".to_owned()
+    } else {
+        format!("can read, {}", can.join(" and "))
     }
 }
 
@@ -783,7 +1080,29 @@ struct KeyArgs {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct AddCommentArgs {
+    key: String,
+    body: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AddLabelsArgs {
+    key: String,
+    labels: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct CommentArgs {
     key: String,
     page_token: Option<String>,
+}
+
+/// Development builds only: `GATEHOUSE_TEST_NOTE_NOT_INTERNAL=1` treats
+/// every service desk note as not confirmed internal, to check against a
+/// real service desk that it's deleted (Jira handoff, J4's done check).
+/// Always false in a release build.
+fn force_not_internal() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("GATEHOUSE_TEST_NOTE_NOT_INTERNAL").is_some()
 }

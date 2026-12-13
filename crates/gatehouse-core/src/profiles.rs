@@ -114,6 +114,41 @@ pub struct JiraScope {
     pub narrow_jql: String,
     #[serde(default)]
     pub linked: LinkedIssues,
+    /// What Claude may change. Absent on disk while everything is off.
+    #[serde(default, skip_serializing_if = "JiraAccess::is_off")]
+    pub access: JiraAccess,
+}
+
+/// Jira's write capabilities (Jira handoff 4.4, rework handoff 4.2).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JiraAccess {
+    /// Claude may comment on issues it can read: internal notes only in a
+    /// service desk, and always with an attribution line.
+    #[serde(default)]
+    pub comments: bool,
+    /// Claude may add labels from `labels` to issues it can read. Never
+    /// removes or replaces one.
+    #[serde(default)]
+    pub set_labels: bool,
+    /// The labels Claude may add. Kept while Set labels is off.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<String>,
+}
+
+impl JiraAccess {
+    pub fn is_off(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// At most this many labels in a profile's allow-list.
+pub const MAX_LABELS: usize = 50;
+
+/// A label Jira would accept: no spaces, at most 255 characters.
+pub fn valid_label(l: &str) -> bool {
+    !l.is_empty()
+        && l.chars().count() <= 255
+        && !l.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -793,6 +828,32 @@ fn valid_jira(mut j: JiraScope) -> Result<Option<JiraScope>, ProfileError> {
             }
         }
     }
+    let mut seen = HashSet::new();
+    j.access.labels = std::mem::take(&mut j.access.labels)
+        .into_iter()
+        .map(|l| l.trim().to_owned())
+        .filter(|l| !l.is_empty() && seen.insert(l.clone()))
+        .collect();
+    if j.access.labels.len() > MAX_LABELS {
+        return Err(ProfileError::Invalid(format!(
+            "Set labels can allow at most {MAX_LABELS} labels."
+        )));
+    }
+    if let Some(l) = j.access.labels.iter().find(|l| !valid_label(l)) {
+        return Err(ProfileError::Invalid(format!(
+            "\"{l}\" isn't a label Jira accepts: labels have no spaces."
+        )));
+    }
+    if j.access.set_labels {
+        if j.access.labels.is_empty() {
+            return bad("Set labels needs at least one label Claude may add.");
+        }
+        if crate::jira::jql::mentions_labels(&j.narrow_jql) {
+            return bad(
+                "Set labels isn't available while the narrowing search uses labels: Claude could label issues into its own reach.",
+            );
+        }
+    }
     Ok((!j.projects.is_empty() || !j.narrow_jql.is_empty()).then_some(j))
 }
 
@@ -1230,6 +1291,7 @@ mod tests {
                 .collect(),
             narrow_jql: String::new(),
             linked: LinkedIssues::KeyOnly,
+            access: Default::default(),
         }
     }
 

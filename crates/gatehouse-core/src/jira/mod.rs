@@ -105,6 +105,23 @@ pub trait JiraApi: Send + Sync {
         next_page_token: Option<&'a str>,
         fields: &'a [&'a str],
     ) -> JiraFuture<'a, IssuePage>;
+
+    // Writes (Jira handoff 4.4, rework handoff 4.2). Each is sent once:
+    // never retried after Jira may have acted on it.
+
+    /// A normal comment, as ADF. Returns the new comment's id.
+    fn add_comment<'a>(&'a self, key: &'a str, body: Value) -> JiraFuture<'a, String>;
+    /// A service desk internal note (agents only), through the service
+    /// desk API with `public: false`. Returns the new comment's id.
+    fn add_internal_note<'a>(&'a self, key: &'a str, text: &'a str) -> JiraFuture<'a, String>;
+    /// Whether a comment is internal, from its `sd.public.comment`
+    /// property. `None` if the property isn't there.
+    fn comment_is_internal<'a>(&'a self, key: &'a str, id: &'a str)
+    -> JiraFuture<'a, Option<bool>>;
+    /// Only ever used to take back a note that came out public.
+    fn delete_comment<'a>(&'a self, key: &'a str, id: &'a str) -> JiraFuture<'a, ()>;
+    /// Adds labels with the `add` operation: existing labels stay.
+    fn add_labels<'a>(&'a self, key: &'a str, labels: &'a [String]) -> JiraFuture<'a, ()>;
 }
 
 /// Where Atlassian is. Tests point these at a fake.
@@ -164,15 +181,48 @@ impl JiraClient {
         Ok(url.to_string())
     }
 
+    /// The service desk API's base, beside `rest/api/3`.
+    fn sd_url(&self, segments: &[&str]) -> Result<String, JiraError> {
+        let base = self.base()?.replace("/rest/api/3", "/rest/servicedeskapi");
+        let mut url = url::Url::parse(&base).map_err(|e| JiraError::Network(e.to_string()))?;
+        url.path_segments_mut()
+            .map_err(|_| JiraError::Network("bad base URL".into()))?
+            .extend(segments);
+        Ok(url.to_string())
+    }
+
     /// A call with the access token. A 401 refreshes the token once; 429
-    /// and 5xx are retried with backoff, three attempts in all. Everything
-    /// here only reads, so a retry can't do anything twice.
+    /// and 5xx are retried with backoff, three attempts in all. Only reads
+    /// come through here; writes go through [`Self::write`].
     async fn request(
         &self,
         method: reqwest::Method,
         url: &str,
         params: &[(&str, String)],
         body: Option<&Value>,
+    ) -> Result<reqwest::Response, JiraError> {
+        self.send(method, url, params, body, true).await
+    }
+
+    /// A write: retried only when Jira can't have acted on it (a 401
+    /// before refreshing the token, or a 429), never after a lost
+    /// connection or a server error.
+    async fn write(
+        &self,
+        method: reqwest::Method,
+        url: &str,
+        body: Option<&Value>,
+    ) -> Result<reqwest::Response, JiraError> {
+        self.send(method, url, &[], body, false).await
+    }
+
+    async fn send(
+        &self,
+        method: reqwest::Method,
+        url: &str,
+        params: &[(&str, String)],
+        body: Option<&Value>,
+        idempotent: bool,
     ) -> Result<reqwest::Response, JiraError> {
         let mut refreshed = false;
         let mut attempt = 0;
@@ -191,7 +241,7 @@ impl JiraClient {
             }
             let resp = match req.send().await {
                 Ok(r) => r,
-                Err(e) if attempt < MAX_ATTEMPTS => {
+                Err(e) if idempotent && attempt < MAX_ATTEMPTS => {
                     tracing::info!(attempt, "Jira call failed to connect; retrying");
                     let _ = e;
                     self.backoff(attempt).await;
@@ -209,7 +259,11 @@ impl JiraClient {
                 }
                 404 => return Err(JiraError::NotFound),
                 400 => return Err(JiraError::Rejected(jira_message(resp).await)),
-                429 | 500..=599 if attempt < MAX_ATTEMPTS => {
+                429 if attempt < MAX_ATTEMPTS => {
+                    tracing::info!(status, attempt, "Jira call rate-limited; retrying");
+                    self.backoff(attempt).await;
+                }
+                500..=599 if idempotent && attempt < MAX_ATTEMPTS => {
                     tracing::info!(status, attempt, "Jira call failed; retrying");
                     self.backoff(attempt).await;
                 }
@@ -263,6 +317,17 @@ impl JiraClient {
             start += values.len() as u64;
         }
         Ok(out)
+    }
+}
+
+/// A new comment's id, from what Jira returned.
+fn comment_id(v: &Value) -> Result<String, JiraError> {
+    match &v["id"] {
+        Value::String(s) => Ok(s.clone()),
+        Value::Number(n) => Ok(n.to_string()),
+        _ => Err(JiraError::Network(
+            "Jira didn't say which comment it made.".into(),
+        )),
     }
 }
 
@@ -414,6 +479,82 @@ impl JiraApi for JiraClient {
                 issues: v["issues"].as_array().cloned().unwrap_or_default(),
                 next_page_token: v["nextPageToken"].as_str().map(str::to_owned),
             })
+        })
+    }
+
+    fn add_comment<'a>(&'a self, key: &'a str, body: Value) -> JiraFuture<'a, String> {
+        Box::pin(async move {
+            let url = self.url(&["issue", key, "comment"])?;
+            let v: Value = self
+                .write(reqwest::Method::POST, &url, Some(&json!({ "body": body })))
+                .await?
+                .json()
+                .await
+                .map_err(JiraError::network)?;
+            comment_id(&v)
+        })
+    }
+
+    fn add_internal_note<'a>(&'a self, key: &'a str, text: &'a str) -> JiraFuture<'a, String> {
+        Box::pin(async move {
+            let url = self.sd_url(&["request", key, "comment"])?;
+            let v: Value = self
+                .write(
+                    reqwest::Method::POST,
+                    &url,
+                    Some(&json!({ "body": text, "public": false })),
+                )
+                .await?
+                .json()
+                .await
+                .map_err(JiraError::network)?;
+            comment_id(&v)
+        })
+    }
+
+    fn comment_is_internal<'a>(
+        &'a self,
+        key: &'a str,
+        id: &'a str,
+    ) -> JiraFuture<'a, Option<bool>> {
+        Box::pin(async move {
+            let url = self.url(&[
+                "issue",
+                key,
+                "comment",
+                id,
+                "properties",
+                "sd.public.comment",
+            ])?;
+            match self.get_json(&url, &[]).await {
+                Ok(v) => Ok(v["value"]["internal"].as_bool()),
+                Err(JiraError::NotFound) => Ok(None),
+                Err(e) => Err(e),
+            }
+        })
+    }
+
+    fn delete_comment<'a>(&'a self, key: &'a str, id: &'a str) -> JiraFuture<'a, ()> {
+        Box::pin(async move {
+            let url = self.url(&["issue", key, "comment", id])?;
+            // Deleting twice is harmless, so this one may retry.
+            self.request(reqwest::Method::DELETE, &url, &[], None)
+                .await?;
+            Ok(())
+        })
+    }
+
+    fn add_labels<'a>(&'a self, key: &'a str, labels: &'a [String]) -> JiraFuture<'a, ()> {
+        Box::pin(async move {
+            let url = self.url(&["issue", key])?;
+            let ops: Vec<Value> = labels.iter().map(|l| json!({ "add": l })).collect();
+            self.write(
+                reqwest::Method::PUT,
+                &url,
+                Some(&json!({ "update": { "labels": ops } })),
+            )
+            .await?;
+            Ok(())
         })
     }
 }

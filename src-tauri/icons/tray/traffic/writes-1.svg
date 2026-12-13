@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18">
+  <defs><clipPath id="door"><path d="M6.5 16.5V11a2.5 2.5 0 0 1 5 0v5.5Z"/></clipPath></defs>
+  <path fill="#000" fill-rule="evenodd" d="M2 16.5V3h2.5v3h3.25V3h2.5v3h3.25V3H16v13.5ZM6.5 16.5V11a2.5 2.5 0 0 1 5 0v5.5Z"/>
+  <g clip-path="url(#door)" fill="#000"><path d="M0 8.5H1.5L5.5 12.5L1.5 16.5H0L4 12.5Z" transform="translate(-0.5 0)"/><path d="M0 8.5H1.5L5.5 12.5L1.5 16.5H0L4 12.5Z" transform="translate(3 0)"/><path d="M0 8.5H1.5L5.5 12.5L1.5 16.5H0L4 12.5Z" transform="translate(6.5 0)"/><path d="M0 8.5H1.5L5.5 12.5L1.5 16.5H0L4 12.5Z" transform="translate(10 0)"/><path d="M0 8.5H1.5L5.5 12.5L1.5 16.5H0L4 12.5Z" transform="translate(13.5 0)"/></g>
+</svg>

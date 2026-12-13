@@ -188,6 +188,15 @@ impl Services {
         self.rater.rate(services).await
     }
 
+    /// `rate`, with unsaved outsider marks (project id to marked).
+    pub async fn rate_with_marks(
+        &self,
+        services: &crate::profiles::Services,
+        marks: &std::collections::HashMap<String, bool>,
+    ) -> Rating {
+        self.rater.rate_with_marks(services, marks).await
+    }
+
     /// Every profile's rating from what's known, by profile id, for lists.
     pub async fn ratings(&self) -> std::collections::HashMap<String, Rating> {
         self.profiles

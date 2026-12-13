@@ -57,7 +57,7 @@ impl ProjectFlags {
     pub fn reasons(&self) -> Vec<String> {
         let mut out = Vec::new();
         if self.service_desk {
-            out.push("Detected: Jira Service Management project".to_owned());
+            out.push("Service desk: customers raise issues here".to_owned());
         }
         if let Some(s) = self.sample.as_ref().filter(|s| s.outsiders) {
             out.push(s.reason.clone());

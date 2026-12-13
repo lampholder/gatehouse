@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Gatehouse: menu bar traffic animation</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/compound/styles.css">
+<link rel="stylesheet" href="ds/compound/components/bundle.css">
+<script src="ds/compound/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+.cardlink::after{content:"";position:absolute;inset:0;border-radius:12px}
+[data-theme="light"]{--gh-tint-info:var(--cpd-color-bg-info-subtle);--gh-tint-critical:var(--cpd-color-bg-critical-subtle);--gh-tint-success:var(--cpd-color-bg-success-subtle);--gh-amber-stroke:var(--cpd-color-orange-700);--gh-amber-tint:color-mix(in srgb,var(--cpd-color-orange-300) 40%,var(--cpd-color-bg-canvas-default));--gh-amber-border:var(--cpd-color-orange-700);--gh-amber-chip:var(--cpd-color-orange-300)}
+[data-theme="dark"]{--gh-tint-info:color-mix(in srgb,var(--cpd-color-bg-info-subtle) 45%,var(--cpd-color-bg-canvas-default));--gh-tint-critical:color-mix(in srgb,var(--cpd-color-bg-critical-subtle) 45%,var(--cpd-color-bg-canvas-default));--gh-tint-success:color-mix(in srgb,var(--cpd-color-bg-success-subtle) 70%,var(--cpd-color-bg-canvas-default));--gh-amber-stroke:var(--cpd-color-orange-1100);--gh-amber-tint:color-mix(in srgb,var(--cpd-color-orange-1100) 8%,var(--cpd-color-bg-canvas-default));--gh-amber-border:color-mix(in srgb,var(--cpd-color-orange-1100) 55%,transparent);--gh-amber-chip:color-mix(in srgb,var(--cpd-color-orange-1100) 18%,var(--cpd-color-bg-canvas-default))}
+body{margin:0;background:var(--cpd-color-bg-canvas-default)}
+a{color:var(--cpd-color-text-link-external)}a:hover{color:var(--cpd-color-blue-1200)}
+.ic{display:inline-block;flex:none;width:20px;height:20px;background-color:currentColor;-webkit-mask-position:center;mask-position:center;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-size:contain;mask-size:contain}
+.i-lock{-webkit-mask-image:url(ds/compound/assets/icons/lock.svg);mask-image:url(ds/compound/assets/icons/lock.svg)}
+.i-search{-webkit-mask-image:url(ds/compound/assets/icons/search.svg);mask-image:url(ds/compound/assets/icons/search.svg)}
+.i-check{-webkit-mask-image:url(ds/compound/assets/icons/check.svg);mask-image:url(ds/compound/assets/icons/check.svg)}
+.i-close{-webkit-mask-image:url(ds/compound/assets/icons/close.svg);mask-image:url(ds/compound/assets/icons/close.svg)}
+.i-chevron-down{-webkit-mask-image:url(ds/compound/assets/icons/chevron-down.svg);mask-image:url(ds/compound/assets/icons/chevron-down.svg)}
+.i-chevron-right{-webkit-mask-image:url(ds/compound/assets/icons/chevron-right.svg);mask-image:url(ds/compound/assets/icons/chevron-right.svg)}
+.i-info{-webkit-mask-image:url(ds/compound/assets/icons/info.svg);mask-image:url(ds/compound/assets/icons/info.svg)}
+.i-settings{-webkit-mask-image:url(ds/compound/assets/icons/settings.svg);mask-image:url(ds/compound/assets/icons/settings.svg)}
+.i-plus{-webkit-mask-image:url(ds/compound/assets/icons/plus.svg);mask-image:url(ds/compound/assets/icons/plus.svg)}
+.i-link{-webkit-mask-image:url(ds/compound/assets/icons/link.svg);mask-image:url(ds/compound/assets/icons/link.svg)}
+.i-overflow{-webkit-mask-image:url(ds/compound/assets/icons/overflow-horizontal.svg);mask-image:url(ds/compound/assets/icons/overflow-horizontal.svg)}
+.i-user{-webkit-mask-image:url(ds/compound/assets/icons/user-profile.svg);mask-image:url(ds/compound/assets/icons/user-profile.svg)}
+.i-error{-webkit-mask-image:url(ds/compound/assets/icons/error.svg);mask-image:url(ds/compound/assets/icons/error.svg)}
+.i-none{background-color:transparent}
+.i-dash{-webkit-mask-image:none;mask-image:none;width:10px !important;height:2px !important;border-radius:1px}
+.hov:hover{background:var(--cpd-color-bg-action-secondary-hovered) !important}
+.navlink{text-decoration:none;color:var(--cpd-color-text-primary)}
+.navlink:hover{color:var(--cpd-color-text-primary);background:var(--cpd-color-bg-subtle-secondary)}
+.mono{font-family:var(--font-mono)}
+</style>
+</helmet>
+<div data-theme="{{theme}}" style="color-scheme: {{theme}}; min-height: 700px; display: flex; flex-wrap: wrap; font-family: var(--font-sans); color: var(--cpd-color-text-primary); background: var(--cpd-color-bg-canvas-default)"><div style="flex: 1; box-sizing: border-box; padding: 36px 40px; display: flex; flex-direction: column; gap: 20px; background: var(--cpd-color-bg-subtle-secondary)">
+  
+  <div style="display: flex; flex-direction: column; gap: 6px"><h1 style="margin: 0; font: var(--cpd-font-heading-md-semibold)">Menu bar icon: traffic direction through the doorway</h1><ul style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">
+    <li>Plays only while requests are in flight. Each burst plays at least one full pass and stops about a second after the last request.</li>
+    <li>Only while live (door open). Reduce Motion: no lines at all, the door just stays open.</li>
+    <li>Never signals a block. The "needs you" dot stays the only alert.</li>
+  </ul></div>
+  <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: center">
+    <x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Switch" checked="{{on}}" on-change="{{toggleOn}}" label="Traffic flowing"></x-import>
+    <x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Switch" checked="{{slow}}" on-change="{{toggleSlow}}" label="Slow motion (5×)"></x-import>
+    <x-import component-from-global-scope="CompoundElementDesignSystem_68ff20.Switch" checked="{{reduce}}" on-change="{{toggleReduce}}" label="Reduce Motion is on"></x-import>
+  </div>
+  <div style="display: flex; gap: 24px">
+    <section style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 16px; padding: 24px; border: 1px solid var(--cpd-color-separator-primary); border-radius: 16px; background: var(--cpd-color-bg-canvas-default)">
+      <div style="display: flex; flex-direction: column; gap: 4px"><h2 style="margin: 0; font: var(--cpd-font-heading-sm-semibold)">Reads: right to left</h2><p style="margin: 0; font: var(--cpd-font-body-md-regular); color: var(--cpd-color-text-secondary)">Claude reading your files and issues. Chevrons point and travel left, out of the gate towards Claude. This is almost all traffic.</p></div>
+      <div style="display: flex; flex-direction: column; gap: 20px">
+        <div style="flex: none; width: 176px; height: 176px; border-radius: 12px; background: var(--cpd-color-bg-subtle-secondary); color: var(--cpd-color-text-primary); display: flex; align-items: center; justify-content: center"><svg width="144" height="144" viewBox="0 0 18 18" aria-hidden="true" style="display: block; overflow: hidden"><defs><clipPath id="cdRbig"><path d="M6.5 16.5V11a2.5 2.5 0 0 1 5 0v5.5Z"></path></clipPath></defs>
+        <path fill="currentColor" fill-rule="evenodd" d="M2 16.5V3h2.5v3h3.25V3h2.5v3h3.25V3H16v13.5ZM6.5 16.5V11a2.5 2.5 0 0 1 5 0v5.5Z"></path>
+        <g clip-path="url(#cdRbig)"><g transform="translate({{xR}} 0)" fill="currentColor" opacity="{{lop}}"><path d="M5.5 8.5H4L0 12.5L4 16.5H5.5L1.5 12.5Z" transform="translate(0.0 0)"></path><path d="M5.5 8.5H4L0 12.5L4 16.5H5.5L1.5 12.5Z" transform="translate(3.5 0)"></path><path d="M5.5 8.5H4L0 12.5L4 16.5H5.5L1.5 12.5Z" transform="translate(7.0 0)"></path><path d="M5.5 8.5H4L0 12.5L4 16.5H5.5L1.5 12.5Z" transform="translate(10.5 0)"></path><path d="M5.5 8.5H4L0 12.5L4 16.5H5.5L1.5 12.5Z" transform="translate(14.0 0)"></path></g></g></svg></div>
+        <div style="flex: 1; display: flex; flex-direction: column; gap: 10px">
+          <span style="font: var(--cpd-font-body-xs-semibold); letter-spacing: .04em; text-transform: uppercase; color: var(--cpd-color-text-secondary)">Real size</span>
+          <div style="display: flex; align-items: center; justify-content: flex-end; gap: 14px; height: 24px; padding: 0 12px; border-radius: 6px; background: #ececec; color: #1d1d1f; font: 500 13px/1 var(--font-sans)">
+          <span style="opacity: .55">Wi-Fi</span><span style="display: flex"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" style="display: block; overflow: hidden"><defs><clipPath id="cdRl"><path d="M6.5 16.5V11a2.5 2.5 0 0 1 5 0v5.5Z"></path></clipPath></defs>
+        <path fill="currentColor" fill-rule="evenodd" d="M2 16.5V3h2.5v3h3.25V3h2.5v3h3.25V3H16v13.5ZM6.5 16.5V11a2.5 2.5 0 0 1 5 0v5.5Z"></path>
+        <g clip-path="url(#cdRl)"><g transform="translate({{xR}} 0)" fill="currentColor" opacity="{{lop}}"><path d="M5.5 8.5H4L0 12.5L4 16.5H5.5L1.5 12.5Z" transform="translate(0.0 0)"></path><path d="M5.5 8.5H4L0 12.5L4 16.5H5.5L1.5 12.5Z" transform="translate(3.5 0)"></path><path d="M5.5 8.5H4L0 12.5L4 16.5H5.5L1.5 12.5Z" transform="translate(7.0 0)"></path><path d="M5.5 8.5H4L0 12.5L4 16.5H5.5L1.5 12.5Z" transform="translate(10.5 0)"></path><path d="M5.5 8.5H4L0 12.5L4 16.5H5.5L1.5 12.5Z" transform="translate(14.0 0)"></path></g></g></svg></span><span>09:17</span></div>
+          <div style="display: flex; align-items: center; justify-content: flex-end; gap: 14px; height: 24px; padding: 0 12px; border-radius: 6px; background: #2a2a2c; color: #f5f5f7; font: 500 13px/1 var(--font-sans)">
+          <span style="opacity: .55">Wi-Fi</span><span style="display: flex"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" style="display: block; overflow: hidden"><defs><clipPath id="cdRd"><path d="M6.5 16.5V11a2.5 2.5 0 0 1 5 0v5.5Z"></path></clipPath></defs>
+        <path fill="currentColor" fill-rule="evenodd" d="M2 16.5V3h2.5v3h3.25V3h2.5v3h3.25V3H16v13.5ZM6.5 16.5V11a2.5 2.5 0 0 1 5 0v5.5Z"></path>
+        <g clip-path="url(#cdRd)"><g transform="translate({{xR}} 0)" fill="currentColor" opacity="{{lop}}"><path d="M5.5 8.5H4L0 12.5L4 16.5H5.5L1.5 12.5Z" transform="translate(0.0 0)"></path><path d="M5.5 8.5H4L0 12.5L4 16.5H5.5L1.5 12.5Z" transform="translate(3.5 0)"></path><path d="M5.5 8.5H4L0 12.5L4 16.5H5.5L1.5 12.5Z" transform="translate(7.0 0)"></path><path d="M5.5 8.5H4L0 12.5L4 16.5H5.5L1.5 12.5Z" transform="translate(10.5 0)"></path><path d="M5.5 8.5H4L0 12.5L4 16.5H5.5L1.5 12.5Z" transform="translate(14.0 0)"></path></g></g></svg></span><span>09:17</span></div>
+          <span style="font: var(--cpd-font-body-xs-regular); color: var(--cpd-color-text-secondary)">Judge it here, not in the big one. Zoom the canvas to 100% (or 200% for Retina).</span>
+        </div>
+      </div>
+    </section>
+    <section style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 16px; padding: 24px; border: 1px solid var(--cpd-color-separator-primary); border-radius: 16px; background: var(--cpd-color-bg-canvas-default)">
+      <div style="display: flex; flex-direction: column; gap: 4px"><h2 style="margin: 0; font: var(--cpd-font-heading-sm-semibold)">Writes: left to right</h2><p style="margin: 0; font: var(--cpd-font-body-md-regular); color: var(--cpd-color-text-secondary)">Claude changing something: editing a file, adding a comment or a label. Chevrons point and travel right, in through the gate.</p></div>
+      <div style="display: flex; flex-direction: column; gap: 20px">
+        <div style="flex: none; width: 176px; height: 176px; border-radius: 12px; background: var(--cpd-color-bg-subtle-secondary); color: var(--cpd-color-text-primary); display: flex; align-items: center; justify-content: center"><svg width="144" height="144" viewBox="0 0 18 18" aria-hidden="true" style="display: block; overflow: hidden"><defs><clipPath id="cdCbig"><path d="M6.5 16.5V11a2.5 2.5 0 0 1 5 0v5.5Z"></path></clipPath></defs>
+        <path fill="currentColor" fill-rule="evenodd" d="M2 16.5V3h2.5v3h3.25V3h2.5v3h3.25V3H16v13.5ZM6.5 16.5V11a2.5 2.5 0 0 1 5 0v5.5Z"></path>
+        <g clip-path="url(#cdCbig)"><g transform="translate({{xC}} 0)" fill="currentColor" opacity="{{lop}}"><path d="M0 8.5H1.5L5.5 12.5L1.5 16.5H0L4 12.5Z" transform="translate(0.0 0)"></path><path d="M0 8.5H1.5L5.5 12.5L1.5 16.5H0L4 12.5Z" transform="translate(3.5 0)"></path><path d="M0 8.5H1.5L5.5 12.5L1.5 16.5H0L4 12.5Z" transform="translate(7.0 0)"></path><path d="M0 8.5H1.5L5.5 12.5L1.5 16.5H0L4 12.5Z" transform="translate(10.5 0)"></path><path d="M0 8.5H1.5L5.5 12.5L1.5 16.5H0L4 12.5Z" transform="translate(14.0 0)"></path></g></g></svg></div>
+        <div style="flex: 1; display: flex; flex-direction: column; gap: 10px">
+          <span style="font: var(--cpd-font-body-xs-semibold); letter-spacing: .04em; text-transform: uppercase; color: var(--cpd-color-text-secondary)">Real size</span>
+          <div style="display: flex; align-items: center; justify-content: flex-end; gap: 14px; height: 24px; padding: 0 12px; border-radius: 6px; background: #ececec; color: #1d1d1f; font: 500 13px/1 var(--font-sans)">
+          <span style="opacity: .55">Wi-Fi</span><span style="display: flex"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" style="display: block; overflow: hidden"><defs><clipPath id="cdCl"><path d="M6.5 16.5V11a2.5 2.5 0 0 1 5 0v5.5Z"></path></clipPath></defs>
+        <path fill="currentColor" fill-rule="evenodd" d="M2 16.5V3h2.5v3h3.25V3h2.5v3h3.25V3H16v13.5ZM6.5 16.5V11a2.5 2.5 0 0 1 5 0v5.5Z"></path>
+        <g clip-path="url(#cdCl)"><g transform="translate({{xC}} 0)" fill="currentColor" opacity="{{lop}}"><path d="M0 8.5H1.5L5.5 12.5L1.5 16.5H0L4 12.5Z" transform="translate(0.0 0)"></path><path d="M0 8.5H1.5L5.5 12.5L1.5 16.5H0L4 12.5Z" transform="translate(3.5 0)"></path><path d="M0 8.5H1.5L5.5 12.5L1.5 16.5H0L4 12.5Z" transform="translate(7.0 0)"></path><path d="M0 8.5H1.5L5.5 12.5L1.5 16.5H0L4 12.5Z" transform="translate(10.5 0)"></path><path d="M0 8.5H1.5L5.5 12.5L1.5 16.5H0L4 12.5Z" transform="translate(14.0 0)"></path></g></g></svg></span><span>09:17</span></div>
+          <div style="display: flex; align-items: center; justify-content: flex-end; gap: 14px; height: 24px; padding: 0 12px; border-radius: 6px; background: #2a2a2c; color: #f5f5f7; font: 500 13px/1 var(--font-sans)">
+          <span style="opacity: .55">Wi-Fi</span><span style="display: flex"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" style="display: block; overflow: hidden"><defs><clipPath id="cdCd"><path d="M6.5 16.5V11a2.5 2.5 0 0 1 5 0v5.5Z"></path></clipPath></defs>
+        <path fill="currentColor" fill-rule="evenodd" d="M2 16.5V3h2.5v3h3.25V3h2.5v3h3.25V3H16v13.5ZM6.5 16.5V11a2.5 2.5 0 0 1 5 0v5.5Z"></path>
+        <g clip-path="url(#cdCd)"><g transform="translate({{xC}} 0)" fill="currentColor" opacity="{{lop}}"><path d="M0 8.5H1.5L5.5 12.5L1.5 16.5H0L4 12.5Z" transform="translate(0.0 0)"></path><path d="M0 8.5H1.5L5.5 12.5L1.5 16.5H0L4 12.5Z" transform="translate(3.5 0)"></path><path d="M0 8.5H1.5L5.5 12.5L1.5 16.5H0L4 12.5Z" transform="translate(7.0 0)"></path><path d="M0 8.5H1.5L5.5 12.5L1.5 16.5H0L4 12.5Z" transform="translate(10.5 0)"></path><path d="M0 8.5H1.5L5.5 12.5L1.5 16.5H0L4 12.5Z" transform="translate(14.0 0)"></path></g></g></svg></span><span>09:17</span></div>
+          <span style="font: var(--cpd-font-body-xs-regular); color: var(--cpd-color-text-secondary)">Judge it here, not in the big one. Zoom the canvas to 100% (or 200% for Retina).</span>
+        </div>
+      </div>
+    </section>
+  </div>
+</div></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":700}}'>
+var STEPS = 7, BASE = 600;
+class Component extends DCLogic {
+  st() { return Object.assign({ on: true, slow: false, reduce: false, f: 0 }, this.state || {}); }
+  componentWillUnmount() { clearTimeout(this.timer); }
+  tick() {
+    var self = this, s = this.st();
+    clearTimeout(this.timer);
+    if (s.on && !s.reduce) this.setState({ f: (s.f + 1) % (STEPS * 12) });
+    this.timer = setTimeout(function () { self.tick(); }, (s.slow ? BASE * 5 : BASE) / STEPS);
+  }
+  renderVals() {
+    var self = this, s = this.st(), moving = s.on && !s.reduce;
+    if (!this.timer) this.timer = setTimeout(function () { self.tick(); }, 50);
+    var t = s.f / STEPS, v = {};
+    var pos = function (phase, a, b, snap) { var u = (t + phase) % 1, x = a + u * (b - a); return (snap ? Math.round(x * 2) / 2 : x).toFixed(2); };
+    v.xC = pos(0, -1, 2.5, true);
+    v.xR = pos(0, 2.5, -1, true);
+    v.xD = pos(0, -5.5, -2, true);
+    return Object.assign(v, { theme: this.props.theme ?? 'light', yes: true, no: false,
+      on: s.on, slow: s.slow, reduce: s.reduce, lop: moving ? 1 : 0,
+      toggleOn: function () { self.setState({ on: !self.st().on }); },
+      toggleSlow: function () { self.setState({ slow: !self.st().slow }); },
+      toggleReduce: function () { self.setState({ reduce: !self.st().reduce }); } });
+  }
+}
+</script>
+</body>
+</html>

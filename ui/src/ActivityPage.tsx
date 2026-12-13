@@ -8,6 +8,7 @@ import ErrorIcon from "@vector-im/compound-design-tokens/assets/web/icons/error-
 
 import {
   exportAudit,
+  showAuditFolder,
   getActivity,
   profileActivity,
   verifyAudit,
@@ -15,24 +16,44 @@ import {
   type Profile,
   type Status,
 } from "./api";
-import { FILTERS, callName, clock, day, matches, pill, target, tone, why, type Filter } from "./activityText";
+import {
+  FILTERS,
+  callName,
+  clock,
+  day,
+  matches,
+  pill,
+  serviceLog,
+  serviceOf,
+  target,
+  tone,
+  why,
+  type Filter,
+} from "./activityText";
+import { SERVICES } from "./services";
 
 export function ActivityPage({
   status,
   profiles,
   initialProfile,
+  initialFilter = "all",
+  initialSince = null,
   onOpenVersion,
 }: {
   status: Status | null;
   profiles: Profile[];
   /** Start on this profile's entries. */
   initialProfile: string | null;
+  initialFilter?: Filter;
+  /** Only entries from this time (ms) on: one session's, from the live card. */
+  initialSince?: number | null;
   onOpenVersion: (profileId: string, version: number) => void;
 }) {
   const [items, setItems] = useState<Activity[]>([]);
   /** A profile id, or null for every entry. */
   const [profile, setProfile] = useState<string | null>(initialProfile);
-  const [filter, setFilter] = useState<Filter>("all");
+  const [filter, setFilter] = useState<Filter>(initialFilter);
+  const [since, setSince] = useState<number | null>(initialSince);
   const [selected, setSelected] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [exported, setExported] = useState<string | null>(null);
@@ -70,7 +91,10 @@ export function ActivityPage({
     return [...seen].filter(([id]) => !known.has(id));
   }, [seen, profiles]);
 
-  const shown = useMemo(() => items.filter((a) => matches(a, filter)), [items, filter]);
+  const shown = useMemo(
+    () => items.filter((a) => matches(a, filter) && (since === null || Date.parse(a.ts) >= since)),
+    [items, filter, since],
+  );
   const current = shown.find((a) => a.seq === selected) ?? shown[0];
 
   const audit = status?.audit;
@@ -102,6 +126,19 @@ export function ActivityPage({
             Every call Claude made through Gatehouse, and what it got back.{" "}
             {profile ? "The latest 500 events for this profile are shown." : "The latest 500 events are shown."}
           </p>
+          {audit?.path && (
+            <p className="gh-secondary gh-small">
+              The log is also a set of files, one JSON line per event, for a log shipper or SIEM to collect.{" "}
+              <button
+                type="button"
+                className="gh-link"
+                title={audit.path}
+                onClick={() => void showAuditFolder().catch((e) => setError(String(e)))}
+              >
+                Show in Finder
+              </button>
+            </p>
+          )}
         </div>
         <div className="gh-actions gh-activity-tools">
           {audit && (
@@ -187,6 +224,14 @@ export function ActivityPage({
             </button>
           ))}
         </div>
+        {since !== null && (
+          <span className="gh-secondary gh-small">
+            This session only ·{" "}
+            <button type="button" className="gh-link" onClick={() => setSince(null)}>
+              Show earlier
+            </button>
+          </span>
+        )}
       </div>
 
       <div className="gh-activity">
@@ -223,7 +268,12 @@ export function ActivityPage({
                         }}
                       >
                         <td className="gh-mono gh-log-time">{clock(a.ts)}</td>
-                        <td className="gh-mono">{callName(a)}</td>
+                        <td>
+                          <span className="gh-log-call">
+                            <ServiceMark a={a} />
+                            <span className="gh-mono">{callName(a)}</span>
+                          </span>
+                        </td>
                         <td className="gh-log-target">
                           <span className="gh-log-title">{t.title}</span>
                           {t.sub && <span className="gh-secondary gh-small gh-log-sub">{t.sub}</span>}
@@ -243,6 +293,17 @@ export function ActivityPage({
         {current && <Detail a={current} profiles={profiles} onOpenVersion={onOpenVersion} />}
       </div>
     </>
+  );
+}
+
+/** The service's icon, or the same space empty, so names line up. */
+function ServiceMark({ a }: { a: Activity }) {
+  const svc = SERVICES.find((s) => s.id === serviceOf(a));
+  return (
+    <span className="gh-log-icon" title={svc?.name}>
+      {svc?.icon}
+      {svc && <span className="gh-visually-hidden">{svc.name}: </span>}
+    </span>
   );
 }
 
@@ -272,6 +333,8 @@ function Detail({
   onOpenVersion: (profileId: string, version: number) => void;
 }) {
   const t = target(a);
+  const log = serviceLog(a);
+  const jira = serviceOf(a) === "jira";
   const label = a.profile_name && (a.profile_version ? `${a.profile_name} v${a.profile_version}` : a.profile_name);
   // The version that decided it, in that profile's History.
   const id = a.profile_id;
@@ -308,8 +371,17 @@ function Detail({
 
       {a.file_ids.length > 0 && a.event === "tool_call" && (
         <>
-          <h3 className="gh-switch-label">{a.file_ids.length === 1 ? "Item ID" : "Item IDs"}</h3>
+          <h3 className="gh-switch-label">
+            {jira ? "Issue ID" : "Item ID"}
+            {a.file_ids.length === 1 ? "" : "s"}
+          </h3>
           <p className="gh-mono gh-small">{a.file_ids.join(", ")}</p>
+        </>
+      )}
+      {a.project_ids?.length > 0 && (
+        <>
+          <h3 className="gh-switch-label">{a.project_ids.length === 1 ? "Project ID" : "Project IDs"}</h3>
+          <p className="gh-mono gh-small">{a.project_ids.join(", ")}</p>
         </>
       )}
 
@@ -335,6 +407,13 @@ function Detail({
               Not kept. Replies are held in memory only, until Gatehouse quits; the log on disk never has them.
             </p>
           )}
+        </>
+      )}
+
+      {log && (
+        <>
+          <h3 className="gh-switch-label">{log.heading}</h3>
+          <p className="gh-body">{log.text}</p>
         </>
       )}
 

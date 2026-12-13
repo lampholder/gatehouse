@@ -903,3 +903,106 @@ the file format stays, default session length and switching are gone, and
   the session to save this"). The core enforces both again.
 - Removed: `ProfileEditor.tsx`, the switcher, the default-length card.
   `default_length` is still saved, unchanged, to keep the file format.
+
+## 0.8.0: J4 (Jira writes) and the second rework handoff
+
+`REWORK-HANDOFF.md` second version, with the owner's rulings: build Jira
+comments and Set labels now; labels count as External communication where
+outsiders write (Q4); the outsider switch stays on the Jira edit screen
+(Q5).
+
+- **`jira_add_comment`** (Jira handoff 4.4). Allowed only when the profile
+  has comments on and the issue passes the usual checks. The text ends
+  with "Posted by Claude through Gatehouse for <name>." In a service desk
+  it's posted through the service desk API as an internal note
+  (`public: false`), then read back through `sd.public.comment`; if Jira
+  doesn't confirm it's internal, it's deleted at once and the call fails
+  (`comment_not_internal`, detail `deleted` or `delete_failed`). The log
+  keeps the comment's length, never its text.
+- **`jira_add_labels`** (rework handoff 4.2). Only labels on the profile's
+  list; one that isn't refuses the whole call. Jira's `add` operation, so
+  nothing is removed or replaced. Refused, and refused on save, while the
+  narrowing search mentions labels (checked conservatively: any `labels`
+  word or string). The log keeps the label names.
+- **Writes are sent once.** Retried only on a 401 before refreshing the
+  token or a 429, never after a lost connection or a server error.
+- **Permission.** The write scopes (`write:jira-work`,
+  `write:servicedesk-request`) are asked for only from Give permission on
+  the Jira edit screen, and asked for again on every later sign-in so
+  they're never lost. Without them, both tools refuse with
+  `needs_write_access`.
+- **Rating.** Comments are a way out in any included project where
+  outsiders write that isn't a service desk; labels in any project where
+  outsiders write. Unchecked projects count.
+- **Live card** (2.1.1), shared by the sidebar and the menu bar popup:
+  "Live", time left, the name (the whole card opens the profile), the bar,
+  "N items read · N blocked" (distinct items read; refusals this session,
+  linking to Activity filtered to them) or "Claude isn't connected", and
+  Add 30 min / End session that wrap rather than squash.
+- **Menu bar popup** (2.6): only the card, 300 wide; "No session" when
+  nothing's live. Changes waiting for Allow still come first (wider).
+- **Profile page**: one 40px title row lined up with the logo; Live tag
+  only when live. Trifecta section title with the caveat beside it, and
+  a panel led by the rating word. Service cards line up section by
+  section (subgrid), show all three parts as chips, and Jira's card says
+  "On <site>, narrowed to …".
+- **Edit screens**: round back button in the title row; "What Claude can
+  do" as a settings list. Jira: Add comments (with the locked
+  internal-notes row), Set labels with its label list; the project table
+  with fixed columns, reasons, and the outsider column (locked "Always"
+  for service desks and detected projects, a switch otherwise). Marks
+  are saved with the rest and previewed in the rating.
+- Fixed a 0.7.0 regression: Activity's detail headings had lost their
+  style.
+
+## 0.8.0: menu bar traffic, J5, and J4's done check
+
+- **Traffic animation** (`docs/design/traffic/`): chevrons stream through
+  the open door while calls pass, right to left for reads, left to right
+  for writes. See that handoff's Builder's notes: a loop starts when the
+  first call Gatehouse let through *finishes* (whether a call is let
+  through is only known then), and writes count once let through, so a
+  change waiting for Allow never runs the icon backwards. The gate keeps
+  a `Traffic` counter in `Core`; the player only ticks while animating.
+- **J5, Activity:** each row shows its service's icon; Drive and Jira
+  filters; the detail panel says what the service itself has on record
+  ("Google audit log" or "Atlassian": a view, a search, an edit, a
+  comment, or "Nothing. The request never reached Atlassian."), and Jira
+  entries show their project IDs. Refused Jira and Drive writes say
+  "Blocked · write"; allowed ones "Changed".
+- **J5, the log:** every tool call now records `service` (`drive` or
+  `jira`) and, for Jira, `project_ids` (the projects of the issues in
+  `file_ids`, remembered from the checks Gatehouse already does; ids only).
+  Lines are hashed as read, so entries written before keep verifying; a
+  test checks a 0.7 line. Entries before 0.8.0 get their service from the
+  tool name in the UI.
+- **J5, Connection:** numbered cards as in screen `06`. 1, Services: a row
+  per service with the account, the scopes granted, status and sign in or
+  out, an "Add a service" row (more are planned), and the permissions
+  note. 2, Claude Desktop, and 3, Other ways in, side by side. The config
+  check now also finds servers that mention Jira, Atlassian or Rovo. Both
+  built-in connector warnings; the Atlassian one gives the
+  organisation-wide fix (an Atlassian admin removing Claude from the Rovo
+  MCP server's allowed domains). "I've turned them off" hides them on
+  this Mac, with a way to show them again. The design's audit outputs
+  card isn't built: the Matrix sink is dropped for now, and there's no
+  SIEM switch: the audit log files are the SIEM output (spec 7); Activity
+  links to their folder.
+- **J5, not built:** the menu bar list of profiles with services and
+  ratings (the rework replaced the popup with the live card), and the
+  header summary in J5's format (the rework's header line says the same
+  things its own way).
+- **J4's done check** needs a real service desk. In a development build
+  (`npm run tauri dev`), with a profile including a service desk project
+  and Add comments on:
+  1. Ask Claude to comment on an issue there. Check in Jira that it's an
+     internal note, not a reply customers see, and that Activity says
+     "Internal note".
+  2. Quit, run `GATEHOUSE_TEST_NOTE_NOT_INTERNAL=1 npm run tauri dev`,
+     and ask again. Gatehouse treats the note as not confirmed internal:
+     Claude gets an error, the comment is gone from the issue, and
+     Activity shows `comment_not_internal` with "deleted". The variable
+     does nothing in a release build.
+  Before step 1, the Atlassian app needs `write:jira-work` and
+  `write:servicedesk-request` in the developer console, and "Give
+  permission" on the Jira edit screen.

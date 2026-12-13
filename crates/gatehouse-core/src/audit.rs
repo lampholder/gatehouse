@@ -75,6 +75,12 @@ pub struct Entry {
     /// A short code that explains the event, such as a session's length
     /// (`1h`) or why it ended (`ended_by_user`). Never names or content.
     pub detail: Option<String>,
+    /// The service a tool call went to: `drive` or `jira`. Missing from
+    /// entries written before 0.8.0.
+    pub service: Option<String>,
+    /// Jira: the projects of the issues in `file_ids`. Empty otherwise.
+    #[serde(default)]
+    pub project_ids: Vec<String>,
     pub prev: String,
     pub hash: String,
 }

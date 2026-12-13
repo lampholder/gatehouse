@@ -9,7 +9,9 @@
 //! section 1 and 11), and no Drive tool for comments. The Drive edit tools
 //! (phase 6) only change content and create files; they work only when the
 //! active profile allows edits. Jira comments are a separate matter (Jira
-//! handoff 4.4): reading them is fine, and adding them comes later.
+//! handoff 4.4): Claude may read them, and add them when the profile allows,
+//! as internal notes in a service desk. Jira labels are only ever added
+//! from the profile's list, never removed (rework handoff 4.2).
 
 use serde_json::{Value, json};
 
@@ -33,13 +35,30 @@ pub mod names {
     pub const JIRA_SEARCH: &str = "jira_search";
     pub const JIRA_GET_ISSUE: &str = "jira_get_issue";
     pub const JIRA_GET_COMMENTS: &str = "jira_get_comments";
+    pub const JIRA_ADD_COMMENT: &str = "jira_add_comment";
+    pub const JIRA_ADD_LABELS: &str = "jira_add_labels";
 
-    /// Every Jira tool. All of them only read.
+    /// The tools that read an item's content: what the live card counts
+    /// as read.
+    pub const READS: &[&str] = &[READ_FILE, JIRA_GET_ISSUE, JIRA_GET_COMMENTS];
+
+    /// The tools that change Jira.
+    pub const JIRA_WRITES: &[&str] = &[JIRA_ADD_COMMENT, JIRA_ADD_LABELS];
+
+    /// Whether a tool changes something, rather than only fetching. The
+    /// menu bar's traffic runs the other way for these.
+    pub fn is_write(tool: &str) -> bool {
+        EDITS.contains(&tool) || JIRA_WRITES.contains(&tool)
+    }
+
+    /// Every Jira tool.
     pub const JIRA: &[&str] = &[
         JIRA_LIST_PROJECTS,
         JIRA_SEARCH,
         JIRA_GET_ISSUE,
         JIRA_GET_COMMENTS,
+        JIRA_ADD_COMMENT,
+        JIRA_ADD_LABELS,
     ];
 
     /// Every Drive tool.
@@ -90,6 +109,8 @@ pub mod limits {
     pub const JIRA_SEARCH_DEFAULT: u32 = 10;
     pub const JIRA_SEARCH_MAX: u32 = 25;
     pub const JQL_MAX_CHARS: u64 = 2000;
+    /// Longest comment Claude may post, before the attribution line.
+    pub const JIRA_COMMENT_MAX_CHARS: u64 = 10_000;
 }
 
 fn read_only() -> Value {
@@ -379,6 +400,48 @@ pub fn tool_list() -> Vec<Value> {
             },
             "annotations": read_only()
         }),
+        json!({
+            "name": names::JIRA_ADD_COMMENT,
+            "title": "Comment on a Jira issue",
+            "description": "Adds a comment to an issue in the active profile. Works only when the \
+                profile allows Jira comments. Plain text: blank lines separate paragraphs. \
+                Gatehouse adds a line saying Claude wrote it. In a service desk the comment is an \
+                internal note, which customers never see; Gatehouse checks that after posting \
+                and takes it back if it isn't. Existing comments can't be edited or deleted.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "key": key_prop(),
+                    "body": { "type": "string", "minLength": 1, "maxLength": limits::JIRA_COMMENT_MAX_CHARS, "description": "The comment, as plain text." }
+                },
+                "required": ["key", "body"],
+                "additionalProperties": false
+            },
+            "annotations": edits(false)
+        }),
+        json!({
+            "name": names::JIRA_ADD_LABELS,
+            "title": "Add labels to a Jira issue",
+            "description": "Adds labels to an issue in the active profile. Works only when the \
+                profile allows Set labels, and only with labels from its list: if any label isn't \
+                allowed, nothing is added. Existing labels are kept; labels are never removed.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "key": key_prop(),
+                    "labels": {
+                        "type": "array",
+                        "items": { "type": "string", "minLength": 1, "maxLength": 255 },
+                        "minItems": 1,
+                        "maxItems": 20,
+                        "uniqueItems": true
+                    }
+                },
+                "required": ["key", "labels"],
+                "additionalProperties": false
+            },
+            "annotations": edits(false)
+        }),
     ]
 }
 
@@ -395,9 +458,9 @@ mod tests {
                 "{name}"
             );
             assert_eq!(tool["inputSchema"]["type"], "object", "{name}");
-            let edits = names::EDITS.contains(&name);
+            let edits = names::is_write(name);
             assert_eq!(tool["annotations"]["readOnlyHint"], !edits, "{name}");
-            if edits {
+            if names::EDITS.contains(&name) {
                 assert!(
                     tool["description"]
                         .as_str()

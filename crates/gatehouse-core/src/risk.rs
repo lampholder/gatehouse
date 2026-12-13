@@ -221,6 +221,43 @@ pub fn rate(services: &Services, facts: &Facts) -> Rating {
                 format!("couldn't check who writes in {}", unknown.join(", ")),
             ));
         }
+        // A way out (Jira handoff 6, rework handoff 4.2). A service desk's
+        // internal notes reach only agents; elsewhere, where outsiders
+        // write, a comment can reach them, or a sync can carry it out. Any
+        // label in such a project can set off automation Gatehouse can't
+        // see. A project that couldn't be checked counts as one of those.
+        let a = &j.access;
+        if a.comments {
+            let out: Vec<&str> = j
+                .projects
+                .iter()
+                .filter(|p| match facts.jira_flags.get(&p.id) {
+                    Some(f) => f.outsiders() && !f.service_desk,
+                    None => true,
+                })
+                .map(|p| p.key.as_str())
+                .collect();
+            if !out.is_empty() {
+                external.push(reason(
+                    "jira",
+                    format!("comments in {}, where outsiders write", out.join(", ")),
+                ));
+            }
+        }
+        if a.set_labels {
+            let out: Vec<&str> = j
+                .projects
+                .iter()
+                .filter(|p| facts.jira_flags.get(&p.id).is_none_or(|f| f.outsiders()))
+                .map(|p| p.key.as_str())
+                .collect();
+            if !out.is_empty() {
+                external.push(reason(
+                    "jira",
+                    format!("labels in {}, where outsiders write", out.join(", ")),
+                ));
+            }
+        }
     }
 
     Rating::new(private, untrusted, external)
@@ -358,6 +395,30 @@ impl Rater {
     /// Rates `services`, looking up what isn't known yet.
     pub async fn rate(&self, services: &Services) -> Rating {
         rate(services, &self.facts(services).await)
+    }
+
+    /// `rate`, as if the user's own outsider marks were `marks` (project id
+    /// to marked): the edit screen's preview before they're saved.
+    pub async fn rate_with_marks(
+        &self,
+        services: &Services,
+        marks: &std::collections::HashMap<String, bool>,
+    ) -> Rating {
+        let mut facts = self.facts(services).await;
+        for (id, marked) in marks {
+            if let Some(f) = facts.jira_flags.get_mut(id) {
+                f.marked = *marked;
+            } else if *marked {
+                facts.jira_flags.insert(
+                    id.clone(),
+                    ProjectFlags {
+                        marked: true,
+                        ..Default::default()
+                    },
+                );
+            }
+        }
+        rate(services, &facts)
     }
 
     /// Rates `services` from what's already known, with no lookups: for

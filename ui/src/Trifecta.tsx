@@ -53,41 +53,66 @@ export function YesNo({ yes, tone = "success" }: { yes: boolean; tone?: string }
   );
 }
 
+/** A service's three parts as chips (rework handoff 2.3): filled with a
+ * tick in the profile's rating colour where it contributes, dashed with a
+ * cross where it doesn't. Always all three, in the panel's order. */
+export function PartChips({ rating, service }: { rating: Rating | null; service: string }) {
+  const level = rating?.level ?? "green";
+  const has = new Set(partsFrom(rating, service));
+  return (
+    <ul className="gh-partchips" aria-label="Lethal trifecta parts">
+      {PARTS.map((p) => {
+        const yes = has.has(p.name);
+        return (
+          <li key={p.key} className={yes ? `gh-partchip gh-partchip--${level}` : "gh-partchip gh-partchip--no"}>
+            {yes ? TICK : CROSS}
+            {p.name}
+            <span className="gh-visually-hidden">{yes ? ": yes" : ": no"}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** The panel (rework handoff 3): the rating word is the headline, in a fixed
+ * column; the parts and their reasons explain it. */
 export function TrifectaPanel({ rating }: { rating: Rating | null }) {
   const level = rating?.level ?? "green";
   return (
-    <section
-      className={`gh-trifecta gh-trifecta--${level}`}
-      aria-labelledby="trifecta-h"
-      aria-describedby="trifecta-caveat"
-    >
-      <div className="gh-trifecta-top">
-        <h2 id="trifecta-h" className="gh-trifecta-label">
+    <section className="gh-trifecta-section" aria-labelledby="trifecta-h">
+      <div className="gh-trifecta-title">
+        <h2 id="trifecta-h" className="gh-h2">
           Lethal trifecta
         </h2>
-        <p id="trifecta-caveat" className="gh-trifecta-caveat">
-          Counts only what Gatehouse grants. Claude's other tools in the same chat, such as web search, can add the
-          rest.
+        <p id="trifecta-caveat" className="gh-secondary">
+          Counts only what Gatehouse grants. Other tools in the same chat, like web search, can add the rest.
         </p>
-        {rating ? <RatingPill level={rating.level} parts={rating.parts} /> : <span className="gh-secondary">…</span>}
       </div>
-      <ul className="gh-trifecta-parts">
-        {PARTS.map((p) => {
-          const reasons = rating?.[p.key] ?? [];
-          const yes = reasons.length > 0;
-          const why = yes ? andList(reasons.map((r) => r.text)) : p.absent;
-          return (
-            <li key={p.key} className={yes ? "gh-part gh-part--yes" : "gh-part"} title={`${p.name} · ${why}`}>
-              <YesNo yes={yes} tone={level} />
-              <span className="gh-part-text">
-                <span className="gh-part-name">{p.name}</span>
-                <span className="gh-visually-hidden">{yes ? ": yes" : ": no"}</span>
-                <span className="gh-part-why"> · {why}</span>
-              </span>
-            </li>
-          );
-        })}
-      </ul>
+      <div
+        className={`gh-trifecta gh-trifecta--${rating ? level : "pending"}`}
+        aria-describedby="trifecta-caveat"
+        aria-busy={!rating}
+      >
+        <div className="gh-trifecta-word">{rating ? LEVEL_WORD[rating.level] : "…"}</div>
+        <ul className="gh-trifecta-parts">
+          {PARTS.map((p) => {
+            const reasons = rating?.[p.key] ?? [];
+            const yes = reasons.length > 0;
+            const why = yes ? andList(reasons.map((r) => r.text)) : p.absent;
+            return (
+              <li key={p.key} className={yes ? "gh-part gh-part--yes" : "gh-part"}>
+                <span className={yes ? "gh-part-dot gh-part-dot--yes" : "gh-part-dot"} aria-hidden="true" />
+                <span className="gh-part-text">
+                  <span className="gh-part-name">{p.name}</span>
+                  <span className="gh-visually-hidden">{yes ? ": yes" : ": no"}</span>{" "}
+                  <span className="gh-part-why">{why}</span>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
     </section>
   );
 }
