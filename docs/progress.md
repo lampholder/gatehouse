@@ -1004,10 +1004,27 @@ outsiders write (Q4); the outsider switch stays on the Jira edit screen
      Activity shows `comment_not_internal` with "deleted". The variable
      does nothing in a release build.
   Before step 1, the Atlassian app needs `write:jira-work` and
-  `write:servicedesk-request` in the developer console, and "Give
-  permission" on the Jira edit screen.
+  `write:servicedesk-request` in the developer console, a build with
+  `GATEHOUSE_JIRA_SERVICE_DESK=1` (0.8.1 on), and "Give permission" on the
+  Jira edit screen.
 
-## Unreleased: Activity screen (Activity handoff)
+## 0.8.1: service desk scope optional
+
+Owner's ruling (2026-12-13): don't refuse comments in service desks as a
+rule; deployments may grant the scope. Our own builds don't, for now.
+
+- `write:servicedesk-request` is asked for only by builds made with
+  `GATEHOUSE_JIRA_SERVICE_DESK=1` (a `release` environment variable).
+  Before this, "Give permission" always asked for it, so an Atlassian app
+  without it couldn't sign in for writes at all: no comments or labels
+  anywhere.
+- Write access now means `write:jira-work`. Whether internal notes can work
+  is tracked apart (`can_note`).
+- Without it, a comment on a service desk issue fails before anything is
+  posted (`needs_service_desk_access`); it's never posted as a public
+  comment. The Jira edit screen says so under "internal notes only".
+
+## 0.8.1: Activity screen (Activity handoff)
 
 The screen follows `docs/design/activity/ACTIVITY-HANDOFF.md`.
 
@@ -1043,7 +1060,7 @@ The screen follows `docs/design/activity/ACTIVITY-HANDOFF.md`.
   entry N" within one entry. Clicking it shows that entry with what didn't
   match. No count in the badge.
 
-## Unreleased: rework follow-ups
+## 0.8.1: rework follow-ups
 
 - **Ratings no longer change by themselves.** Two causes:
   - The sidebar rated from cached facts only, and Drive owners were cached

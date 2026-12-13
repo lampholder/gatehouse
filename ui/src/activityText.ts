@@ -284,6 +284,8 @@ const REASONS: Record<string, string> = {
   bad_comment: "The comment was empty or too long.",
   needs_write_access:
     "Gatehouse doesn't have Atlassian's permission to change Jira yet. Give it on the profile's Edit Jira access screen.",
+  needs_service_desk_access:
+    "The issue is in a service desk project, where Gatehouse posts only internal notes, and Atlassian hasn't given it permission to post those. Nothing was posted.",
   comment_not_internal:
     "Jira didn't confirm the note was internal, so Gatehouse deleted it straight away. If the log says the delete failed, remove the comment in Jira.",
   labels_off: "The profile doesn't allow setting Jira labels.",

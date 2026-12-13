@@ -14,7 +14,15 @@ export type JiraStatus =
   | { state: "not_configured" }
   | { state: "signed_out" }
   | { state: "signing_in" }
-  | { state: "signed_in"; name: string; site_url: string; site_name: string; can_write: boolean }
+  | {
+      state: "signed_in";
+      name: string;
+      site_url: string;
+      site_name: string;
+      can_write: boolean;
+      /** Comments in service desk projects (internal notes) can work. */
+      can_note: boolean;
+    }
   | { state: "needs_sign_in"; name: string; site_url: string };
 
 export interface Status {

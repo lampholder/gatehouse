@@ -192,6 +192,8 @@ export function EditJira({
   const labelsBlocked = mentionsLabels(draft?.narrow_jql);
   const j = status?.jira;
   const needsWrite = (access.comments || access.set_labels) && j?.state === "signed_in" && !j.can_write;
+  // Write access without the service desk scope: notes there will fail.
+  const noNotes = j?.state === "signed_in" && j.can_write && !j.can_note;
 
   return (
     <div className="gh-editscreen">
@@ -221,7 +223,11 @@ export function EditJira({
             <CapRow
               sub
               name="In service desks, internal notes only"
-              description="Customers never see Claude's comments. Gatehouse checks each one after posting."
+              description={
+                noNotes
+                  ? "Customers never see Claude's comments. Atlassian hasn't given Gatehouse permission to post internal notes, so comments in service desk projects fail and nothing is posted."
+                  : "Customers never see Claude's comments. Gatehouse checks each one after posting."
+              }
               control={() => locked("Always")}
             />
           )}

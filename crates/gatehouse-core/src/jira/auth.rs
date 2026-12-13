@@ -44,7 +44,18 @@ pub const CALLBACK_PATH: &str = "/callback";
 pub const SCOPES: &str = "read:jira-work read:jira-user offline_access";
 /// Added, by signing in again, the first time a profile turns on comments
 /// or Set labels: Atlassian has no incremental consent.
-pub const WRITE_SCOPES: &str = "write:jira-work write:servicedesk-request";
+pub const WRITE_SCOPES: &str = "write:jira-work";
+/// For comments in service desk projects, which Gatehouse posts only as
+/// internal notes. Asked for with [`WRITE_SCOPES`] only by builds made with
+/// `GATEHOUSE_JIRA_SERVICE_DESK=1`, whose Atlassian app has the scope:
+/// asking for a scope the app lacks makes the whole sign-in fail. Without
+/// it, comments in service desks fail and everything else works.
+pub const SERVICE_DESK_SCOPE: &str = "write:servicedesk-request";
+
+/// Whether this build asks for [`SERVICE_DESK_SCOPE`].
+pub fn service_desk_build() -> bool {
+    option_env!("GATEHOUSE_JIRA_SERVICE_DESK") == Some("1")
+}
 /// Without this there's nothing to read.
 const NEEDED_SCOPE: &str = "read:jira-work";
 const ACCOUNT_FILE: &str = "jira-account.json";
@@ -126,6 +137,9 @@ pub struct JiraAccount {
     /// Atlassian granted the write scopes: comments and labels can work.
     #[serde(default)]
     pub can_write: bool,
+    /// Atlassian granted [`SERVICE_DESK_SCOPE`]: internal notes can work.
+    #[serde(default)]
+    pub can_note: bool,
 }
 
 impl JiraAccount {
@@ -151,6 +165,7 @@ impl Tokens {
                 site_url: a.site.url.clone(),
                 site_name: a.site.name.clone(),
                 can_write: a.can_write,
+                can_note: a.can_note,
             },
             (Some(a), None) => JiraStatus::NeedsSignIn {
                 name: a.name.clone(),
@@ -184,6 +199,8 @@ pub struct JiraAuth {
     http: reqwest::Client,
     endpoints: Endpoints,
     port: u16,
+    /// Whether write sign-ins ask for [`SERVICE_DESK_SCOPE`] too.
+    service_desk: bool,
     tokens: tokio::sync::Mutex<Tokens>,
     /// The signed-in site, readable without the async lock.
     site: Mutex<Option<Site>>,
@@ -208,11 +225,19 @@ impl JiraAuth {
             http,
             endpoints,
             port: CALLBACK_PORT,
+            service_desk: service_desk_build(),
             tokens: Default::default(),
             site: Mutex::new(None),
             sign_in: Mutex::new(None),
             next_attempt: Default::default(),
         }
+    }
+
+    /// Ask for [`SERVICE_DESK_SCOPE`] with the write scopes, or don't,
+    /// whatever this build says.
+    pub fn with_service_desk(mut self, ask: bool) -> Self {
+        self.service_desk = ask;
+        self
     }
 
     /// Listen on another port (tests use 0: any free one).
@@ -341,7 +366,14 @@ impl JiraAuth {
             .map_err(|_| JiraAuthError::PortTaken)?;
         let redirect_uri = listener.redirect_uri();
         let state = random_state();
-        let url = authorize_url(&self.endpoints, client, &redirect_uri, &state, write)?;
+        let url = authorize_url(
+            &self.endpoints,
+            client,
+            &redirect_uri,
+            &state,
+            write,
+            write && self.service_desk,
+        )?;
         open_browser(&url).map_err(JiraAuthError::Browser)?;
         let code = listener
             .wait_for_code(&state, SIGN_IN_TIMEOUT, cancel.clone())
@@ -377,6 +409,7 @@ impl JiraAuth {
             can_write: WRITE_SCOPES
                 .split_whitespace()
                 .all(|w| granted.contains(&w)),
+            can_note: granted.contains(&SERVICE_DESK_SCOPE),
         };
 
         let mut t = self.tokens.lock().await;
@@ -655,12 +688,15 @@ pub fn authorize_url(
     redirect_uri: &str,
     state: &str,
     write: bool,
+    service_desk: bool,
 ) -> Result<String, JiraAuthError> {
-    let scopes = if write {
-        format!("{SCOPES} {WRITE_SCOPES}")
-    } else {
-        SCOPES.to_owned()
-    };
+    let mut scopes = SCOPES.to_owned();
+    if write {
+        scopes = format!("{scopes} {WRITE_SCOPES}");
+    }
+    if service_desk {
+        scopes = format!("{scopes} {SERVICE_DESK_SCOPE}");
+    }
     let mut url =
         url::Url::parse(&ep.authorize).map_err(|e| JiraAuthError::Local(e.to_string()))?;
     url.query_pairs_mut()

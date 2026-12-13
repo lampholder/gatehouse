@@ -144,11 +144,18 @@ Done once, in the [Atlassian developer console](https://developer.atlassian.com/
 2. **Permissions → Jira API**: add the classic scopes `read:jira-work` and
    `read:jira-user`. Gatehouse also asks for `offline_access`, which needs no
    setting.
-   - **Only to let profiles comment or set labels:** also `write:jira-work`,
-     and under **Jira Service Management API**, `write:servicedesk-request`.
-     Gatehouse asks for these only from "Give permission" on a profile's Jira
-     edit screen. Without them that sign-in fails and Claude can't change
+   - **Only to let profiles comment or set labels:** also `write:jira-work`.
+     Gatehouse asks for it only from "Give permission" on a profile's Jira
+     edit screen. Without it that sign-in fails and Claude can't change
      Jira; reading is unaffected.
+   - **Only for comments in service desk projects:** under **Jira Service
+     Management API**, `write:servicedesk-request`, and set the `release`
+     environment's variable (not secret) `GATEHOUSE_JIRA_SERVICE_DESK` to
+     `1`. Gatehouse then asks for it alongside `write:jira-work`. Both are
+     needed: asking for a scope the app doesn't have makes the whole
+     sign-in fail. Without them, comments in service desk projects fail
+     (nothing is posted, never a public comment) and everything else works.
+     Our own builds leave it off for now, out of caution.
 3. **Authorization**: callback URL exactly `http://localhost:51735/callback`.
    Gatehouse listens on that port only while a sign-in is in progress.
 4. **Settings**: copy the client ID and secret into the `release`

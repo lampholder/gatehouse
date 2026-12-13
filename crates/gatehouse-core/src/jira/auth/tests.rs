@@ -92,6 +92,7 @@ async fn signs_in_finds_the_site_and_survives_a_restart() {
             site_url: "https://example.atlassian.net".into(),
             site_name: "example".into(),
             can_write: false,
+            can_note: false,
         }
     );
     // The secret went to the token endpoint; the refresh token is in the
@@ -187,6 +188,31 @@ async fn write_access_is_asked_for_only_when_wanted_and_then_kept() {
         .await
         .unwrap();
     assert!(!a.can_write);
+}
+
+#[tokio::test]
+async fn the_service_desk_scope_is_asked_for_only_by_builds_that_have_it() {
+    let s = Setup::new().await;
+    let all = format!("{SCOPES} {WRITE_SCOPES} {SERVICE_DESK_SCOPE}");
+    s.fake.behave(|b| b.scope = all.clone());
+    let auth = s.auth().await.with_service_desk(true);
+    let a = auth
+        .sign_in_for(true, browser_asking("good-code", None, all.clone()))
+        .await
+        .unwrap();
+    assert!(a.can_write && a.can_note);
+    assert!(matches!(
+        s.core.snapshot().jira,
+        JiraStatus::SignedIn { can_note: true, .. }
+    ));
+    // A read-only sign-in never asks for it.
+    let s = Setup::new().await;
+    let auth = s.auth().await.with_service_desk(true);
+    let a = auth
+        .sign_in(browser_asking("good-code", None, SCOPES.to_owned()))
+        .await
+        .unwrap();
+    assert!(!a.can_note);
 }
 
 #[tokio::test]
