@@ -4,7 +4,18 @@
 // it nothing Claude asked to change could go ahead.
 import { useEffect, useRef, useState } from "react";
 
-import { closeTray, sizeTray, getStatus, listProfiles, onProfilesChanged, onStatus, openMain, type Profile, type Status } from "./api";
+import {
+  closeTray,
+  sizeTray,
+  getStatus,
+  listProfiles,
+  onProfilesChanged,
+  onStatus,
+  openMain,
+  quitApp,
+  type Profile,
+  type Status,
+} from "./api";
 import { ChangeCard } from "./ChangeCard";
 import { LiveCard, NoSessionCard } from "./LiveCard";
 
@@ -82,6 +93,15 @@ export function TrayPopover() {
       ) : (
         status && <NoSessionCard onOpen={() => open("connection")} />
       )}
+      {/* The menu bar icon has no menu of its own: Open and Quit live here. */}
+      <footer className="gh-tray-foot">
+        <button type="button" className="gh-tray-link" onClick={() => open("")}>
+          Open Gatehouse
+        </button>
+        <button type="button" className="gh-tray-link" onClick={() => void quitApp()}>
+          Quit Gatehouse
+        </button>
+      </footer>
     </div>
   );
 }

@@ -24,7 +24,6 @@ use gatehouse_core::socket::SocketServer;
 use gatehouse_core::{Snapshot, claude_config, secrets};
 use serde::Serialize;
 use tauri::image::Image;
-use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
@@ -322,12 +321,6 @@ async fn archive_profile(
 }
 
 // -- Activity (spec 7.2, 9.3) -------------------------------------------------
-
-/// The latest audit entries, newest first, with the in-memory details.
-#[tauri::command]
-fn get_activity(state: tauri::State<'_, AppState>) -> Vec<Activity> {
-    state.services.audit.recent()
-}
 
 /// The latest entries the Activity screen's filters match, newest first,
 /// and how many match in all (Activity handoff 3).
@@ -714,6 +707,13 @@ fn close_tray(app: AppHandle) {
     hide_tray_window(&app);
 }
 
+/// Quit, from the popup. Exit runs `RunEvent::Exit`, which stops the
+/// socket server.
+#[tauri::command]
+fn quit_app(app: AppHandle) {
+    app.exit(0);
+}
+
 /// The tray popover's size, for the content it shows now: 300 wide for the
 /// live card (rework handoff 2.6), 400 for a change waiting for Allow. Its
 /// top edge (under the menu bar) stays put.
@@ -735,6 +735,12 @@ fn size_tray(app: AppHandle, height: f64, wide: Option<bool>) {
             TRAY_WIDTH
         };
         let _ = w.set_size(tauri::LogicalSize::new(width, h.ceil()));
+        // The shadow follows the content's shape, so redraw it.
+        #[cfg(target_os = "macos")]
+        {
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || tray_panel::reshadow(&handle, TRAY_WINDOW));
+        }
     }
 }
 
@@ -984,25 +990,11 @@ async fn animate_tray(
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
-    let open = MenuItemBuilder::with_id("open", "Open Gatehouse").build(app)?;
-    let quit = MenuItemBuilder::with_id("quit", "Quit Gatehouse").build(app)?;
-    let menu = MenuBuilder::new(app)
-        .item(&open)
-        .separator()
-        .item(&quit)
-        .build()?;
+    // No menu: a click opens the popup, which has Open and Quit. A right
+    // click does nothing, so the two never get in each other's way.
     TrayIconBuilder::with_id(TRAY_ID)
         .icon_templated(Image::from_bytes(tray::Shape::Closed.png())?)
         .tooltip("Gatehouse: no session")
-        .menu(&menu)
-        // Left click opens the switcher (spec 9.5); right click the menu.
-        .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            "open" => show_main_window(app),
-            // Exit runs RunEvent::Exit below, which stops the socket server.
-            "quit" => app.exit(0),
-            _ => {}
-        })
         .on_tray_icon_event(|tray, event| {
             tauri_plugin_positioner::on_tray_event(tray.app_handle(), &event);
             if let TrayIconEvent::Click {
@@ -1145,8 +1137,8 @@ pub fn run() {
             end_session,
             open_main,
             close_tray,
+            quit_app,
             size_tray,
-            get_activity,
             query_activity,
             activity_entry,
             export_activity_view,

@@ -1008,6 +1008,31 @@ outsiders write (Q4); the outsider switch stays on the Jira edit screen
   `GATEHOUSE_JIRA_SERVICE_DESK=1` (0.8.1 on), and "Give permission" on the
   Jira edit screen.
 
+## 0.8.2: fixes from using 0.8.1
+
+- **Activity said "Command query_activity not allowed by ACL".** The
+  screen's new commands (`query_activity`, `activity_entry`,
+  `export_activity_view`) weren't in `build.rs` or the main window's
+  capability. Added; the unused `get_activity` and `profile_activity` are
+  gone. The tests run the core, not the app's permission layer, so nothing
+  caught it.
+- **Add a service** is no longer a button by the heading. It's an outline
+  of a card, dashed, in the next free place in the services grid, which is
+  now two wide: beside the one service, or under the left of two. With
+  one service missing it adds that one; with both, it offers a choice.
+- **Menu bar popup:**
+  - No right-click menu: a click opens the popup and a right-click does
+    nothing. Open Gatehouse and Quit Gatehouse are at the bottom of the
+    popup.
+  - Its edges: macOS now draws the shape. The panel is clear, its content
+    is clipped to 14px corners by AppKit, and the system shadow follows
+    them (redrawn whenever the popup changes size). The card lost its own
+    border, which was being cut at the corners; one hairline goes round the
+    whole popup instead.
+- A flaky test showed the live card's counts carry over to a new session
+  of the same profile started in the same millisecond as the last. Starting
+  a session now always starts its counts from nothing.
+
 ## 0.8.1: service desk scope optional
 
 Owner's ruling (2026-12-13): don't refuse comments in service desks as a

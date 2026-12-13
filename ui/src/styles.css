@@ -1881,23 +1881,75 @@ button.gh-logbadge {
   justify-content: space-between;
 }
 
-.gh-add-service {
-  display: inline-flex;
+.gh-scards {
+  display: grid;
+  /* Two wide, filling in: the next service goes where the outline is. */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--cpd-space-4x);
+}
+
+@media (max-width: 960px) {
+  .gh-scards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* "Add a service": an outline of a card, in the next free place. */
+.gh-scards > .gh-menu,
+.gh-scards > .gh-scard-ghost {
+  grid-row: span 4;
+  display: flex;
+  min-height: 160px;
+}
+
+.gh-scard-ghost {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: var(--cpd-space-2x);
-  padding: var(--cpd-space-2x) var(--cpd-space-4x);
-  border: 1px solid var(--cpd-color-border-interactive-secondary);
-  border-radius: 999px;
+  width: 100%;
+  padding: var(--cpd-space-5x);
+  border: 1.5px dashed var(--cpd-color-border-interactive-secondary);
+  border-radius: 16px;
   background: none;
-  color: inherit;
+  color: var(--cpd-color-text-secondary);
   font: var(--cpd-font-body-md-semibold);
+  text-align: center;
   cursor: pointer;
 }
 
-.gh-scards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(400px, 1fr));
-  gap: var(--cpd-space-4x);
+.gh-scard-ghost:hover,
+.gh-scard-ghost[aria-expanded="true"] {
+  border-color: var(--cpd-color-border-interactive-primary);
+  background: var(--cpd-color-bg-subtle-secondary);
+  color: var(--cpd-color-text-primary);
+}
+
+.gh-scard-ghost:focus-visible {
+  outline: 2px solid var(--cpd-color-border-focused);
+  outline-offset: 2px;
+}
+
+.gh-scard-ghost-plus {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--cpd-color-bg-subtle-secondary);
+}
+
+.gh-scard-ghost-title {
+  color: var(--cpd-color-text-primary);
+}
+
+.gh-scards > .gh-menu > .gh-menu-list {
+  top: 50%;
+  left: 50%;
+  transform: translateX(-50%);
 }
 
 .gh-scard {
@@ -2388,17 +2440,66 @@ button.gh-logbadge {
 }
 
 /* The menu bar popup is only the card (rework handoff 2.6). */
+/* The popup is one surface: the card, then Open and Quit. On macOS the
+ * window itself is clipped to these corners, with the system shadow (see
+ * tray_panel.rs), so the card has no border of its own to be cut. */
 .gh-tray:not(.gh-tray--asking) {
+  position: relative;
   padding: 0;
+  gap: 0;
   border-radius: 14px;
-  background: none;
+  overflow: hidden;
+  background: var(--cpd-color-bg-canvas-default);
 }
 
 .gh-tray:not(.gh-tray--asking) > .gh-lc {
+  border: 0;
+  border-radius: 0;
+  padding: 14px 16px;
+}
+
+.gh-tray--asking {
   border-radius: 14px;
 }
 
-/* The popup's window is transparent, so only the card shows, corners and
+/* One hairline round the whole popup, drawn on top so nothing covers it. */
+.gh-tray::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--cpd-color-alpha-gray-400);
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.gh-tray--asking {
+  position: relative;
+}
+
+.gh-tray-foot {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 8px;
+  border-top: 1px solid var(--cpd-color-separator-secondary);
+}
+
+.gh-tray-link {
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--cpd-color-text-secondary);
+  font: var(--cpd-font-body-sm-medium);
+  cursor: pointer;
+}
+
+.gh-tray-link:hover,
+.gh-tray-link:focus-visible {
+  background: var(--cpd-color-bg-subtle-secondary);
+  color: var(--cpd-color-text-primary);
+}
+
+/* The popup's window is transparent, so only the popup shows, corners and
  * all. The card's gradient fades to nothing, so it gets a solid base. */
 html.gh-tray-root,
 html.gh-tray-root body {

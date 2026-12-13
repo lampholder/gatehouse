@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-query-activity"
+description = "Enables the query_activity command without any pre-configured scope."
+commands.allow = ["query_activity"]
+
+[[permission]]
+identifier = "deny-query-activity"
+description = "Denies the query_activity command without any pre-configured scope."
+commands.deny = ["query_activity"]

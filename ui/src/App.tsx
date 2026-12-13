@@ -75,7 +75,8 @@ export function App() {
       onStatus(setStatus),
       // Another window (the tray) changed something: reload.
       onProfilesChanged(load),
-      onNavigate((p) => goRef.current(pageOf(p))),
+      // An empty name (the popup's "Open Gatehouse") keeps the page as it was.
+      onNavigate((p) => p && goRef.current(pageOf(p))),
     ];
     return () => unlisten.forEach((u) => u.then((f) => f()));
   }, []);

@@ -157,6 +157,9 @@ impl Sessions {
         self.set(|i| {
             i.active = Some(session.clone());
             i.ended = None;
+            // A new session counts from nothing, even one of the same
+            // profile started in the same millisecond as the last.
+            i.tally = Tally::default();
         });
         Ok(session)
     }
