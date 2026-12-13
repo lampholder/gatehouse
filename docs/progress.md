@@ -904,7 +904,7 @@ the file format stays, default session length and switching are gone, and
 - Removed: `ProfileEditor.tsx`, the switcher, the default-length card.
   `default_length` is still saved, unchanged, to keep the file format.
 
-## Unreleased: J4 (Jira writes) and the second rework handoff
+## 0.8.0: J4 (Jira writes) and the second rework handoff
 
 `REWORK-HANDOFF.md` second version, with the owner's rulings: build Jira
 comments and Set labels now; labels count as External communication where
@@ -955,7 +955,7 @@ outsiders write (Q4); the outsider switch stays on the Jira edit screen
 - Fixed a 0.7.0 regression: Activity's detail headings had lost their
   style.
 
-## Unreleased: menu bar traffic, J5, and J4's done check
+## 0.8.0: menu bar traffic, J5, and J4's done check
 
 - **Traffic animation** (`docs/design/traffic/`): chevrons stream through
   the open door while calls pass, right to left for reads, left to right
