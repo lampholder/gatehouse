@@ -92,6 +92,8 @@ jobs:
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           ATLASSIAN_CLIENT_ID: ${{ secrets.ATLASSIAN_CLIENT_ID }}
           ATLASSIAN_CLIENT_SECRET: ${{ secrets.ATLASSIAN_CLIENT_SECRET }}
+          # "1" only if the Atlassian app has write:servicedesk-request.
+          GATEHOUSE_JIRA_SERVICE_DESK: ${{ vars.GATEHOUSE_JIRA_SERVICE_DESK }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: Gatehouse ${{ github.ref_name }}

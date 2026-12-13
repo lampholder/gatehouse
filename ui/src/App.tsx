@@ -48,7 +48,7 @@ export function App() {
   /** A profile just created or duplicated, until the user moves on. */
   const [fresh, setFresh] = useState<string | null>(null);
   const [ratings, setRatings] = useState<Record<string, Rating>>({});
-  /** The sidebar's pills, from what the core already knows. */
+  /** The sidebar's Red pills: the same ratings as the profile pages. */
   const loadRatings = useCallback(() => {
     profileRatings().then(setRatings, () => {});
   }, []);
@@ -225,7 +225,7 @@ export function App() {
             status={status}
             profiles={profiles}
             initialProfile={page.profile ?? null}
-            initialFilter={page.blocked ? "blocked" : "all"}
+            initialShow={page.blocked ? "blocked" : "all"}
             initialSince={page.since ?? null}
             onOpenVersion={(id, version) => go({ kind: "profile", id, version })}
           />

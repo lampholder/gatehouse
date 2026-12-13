@@ -83,12 +83,10 @@ impl Services {
         let jira = Arc::new(JiraClient::new(jira_auth.clone()));
         let outsiders = Arc::new(crate::jira::outsiders::OutsiderStore::load(dir.as_deref()));
         let drive = Arc::new(DriveClient::new(auth.clone()));
-        let rater = Arc::new(Rater::new(
-            core.clone(),
-            drive.clone(),
-            Some(jira.clone()),
-            outsiders,
-        ));
+        let rater = Arc::new(
+            Rater::new(core.clone(), drive.clone(), Some(jira.clone()), outsiders)
+                .with_owners_in(dir.as_deref()),
+        );
         let settings = Arc::new(SettingsStore::load(dir.as_deref()));
         let audit = Arc::new(open_audit(
             core.clone(),
@@ -181,6 +179,7 @@ impl Services {
             self.profiles.clone(),
             self.sessions.clone(),
         ));
+        tokio::spawn(recheck_audit(self.audit.clone()));
     }
 
     /// A profile's rating, looking up what isn't known yet.
@@ -197,15 +196,16 @@ impl Services {
         self.rater.rate_with_marks(services, marks).await
     }
 
-    /// Every profile's rating from what's known, by profile id, for lists.
+    /// Every profile's rating, by profile id, for lists: the same rating as
+    /// its page, so the two never disagree. What's been looked up before
+    /// isn't looked up again.
     pub async fn ratings(&self) -> std::collections::HashMap<String, Rating> {
-        self.profiles
-            .list()
-            .await
-            .profiles
-            .iter()
-            .map(|p| (p.id.clone(), self.rater.rate_cached(&p.services)))
-            .collect()
+        let mut out = std::collections::HashMap::new();
+        for p in self.profiles.list().await.profiles {
+            let r = self.rater.rate(&p.services).await;
+            out.insert(p.id, r);
+        }
+        out
     }
 
     /// Starts a session on `profile_id`, unless it's archived or rated red.
@@ -454,6 +454,18 @@ async fn watch_ratings(rater: Arc<Rater>, profiles: Arc<ProfileStore>, sessions:
             end_if_red(&rater, &profiles, &sessions).await;
         }
         tokio::time::sleep(RATING_CHECK).await;
+    }
+}
+
+/// Checks the audit chain again after new entries (Activity handoff 7), at
+/// most once a second: a burst of calls is checked once, after it.
+async fn recheck_audit(audit: Arc<AuditLog>) {
+    let appended = audit.appended();
+    loop {
+        appended.notified().await;
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        let a = audit.clone();
+        let _ = tokio::task::spawn_blocking(move || a.recheck()).await;
     }
 }
 

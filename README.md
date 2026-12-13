@@ -63,7 +63,23 @@ With Gatehouse closed, every tool call is refused.
 
 One JSON line per event, one file a day, in `~/Library/Logs/Gatehouse/` by
 default; a log shipper can collect it from there. The folder can be changed
-in Settings. File content and search terms are never written.
+in Settings. Each entry is chained to the one before by a SHA-256 hash, so
+a changed or missing line shows up; Activity checks the chain when it opens
+and again after new entries.
+
+What's written: times, profile and version, service, tool, IDs, **titles**
+(a file's name, an issue's key and summary), the result and why, counts
+and sizes, and session and app events. What's never written: file
+content, issue text, comment text, search terms or JQL, or anything Claude
+sent or got back. Gatehouse keeps those in memory until it quits, for the
+Activity screen only.
+
+If you ship the log to a SIEM: titles can be sensitive on their own (a
+file called "Layoffs Q3" says plenty). Older entries have no titles.
+
+Activity's Export offers the full log, exactly as stored (anyone can check
+the chain on it), or the current view as CSV, which is a report and can't
+be checked on its own.
 
 ## Licence
 

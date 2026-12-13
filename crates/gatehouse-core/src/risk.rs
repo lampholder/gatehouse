@@ -110,7 +110,8 @@ impl Rating {
 }
 
 /// Who owns an explicitly included Drive item.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Ownership {
     Inside,
     Outside,
@@ -269,10 +270,18 @@ pub struct Rater {
     drive: Arc<dyn DriveApi>,
     jira: Option<Arc<dyn JiraApi>>,
     outsiders: Arc<OutsiderStore>,
-    /// Ownership found this run, by (signed-in email, target id): "inside"
-    /// depends on who's asking. Owners rarely change.
+    /// Ownership found, by (signed-in email, target id): "inside" depends
+    /// on who's asking. Kept in [`OWNERS_FILE`] and looked up once, so a
+    /// rating doesn't change by itself (after a restart, or when a lookup
+    /// fails one time and works the next).
     owners: Mutex<HashMap<(String, String), Ownership>>,
+    owners_path: Option<std::path::PathBuf>,
 }
+
+/// Where Drive owners are kept, in the app's folder.
+pub const OWNERS_FILE: &str = "drive-owners.json";
+
+type OwnersFile = std::collections::BTreeMap<String, std::collections::BTreeMap<String, Ownership>>;
 
 impl Rater {
     pub fn new(
@@ -287,6 +296,52 @@ impl Rater {
             jira,
             outsiders,
             owners: Mutex::new(HashMap::new()),
+            owners_path: None,
+        }
+    }
+
+    /// Keeps Drive owners in `dir`, reading what's there.
+    pub fn with_owners_in(mut self, dir: Option<&std::path::Path>) -> Self {
+        let path = dir.map(|d| d.join(OWNERS_FILE));
+        let file: OwnersFile = path
+            .as_ref()
+            .and_then(|p| std::fs::read(p).ok())
+            .and_then(|b| {
+                serde_json::from_slice(&b)
+                    .inspect_err(|e| tracing::warn!(error = %e, "{OWNERS_FILE} unreadable"))
+                    .ok()
+            })
+            .unwrap_or_default();
+        let owners = file
+            .into_iter()
+            .flat_map(|(email, ids)| ids.into_iter().map(move |(id, o)| ((email.clone(), id), o)))
+            .filter(|(_, o)| *o != Ownership::Unknown)
+            .collect();
+        self.owners = Mutex::new(owners);
+        self.owners_path = path;
+        self
+    }
+
+    async fn save_owners(&self) {
+        let Some(path) = &self.owners_path else {
+            return;
+        };
+        let json = {
+            let m = self.owners.lock().unwrap_or_else(|e| e.into_inner());
+            let mut file = OwnersFile::new();
+            for ((email, id), o) in m.iter() {
+                file.entry(email.clone())
+                    .or_default()
+                    .insert(id.clone(), *o);
+            }
+            serde_json::to_vec_pretty(&file)
+        };
+        let saved = match json {
+            Ok(j) => crate::fsutil::write_atomic(path, &j).await,
+            Err(e) => Err(std::io::Error::other(e)),
+        };
+        if let Err(e) = saved {
+            tracing::warn!(error = %e, "couldn't save {OWNERS_FILE}");
         }
     }
 
@@ -340,6 +395,7 @@ impl Rater {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .insert((email, id.to_owned()), o);
+            self.save_owners().await;
         }
         o
     }
@@ -358,8 +414,14 @@ impl Rater {
             .ok()?;
         self.outsiders
             .update(cloud_id, project_id, |f| {
-                f.service_desk = project.type_key == "service_desk";
-                f.sample = Some(sample);
+                // Detection only ever adds a flag (rework follow-ups 4): a
+                // later, clean sample of 50 issues doesn't mean outsiders
+                // stopped writing, and a rating must never drop by itself.
+                f.service_desk |= project.type_key == "service_desk";
+                match &mut f.sample {
+                    Some(old) if old.outsiders && !sample.outsiders => old.at = sample.at,
+                    s => *s = Some(sample),
+                }
             })
             .await
             .inspect_err(|e| tracing::warn!(error = %e, "couldn't save Jira project flags"))

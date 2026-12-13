@@ -81,6 +81,11 @@ pub struct Entry {
     /// Jira: the projects of the issues in `file_ids`. Empty otherwise.
     #[serde(default)]
     pub project_ids: Vec<String>,
+    /// What was touched, by name: a file's name, or an issue's key and
+    /// summary (Activity handoff 6). Never content. Never set for a Drive
+    /// item that was refused. Missing from older entries, which kept names
+    /// in memory only.
+    pub target_name: Option<String>,
     pub prev: String,
     pub hash: String,
 }
@@ -114,8 +119,8 @@ impl Activity {
     /// An entry with none of the details only memory holds.
     fn bare(entry: Entry) -> Self {
         Self {
+            outcome: outcome(&entry),
             entry,
-            target_name: None,
             query: None,
             received: None,
             received_truncated: false,
@@ -127,8 +132,6 @@ impl Activity {
 /// What only memory holds about an entry.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Extras {
-    /// The name of an allowed item. Never set for refused ones.
-    pub target_name: Option<String>,
     pub query: Option<String>,
     /// The exact text Claude got back.
     pub received: Option<String>,
@@ -141,7 +144,8 @@ pub struct Extras {
 pub struct Activity {
     #[serde(flatten)]
     pub entry: Entry,
-    pub target_name: Option<String>,
+    /// A call's result, worked out once here for every screen.
+    pub outcome: Option<Outcome>,
     pub query: Option<String>,
     pub received: Option<String>,
     pub received_truncated: bool,
@@ -155,6 +159,8 @@ pub struct AuditView {
     pub entries: u64,
     /// Where the chain first breaks, in words.
     pub problem: Option<String>,
+    /// The entry it breaks at, to select on the Activity screen.
+    pub broken_at: Option<u64>,
     /// Set if the last write failed.
     pub write_error: Option<String>,
     pub path: Option<String>,
@@ -165,6 +171,8 @@ pub struct AuditView {
 pub struct Verified {
     pub entries: u64,
     pub problem: Option<String>,
+    /// The `seq` of the entry where it breaks, as far as it can tell.
+    pub broken_at: Option<u64>,
     /// The last readable entry's `seq` and `hash`: where new entries chain on.
     pub tail: Option<(u64, String)>,
     /// The last [`KEEP_RECENT`] readable entries, oldest first.
@@ -186,6 +194,8 @@ pub struct AuditLog {
     core: Core,
     clock: Clock,
     inner: Mutex<Inner>,
+    /// Told after every entry written, so the chain is checked again.
+    appended: std::sync::Arc<tokio::sync::Notify>,
 }
 
 impl AuditLog {
@@ -213,11 +223,13 @@ impl AuditLog {
                     intact: found.problem.is_none(),
                     entries: found.entries,
                     problem: found.problem.clone(),
+                    broken_at: found.broken_at,
                     write_error: None,
                     path: dir.as_ref().map(|d| d.display().to_string()),
                 },
                 reported: None,
             }),
+            appended: Default::default(),
         };
         log.publish();
         log.report(found.problem);
@@ -277,8 +289,8 @@ impl AuditLog {
             other => (other, false),
         };
         i.recent.push_back(Activity {
+            outcome: outcome(&entry),
             entry: entry.clone(),
-            target_name: extras.target_name,
             query: extras.query,
             received,
             received_truncated,
@@ -290,60 +302,13 @@ impl AuditLog {
         let view = i.view.clone();
         drop(i);
         self.core.update(|s| s.audit = Some(view));
+        self.appended.notify_one();
         Ok(entry)
     }
 
     /// The latest entries, newest first.
     pub fn recent(&self) -> Vec<Activity> {
         self.lock().recent.iter().rev().cloned().collect()
-    }
-
-    /// One profile's latest [`KEEP_RECENT`] entries, newest first. Read from
-    /// the files, so it reaches back past the latest entries overall; one
-    /// still in memory keeps its details. Lines that don't parse are
-    /// skipped (checking the chain is [`AuditLog::verify`]'s job).
-    pub fn for_profile(&self, profile_id: &str) -> Vec<Activity> {
-        let (dir, recent) = {
-            let i = self.lock();
-            (i.dir.clone(), i.recent.clone())
-        };
-        let mine = |e: &Entry| e.profile_id.as_deref() == Some(profile_id);
-        let Some(dir) = dir else {
-            return recent
-                .iter()
-                .rev()
-                .filter(|a| mine(&a.entry))
-                .cloned()
-                .collect();
-        };
-        let mut found: VecDeque<Entry> = VecDeque::new();
-        for path in log_files(&dir).unwrap_or_default() {
-            let Ok(text) = std::fs::read_to_string(&path) else {
-                continue;
-            };
-            for line in text.lines() {
-                let Ok(e) = serde_json::from_str::<Entry>(line) else {
-                    continue;
-                };
-                if mine(&e) {
-                    found.push_back(e);
-                    if found.len() > KEEP_RECENT {
-                        found.pop_front();
-                    }
-                }
-            }
-        }
-        found
-            .into_iter()
-            .rev()
-            .map(|entry| {
-                recent
-                    .iter()
-                    .find(|a| a.entry.hash == entry.hash)
-                    .cloned()
-                    .unwrap_or_else(|| Activity::bare(entry))
-            })
-            .collect()
     }
 
     /// Checks the whole chain again (spec 7.2, "on demand").
@@ -358,6 +323,7 @@ impl AuditLog {
             i.view.intact = found.problem.is_none();
             i.view.entries = found.entries;
             i.view.problem = found.problem.clone();
+            i.view.broken_at = found.broken_at;
             found
         };
         self.publish();
@@ -367,6 +333,32 @@ impl AuditLog {
 
     pub fn view(&self) -> AuditView {
         self.lock().view.clone()
+    }
+
+    /// Notified after each entry is written.
+    pub fn appended(&self) -> std::sync::Arc<tokio::sync::Notify> {
+        self.appended.clone()
+    }
+
+    /// Checks the whole chain again without holding up new entries
+    /// (Activity handoff 7: "Log intact" only stands over checked entries,
+    /// and a line changed on disk shows within one new entry). An entry
+    /// written while it reads is checked next time.
+    pub fn recheck(&self) -> AuditView {
+        let Some(dir) = self.dir() else {
+            return self.view();
+        };
+        let found = verify_dir(&dir);
+        {
+            let mut i = self.lock();
+            i.view.intact = found.problem.is_none();
+            i.view.problem = found.problem.clone();
+            i.view.broken_at = found.broken_at;
+            i.view.entries = i.view.entries.max(found.entries);
+        }
+        self.publish();
+        self.report(found.problem);
+        self.view()
     }
 
     /// Copies every log file, oldest first, into one file at `to` (0600).
@@ -543,7 +535,7 @@ pub fn verify_dir(dir: &Path) -> Verified {
         let file = match std::fs::File::open(&path) {
             Ok(f) => f,
             Err(e) => {
-                fail(&mut out, format!("{name} can't be read ({e})"));
+                fail(&mut out, want_seq, format!("{name} can't be read ({e})"));
                 continue;
             }
         };
@@ -553,35 +545,38 @@ pub fn verify_dir(dir: &Path) -> Verified {
                 Ok(l) if l.trim().is_empty() => continue,
                 Ok(l) => l,
                 Err(_) => {
-                    fail(&mut out, format!("{at} can't be read"));
+                    fail(&mut out, want_seq, format!("{at} can't be read"));
                     continue;
                 }
             };
             let Ok(mut v) = serde_json::from_str::<Value>(&line) else {
-                fail(&mut out, format!("{at} isn't a valid entry"));
+                fail(&mut out, want_seq, format!("{at} isn't a valid entry"));
                 continue;
             };
             let typed = serde_json::from_value::<Entry>(v.clone()).ok();
             let Some(entry) = typed else {
-                fail(&mut out, format!("{at} isn't a valid entry"));
+                fail(&mut out, want_seq, format!("{at} isn't a valid entry"));
                 continue;
             };
             out.entries += 1;
             if entry.seq != want_seq {
                 fail(
                     &mut out,
+                    want_seq,
                     format!("{at} is entry {}, expected {want_seq}", entry.seq),
                 );
             }
             if entry.prev != prev {
                 fail(
                     &mut out,
+                    entry.seq,
                     format!("{at} doesn't follow on from the entry before"),
                 );
             }
             if hash_value(&mut v).as_deref() != Some(entry.hash.as_str()) {
                 fail(
                     &mut out,
+                    entry.seq,
                     format!("{at} has been changed since it was written"),
                 );
             }
@@ -598,9 +593,10 @@ pub fn verify_dir(dir: &Path) -> Verified {
 }
 
 /// Keeps the first problem found.
-fn fail(out: &mut Verified, p: String) {
+fn fail(out: &mut Verified, seq: u64, p: String) {
     if out.problem.is_none() {
         out.problem = Some(p);
+        out.broken_at = Some(seq);
     }
 }
 
@@ -735,6 +731,9 @@ fn unhex(s: &str) -> Option<[u8; 32]> {
     }
     Some(out)
 }
+
+mod query;
+pub use query::{Found, Outcome, Query, Show, outcome, service};
 
 #[cfg(test)]
 mod tests;

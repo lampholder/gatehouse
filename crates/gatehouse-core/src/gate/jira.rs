@@ -467,6 +467,14 @@ impl JiraService {
         }
     }
 
+    /// Whether the account may post internal notes in service desks.
+    fn can_note(&self) -> bool {
+        matches!(
+            self.core.snapshot().jira,
+            JiraStatus::SignedIn { can_note: true, .. }
+        )
+    }
+
     /// "Posted by Claude through Gatehouse for Ada."
     fn attribution(&self) -> String {
         match self.core.snapshot().jira {
@@ -520,6 +528,20 @@ impl JiraService {
             },
             Err(d) => return with_len(d.with_ids(&[&id])),
         };
+        if service_desk && !self.can_note() {
+            return with_len(
+                Done::error(
+                    format!(
+                        "[Gatehouse] {key} is in a service desk project, where Gatehouse posts \
+                         comments only as internal notes, and Atlassian hasn't given it \
+                         permission to post those. Nothing was posted. Tell the user."
+                    ),
+                    "error",
+                    Some("needs_service_desk_access"),
+                )
+                .with_ids(&[&id]),
+            );
+        }
         let api = match self.api() {
             Ok(a) => a,
             Err(d) => return with_len(d),
@@ -788,6 +810,8 @@ fn not_connected() -> Done {
 
 fn refused(key: &str, id: Option<&str>, reason: &'static str) -> Done {
     let mut d = Done::error(format!("[Gatehouse] {key} {REFUSED}"), "deny", Some(reason));
+    // The key Claude asked for: for the log, which names what was refused.
+    d.name = Some(key.to_owned());
     d.file_ids = id
         .filter(|i| !i.is_empty())
         .map(|i| vec![i.to_owned()])

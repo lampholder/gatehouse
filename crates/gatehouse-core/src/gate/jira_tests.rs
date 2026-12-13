@@ -37,6 +37,7 @@ impl J {
                 site_url: "https://example.atlassian.net".into(),
                 site_name: "example".into(),
                 can_write: true,
+                can_note: true,
             };
         });
         let audit = Arc::new(AuditLog::open(
@@ -330,7 +331,7 @@ async fn issues_are_allowed_only_in_the_profile_s_projects() {
     assert!(r.text.contains("--- BEGIN JIRA CONTENT key=PROD-1"));
     assert!(r.text.contains("Summary: Summary of PROD-1"));
     assert_eq!(
-        j.last().target_name.as_deref(),
+        j.last().entry.target_name.as_deref(),
         Some("PROD-1 Summary of PROD-1")
     );
 
@@ -345,7 +346,8 @@ async fn issues_are_allowed_only_in_the_profile_s_projects() {
         );
         assert!(!r.text.contains("Summary of"));
         assert_eq!(j.last().entry.decision.as_deref(), Some("deny"));
-        assert_eq!(j.last().target_name, None);
+        // Logged by the key Claude asked for: nothing more.
+        assert_eq!(j.last().entry.target_name.as_deref(), Some(key));
     }
     // Comments are checked the same way.
     let r = j
@@ -690,6 +692,50 @@ async fn service_desk_comments_are_internal_notes_checked_after_posting() {
 }
 
 #[tokio::test]
+async fn service_desk_comments_fail_without_the_service_desk_scope() {
+    let j = J::new().await;
+    j.jira.issue("SUP-1", "10002", json!({}));
+    j.jira.issue("PROD-1", "10001", json!({}));
+    j.core.update(|s| {
+        s.jira = JiraStatus::SignedIn {
+            name: "Ada".into(),
+            site_url: "https://example.atlassian.net".into(),
+            site_name: "example".into(),
+            can_write: true,
+            can_note: false,
+        }
+    });
+    j.start_with(
+        &["10001", "10002"],
+        "",
+        LinkedIssues::KeyOnly,
+        comments_on(),
+    )
+    .await;
+    let r = j
+        .call(
+            names::JIRA_ADD_COMMENT,
+            json!({"key": "SUP-1", "body": "Note"}),
+        )
+        .await;
+    assert!(r.is_error);
+    assert!(r.text.contains("Nothing was posted"), "{}", r.text);
+    assert_eq!(
+        j.last().entry.reason.as_deref(),
+        Some("needs_service_desk_access")
+    );
+    assert!(j.jira.posted.lock().unwrap().is_empty());
+    // Other projects aren't affected.
+    let r = j
+        .call(
+            names::JIRA_ADD_COMMENT,
+            json!({"key": "PROD-1", "body": "Hi"}),
+        )
+        .await;
+    assert!(!r.is_error, "{}", r.text);
+}
+
+#[tokio::test]
 async fn comments_need_jira_write_access() {
     let j = J::new().await;
     j.jira.issue("PROD-1", "10001", json!({}));
@@ -699,6 +745,7 @@ async fn comments_need_jira_write_access() {
             site_url: "https://example.atlassian.net".into(),
             site_name: "example".into(),
             can_write: false,
+            can_note: false,
         }
     });
     j.start_with(&["10001"], "", LinkedIssues::KeyOnly, comments_on())

@@ -307,3 +307,70 @@ fn jira_comments_and_labels_are_a_way_out_only_where_outsiders_write() {
     let r = with(&[("9", "NEW")], true, false);
     assert_eq!(r.external_communication.len(), 1);
 }
+
+#[tokio::test]
+async fn detection_only_ever_adds_a_flag() {
+    let j = Arc::new(FakeJira::new());
+    // Was a service desk, and customers wrote there, a day ago.
+    j.project("10001", "SUP", "software");
+    let (r, _) = rater(FakeDrive::new(), Some(j.clone())).await;
+    let s = Services {
+        jira: Some(jira(&[("10001", "SUP")])),
+        ..Default::default()
+    };
+    let then = chrono::Utc::now() - chrono::Duration::hours(25);
+    r.outsiders()
+        .update("cloud-1", "10001", |f| {
+            f.service_desk = true;
+            f.sample = Some(outsiders::Sample {
+                outsiders: true,
+                reason: "Customers wrote in 3 of the last 50 issues".into(),
+                at: then,
+            })
+        })
+        .await
+        .unwrap();
+    // Today's 50 issues happen to be colleagues only, and the project
+    // reads as software: nothing comes off, and the rating holds.
+    *j.search_results.lock().unwrap() = vec![json!({"fields": {
+        "reporter": {"accountType": "atlassian"}
+    }})];
+    assert!(!r.refresh([&s]).await);
+    let f = r.outsiders().get("cloud-1", "10001").unwrap();
+    assert!(f.service_desk);
+    let sample = f.sample.unwrap();
+    assert!(sample.outsiders);
+    assert_eq!(sample.reason, "Customers wrote in 3 of the last 50 issues");
+    // Sampled, though: not again for a day.
+    assert!(sample.at > then);
+    assert_eq!(r.rate(&s).await.level, Level::Amber);
+    assert!(!r.refresh([&s]).await);
+    assert_eq!(j.queries().len(), 1);
+}
+
+#[tokio::test]
+async fn drive_owners_are_kept_across_restarts() {
+    let tmp = tempfile::tempdir().unwrap();
+    let drive = FakeDrive::new()
+        .folder("f-outside", "Partner's", "root")
+        .owned_by("f-outside", "someone@partner.org");
+    let (r, core) = rater(drive, None).await;
+    let r = r.with_owners_in(Some(tmp.path()));
+    let s = drive_only(
+        vec![rule("f-outside", TargetKind::Folder, Effect::Include)],
+        false,
+    );
+    let first = r.rate(&s).await;
+    assert_eq!(first.untrusted_content.len(), 1);
+
+    // After a restart, with Drive failing to answer: the same rating, from
+    // what was found before, not "couldn't check".
+    let again = Rater::new(
+        core,
+        Arc::new(FakeDrive::new()),
+        None,
+        Arc::new(OutsiderStore::load(None)),
+    )
+    .with_owners_in(Some(tmp.path()));
+    assert_eq!(again.rate(&s).await, first);
+}

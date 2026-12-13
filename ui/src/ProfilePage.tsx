@@ -230,8 +230,11 @@ export function ProfilePage({
 
       <TrifectaPanel rating={rating} />
 
+      <section className="gh-psection" aria-labelledby="services-h">
       <div className="gh-services-head">
-        <h2 className="gh-h2">Services</h2>
+        <h2 id="services-h" className="gh-h2">
+          Services
+        </h2>
         {!frozen && missing.length > 0 && (
           <Menu
             label="Add a service"
@@ -266,6 +269,7 @@ export function ProfilePage({
           )}
         </div>
       )}
+      </section>
     </>
   );
 }

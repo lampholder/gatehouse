@@ -101,12 +101,16 @@ export function TrifectaPanel({ rating }: { rating: Rating | null }) {
             const yes = reasons.length > 0;
             const why = yes ? andList(reasons.map((r) => r.text)) : p.absent;
             return (
-              <li key={p.key} className={yes ? "gh-part gh-part--yes" : "gh-part"}>
+              // The reason is on hover only; the service cards' chips show
+              // where each part comes from (rework follow-ups 1).
+              <li key={p.key} className={yes ? "gh-part gh-part--yes" : "gh-part"} title={why}>
                 <span className={yes ? "gh-part-dot gh-part-dot--yes" : "gh-part-dot"} aria-hidden="true" />
                 <span className="gh-part-text">
                   <span className="gh-part-name">{p.name}</span>
-                  <span className="gh-visually-hidden">{yes ? ": yes" : ": no"}</span>{" "}
-                  <span className="gh-part-why">{why}</span>
+                  <span className="gh-visually-hidden">
+                    {yes ? ": yes, " : ": no, "}
+                    {why}
+                  </span>
                 </span>
               </li>
             );

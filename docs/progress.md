@@ -1004,5 +1004,82 @@ outsiders write (Q4); the outsider switch stays on the Jira edit screen
      Activity shows `comment_not_internal` with "deleted". The variable
      does nothing in a release build.
   Before step 1, the Atlassian app needs `write:jira-work` and
-  `write:servicedesk-request` in the developer console, and "Give
-  permission" on the Jira edit screen.
+  `write:servicedesk-request` in the developer console, a build with
+  `GATEHOUSE_JIRA_SERVICE_DESK=1` (0.8.1 on), and "Give permission" on the
+  Jira edit screen.
+
+## 0.8.1: service desk scope optional
+
+Owner's ruling (2026-12-13): don't refuse comments in service desks as a
+rule; deployments may grant the scope. Our own builds don't, for now.
+
+- `write:servicedesk-request` is asked for only by builds made with
+  `GATEHOUSE_JIRA_SERVICE_DESK=1` (a `release` environment variable).
+  Before this, "Give permission" always asked for it, so an Atlassian app
+  without it couldn't sign in for writes at all: no comments or labels
+  anywhere.
+- Write access now means `write:jira-work`. Whether internal notes can work
+  is tracked apart (`can_note`).
+- Without it, a comment on a service desk issue fails before anything is
+  posted (`needs_service_desk_access`); it's never posted as a public
+  comment. The Jira edit screen says so under "internal notes only".
+
+## 0.8.1: Activity screen (Activity handoff)
+
+The screen follows `docs/design/activity/ACTIVITY-HANDOFF.md`.
+
+- **Layout:** the title row holds "Log intact" and an Export menu and never
+  wraps. The subtitle doesn't change. The filters sit inside the log's box:
+  Profile, Service and Show (All, Allowed, Changes, Blocked, Sessions),
+  combined. The columns are Time, Event and Result. Calls show a plain
+  title over what they touched. Sessions, saves and app start/quit are
+  marker lines, so a session's calls sit between its two. The detail panel
+  lists facts, has a Why box, and keeps "What Claude sent and received"
+  folded away (memory only).
+- **One result per call,** worked out in the core (`audit::outcome`) so the
+  screen, the filters and the CSV agree: Allowed (a read), Changed (a
+  write), Filtered (part of the answer removed, including folder listings
+  with hidden items), Blocked (refused, and changes still waiting for your
+  Allow, since nothing has changed yet).
+- **Filtering reads the whole log** (`AuditLog::query`), so "the latest
+  500" is the latest 500 that match. `for_profile` is gone.
+- **Titles are on disk now** (`Entry::target_name`). Decision: the handoff
+  says the log records titles, and a log that can't name what was touched
+  is little use to a SIEM. A refused Drive item still never gets a name
+  (Gatehouse doesn't look it up). A refused Jira call records the key
+  Claude asked for. Search terms, JQL and bodies stay in memory only. The
+  README warns that titles can be sensitive. The hash covers the new key,
+  and older lines still check.
+- **Export:** "This view" writes every matching entry (not just 500) as
+  CSV, `gatehouse-activity-<profile|all>-<date>.csv`. Fields a spreadsheet
+  would run as a formula get a leading `'`. "Full log" is the stored lines,
+  `gatehouse-log-<date>.jsonl`. Neither overwrites an earlier file.
+- **"Log intact" stays true:** the chain is checked on open ("Checking
+  log…"), then again a second after each burst of new entries, off the
+  write path. A line changed on disk turns the badge to "Log broken at
+  entry N" within one entry. Clicking it shows that entry with what didn't
+  match. No count in the badge.
+
+## 0.8.1: rework follow-ups
+
+- **Ratings no longer change by themselves.** Two causes:
+  - The sidebar rated from cached facts only, and Drive owners were cached
+    in memory only. After a restart every owner was unknown (which counts
+    as untrusted content) until a profile page looked it up, so pills
+    dropped as you clicked around. Owners are now kept in
+    `drive-owners.json` and looked up once, and the list uses the same
+    rating as the page.
+  - A project's daily re-sample of 50 issues could clear "outsiders write
+    here", and its service desk type was read afresh each time. Detection
+    now only ever adds: at most one sample a day per project, a clean
+    sample keeps an earlier outsider finding (only its time moves), and a
+    service desk stays one.
+  - Still possible: a Drive owner lookup that fails counts as untrusted
+    until one succeeds. Failures aren't stored.
+- **Trifecta panel:** each part shows its dot and name only; the reason is
+  a tooltip (and read out to screen readers). The rule between the word
+  and the parts is in the rating's colour.
+- **Sidebar:** no Green or Amber pills. A Red profile still shows "Red".
+- Popup corners: the menu bar popup's window is transparent, so the card's
+  rounded corners show. Profile page: Services sits 12px under its
+  heading like the trifecta, whether "Add a service" shows or not.

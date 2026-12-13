@@ -14,7 +14,15 @@ export type JiraStatus =
   | { state: "not_configured" }
   | { state: "signed_out" }
   | { state: "signing_in" }
-  | { state: "signed_in"; name: string; site_url: string; site_name: string; can_write: boolean }
+  | {
+      state: "signed_in";
+      name: string;
+      site_url: string;
+      site_name: string;
+      can_write: boolean;
+      /** Comments in service desk projects (internal notes) can work. */
+      can_note: boolean;
+    }
   | { state: "needs_sign_in"; name: string; site_url: string };
 
 export interface Status {
@@ -347,9 +355,14 @@ export interface AuditView {
   entries: number;
   /** Where the chain first breaks, in words. */
   problem: string | null;
+  /** The entry it breaks at. */
+  broken_at: number | null;
   write_error: string | null;
   path: string | null;
 }
+
+/** What became of a call (Activity handoff 3.4). */
+export type Outcome = "allowed" | "changed" | "filtered" | "blocked";
 
 /** One audit entry, plus what only memory holds (target name, search text,
  * the reply). Those three are null for entries read back from disk. */
@@ -375,7 +388,10 @@ export interface Activity {
   project_ids: string[];
   prev: string;
   hash: string;
+  /** What was touched, by name (never content). Missing from older entries. */
   target_name: string | null;
+  /** Only for tool calls. */
+  outcome: Outcome | null;
   query: string | null;
   received: string | null;
   received_truncated: boolean;
@@ -383,12 +399,33 @@ export interface Activity {
   sent: string | null;
 }
 
-/** Newest first. */
-export const getActivity = (): Promise<Activity[]> => invoke("get_activity");
-/** One profile's latest entries, newest first, reaching back past the latest overall. */
-export const profileActivity = (id: string): Promise<Activity[]> => invoke("profile_activity", { id });
+/** The Activity screen's Show control. */
+export type Show = "all" | "allowed" | "changes" | "blocked" | "sessions";
+
+/** The Activity screen's filters; they combine. */
+export interface ActivityQuery {
+  profile_id: string | null;
+  service: "drive" | "jira" | null;
+  show: Show;
+  /** Only entries from this time (ms) on. */
+  since_ms: number | null;
+}
+
+export interface Found {
+  /** The latest 500 matching, newest first. */
+  entries: Activity[];
+  /** How many match in all. */
+  total: number;
+}
+
+export const queryActivity = (query: ActivityQuery): Promise<Found> => invoke("query_activity", { query });
+/** One entry by number; null if no readable line has it. */
+export const activityEntry = (seq: number): Promise<Activity | null> => invoke("activity_entry", { seq });
+/** Writes every matching entry as CSV to Downloads; returns the file's path. */
+export const exportActivityView = (query: ActivityQuery): Promise<string> =>
+  invoke("export_activity_view", { query });
 export const verifyAudit = (): Promise<AuditView> => invoke("verify_audit");
-/** Writes the whole log to Downloads; returns the file's path. */
+/** Writes the whole log, as stored, to Downloads; returns the file's path. */
 export const exportAudit = (): Promise<string> => invoke("export_audit");
 
 /** Where the audit log is written (Settings). */
