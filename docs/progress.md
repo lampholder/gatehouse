@@ -1007,6 +1007,42 @@ outsiders write (Q4); the outsider switch stays on the Jira edit screen
   `write:servicedesk-request` in the developer console, and "Give
   permission" on the Jira edit screen.
 
+## Unreleased: Activity screen (Activity handoff)
+
+The screen follows `docs/design/activity/ACTIVITY-HANDOFF.md`.
+
+- **Layout:** the title row holds "Log intact" and an Export menu and never
+  wraps. The subtitle doesn't change. The filters sit inside the log's box:
+  Profile, Service and Show (All, Allowed, Changes, Blocked, Sessions),
+  combined. The columns are Time, Event and Result. Calls show a plain
+  title over what they touched. Sessions, saves and app start/quit are
+  marker lines, so a session's calls sit between its two. The detail panel
+  lists facts, has a Why box, and keeps "What Claude sent and received"
+  folded away (memory only).
+- **One result per call,** worked out in the core (`audit::outcome`) so the
+  screen, the filters and the CSV agree: Allowed (a read), Changed (a
+  write), Filtered (part of the answer removed, including folder listings
+  with hidden items), Blocked (refused, and changes still waiting for your
+  Allow, since nothing has changed yet).
+- **Filtering reads the whole log** (`AuditLog::query`), so "the latest
+  500" is the latest 500 that match. `for_profile` is gone.
+- **Titles are on disk now** (`Entry::target_name`). Decision: the handoff
+  says the log records titles, and a log that can't name what was touched
+  is little use to a SIEM. A refused Drive item still never gets a name
+  (Gatehouse doesn't look it up). A refused Jira call records the key
+  Claude asked for. Search terms, JQL and bodies stay in memory only. The
+  README warns that titles can be sensitive. The hash covers the new key,
+  and older lines still check.
+- **Export:** "This view" writes every matching entry (not just 500) as
+  CSV, `gatehouse-activity-<profile|all>-<date>.csv`. Fields a spreadsheet
+  would run as a formula get a leading `'`. "Full log" is the stored lines,
+  `gatehouse-log-<date>.jsonl`. Neither overwrites an earlier file.
+- **"Log intact" stays true:** the chain is checked on open ("Checking
+  log…"), then again a second after each burst of new entries, off the
+  write path. A line changed on disk turns the badge to "Log broken at
+  entry N" within one entry. Clicking it shows that entry with what didn't
+  match. No count in the badge.
+
 ## Unreleased: rework follow-ups
 
 - **Ratings no longer change by themselves.** Two causes:

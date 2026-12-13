@@ -329,16 +329,92 @@ fn get_activity(state: tauri::State<'_, AppState>) -> Vec<Activity> {
     state.services.audit.recent()
 }
 
-/// One profile's latest entries, newest first, from the files on disk.
+/// The latest entries the Activity screen's filters match, newest first,
+/// and how many match in all (Activity handoff 3).
 #[tauri::command]
-async fn profile_activity(
+async fn query_activity(
     state: tauri::State<'_, AppState>,
-    id: String,
-) -> Result<Vec<Activity>, String> {
+    query: gatehouse_core::audit::Query,
+) -> Result<gatehouse_core::audit::Found, String> {
     let audit = state.services.audit.clone();
-    tauri::async_runtime::spawn_blocking(move || audit.for_profile(&id))
+    tauri::async_runtime::spawn_blocking(move || audit.query(&query))
         .await
         .map_err(|e| e.to_string())
+}
+
+/// One entry by number, for the broken-chain badge.
+#[tauri::command]
+async fn activity_entry(
+    state: tauri::State<'_, AppState>,
+    seq: u64,
+) -> Result<Option<Activity>, String> {
+    let audit = state.services.audit.clone();
+    tauri::async_runtime::spawn_blocking(move || audit.entry(seq))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// A file in Downloads that doesn't exist yet: `<stem>.<ext>`, or
+/// `<stem>-2.<ext>` and so on.
+fn fresh_download(app: &AppHandle, stem: &str, ext: &str) -> Result<std::path::PathBuf, String> {
+    let dir = app
+        .path()
+        .download_dir()
+        .map_err(|_| "Couldn't find your Downloads folder.".to_owned())?;
+    let mut path = dir.join(format!("{stem}.{ext}"));
+    let mut n = 2;
+    while path.exists() {
+        path = dir.join(format!("{stem}-{n}.{ext}"));
+        n += 1;
+    }
+    Ok(path)
+}
+
+/// Exports what the Activity screen shows (every matching entry, not just
+/// the latest 500) as CSV into Downloads, and shows it in Finder. A report:
+/// it can't be checked against the chain on its own (Activity handoff 5).
+#[tauri::command]
+async fn export_activity_view(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+    query: gatehouse_core::audit::Query,
+) -> Result<String, String> {
+    let who = match &query.profile_id {
+        Some(id) => match state.services.profiles.get(id).await {
+            Some(p) => slug(&p.name),
+            None => "profile".to_owned(),
+        },
+        None => "all".to_owned(),
+    };
+    let date = chrono::Local::now().format("%Y-%m-%d");
+    let path = fresh_download(&app, &format!("gatehouse-activity-{who}-{date}"), "csv")?;
+    let audit = state.services.audit.clone();
+    let to = path.clone();
+    tauri::async_runtime::spawn_blocking(move || audit.export_csv(&query, &to))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("Couldn't export the view: {e}"))?;
+    let _ = app.opener().reveal_item_in_dir(&path);
+    Ok(path.display().to_string())
+}
+
+/// "Product research" as `product-research`, for a file name.
+fn slug(name: &str) -> String {
+    let s: String = name
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { '-' })
+        .collect();
+    let s = s
+        .split('-')
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
+    if s.is_empty() {
+        "profile".to_owned()
+    } else {
+        s.chars().take(60).collect()
+    }
 }
 
 /// Checks the whole hash chain again.
@@ -350,19 +426,13 @@ async fn verify_audit(state: tauri::State<'_, AppState>) -> Result<AuditView, St
         .map_err(|e| e.to_string())
 }
 
-/// Copies the whole log into one file in Downloads and shows it in Finder.
+/// Copies the whole log, exactly as stored, into one file in Downloads and
+/// shows it in Finder: anyone can check the hash chain on it.
 /// Returns where it went. The path is chosen here, never by the UI.
 #[tauri::command]
 async fn export_audit(app: AppHandle, state: tauri::State<'_, AppState>) -> Result<String, String> {
-    let dir = app
-        .path()
-        .download_dir()
-        .map_err(|_| "Couldn't find your Downloads folder.".to_owned())?;
-    let name = format!(
-        "gatehouse-audit-{}.jsonl",
-        chrono::Local::now().format("%Y-%m-%d-%H%M%S")
-    );
-    let path = dir.join(name);
+    let date = chrono::Local::now().format("%Y-%m-%d");
+    let path = fresh_download(&app, &format!("gatehouse-log-{date}"), "jsonl")?;
     let audit = state.services.audit.clone();
     let to = path.clone();
     tauri::async_runtime::spawn_blocking(move || audit.export(&to))
@@ -1077,7 +1147,9 @@ pub fn run() {
             close_tray,
             size_tray,
             get_activity,
-            profile_activity,
+            query_activity,
+            activity_entry,
+            export_activity_view,
             verify_audit,
             export_audit,
             audit_folder,

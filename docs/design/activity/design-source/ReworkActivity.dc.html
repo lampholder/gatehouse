@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Gatehouse: activity (rework)</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/compound/styles.css">
+<link rel="stylesheet" href="ds/compound/components/bundle.css">
+<script src="ds/compound/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+.cardlink::after{content:"";position:absolute;inset:0;border-radius:12px}
+[data-theme="light"]{--gh-tint-info:var(--cpd-color-bg-info-subtle);--gh-tint-critical:var(--cpd-color-bg-critical-subtle);--gh-tint-success:var(--cpd-color-bg-success-subtle);--gh-amber-stroke:var(--cpd-color-orange-700);--gh-amber-tint:color-mix(in srgb,var(--cpd-color-orange-300) 40%,var(--cpd-color-bg-canvas-default));--gh-amber-border:var(--cpd-color-orange-700);--gh-amber-chip:var(--cpd-color-orange-300)}
+[data-theme="dark"]{--gh-tint-info:color-mix(in srgb,var(--cpd-color-bg-info-subtle) 45%,var(--cpd-color-bg-canvas-default));--gh-tint-critical:color-mix(in srgb,var(--cpd-color-bg-critical-subtle) 45%,var(--cpd-color-bg-canvas-default));--gh-tint-success:color-mix(in srgb,var(--cpd-color-bg-success-subtle) 70%,var(--cpd-color-bg-canvas-default));--gh-amber-stroke:var(--cpd-color-orange-1100);--gh-amber-tint:color-mix(in srgb,var(--cpd-color-orange-1100) 8%,var(--cpd-color-bg-canvas-default));--gh-amber-border:color-mix(in srgb,var(--cpd-color-orange-1100) 55%,transparent);--gh-amber-chip:color-mix(in srgb,var(--cpd-color-orange-1100) 18%,var(--cpd-color-bg-canvas-default))}
+body{margin:0;background:var(--cpd-color-bg-canvas-default)}
+a{color:var(--cpd-color-text-link-external)}a:hover{color:var(--cpd-color-blue-1200)}
+.ic{display:inline-block;flex:none;width:20px;height:20px;background-color:currentColor;-webkit-mask-position:center;mask-position:center;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-size:contain;mask-size:contain}
+.i-lock{-webkit-mask-image:url(ds/compound/assets/icons/lock.svg);mask-image:url(ds/compound/assets/icons/lock.svg)}
+.i-search{-webkit-mask-image:url(ds/compound/assets/icons/search.svg);mask-image:url(ds/compound/assets/icons/search.svg)}
+.i-check{-webkit-mask-image:url(ds/compound/assets/icons/check.svg);mask-image:url(ds/compound/assets/icons/check.svg)}
+.i-close{-webkit-mask-image:url(ds/compound/assets/icons/close.svg);mask-image:url(ds/compound/assets/icons/close.svg)}
+.i-chevron-down{-webkit-mask-image:url(ds/compound/assets/icons/chevron-down.svg);mask-image:url(ds/compound/assets/icons/chevron-down.svg)}
+.i-chevron-right{-webkit-mask-image:url(ds/compound/assets/icons/chevron-right.svg);mask-image:url(ds/compound/assets/icons/chevron-right.svg)}
+.i-info{-webkit-mask-image:url(ds/compound/assets/icons/info.svg);mask-image:url(ds/compound/assets/icons/info.svg)}
+.i-settings{-webkit-mask-image:url(ds/compound/assets/icons/settings.svg);mask-image:url(ds/compound/assets/icons/settings.svg)}
+.i-plus{-webkit-mask-image:url(ds/compound/assets/icons/plus.svg);mask-image:url(ds/compound/assets/icons/plus.svg)}
+.i-link{-webkit-mask-image:url(ds/compound/assets/icons/link.svg);mask-image:url(ds/compound/assets/icons/link.svg)}
+.i-overflow{-webkit-mask-image:url(ds/compound/assets/icons/overflow-horizontal.svg);mask-image:url(ds/compound/assets/icons/overflow-horizontal.svg)}
+.i-user{-webkit-mask-image:url(ds/compound/assets/icons/user-profile.svg);mask-image:url(ds/compound/assets/icons/user-profile.svg)}
+.i-error{-webkit-mask-image:url(ds/compound/assets/icons/error.svg);mask-image:url(ds/compound/assets/icons/error.svg)}
+.i-none{background-color:transparent}
+.i-dash{-webkit-mask-image:none;mask-image:none;width:10px !important;height:2px !important;border-radius:1px}
+.hov:hover{background:var(--cpd-color-bg-action-secondary-hovered) !important}
+.navlink{text-decoration:none;color:var(--cpd-color-text-primary)}
+.navlink:hover{color:var(--cpd-color-text-primary);background:var(--cpd-color-bg-subtle-secondary)}
+.mono{font-family:var(--font-mono)}
+</style>
+</helmet>
+<div data-theme="{{theme}}" style="color-scheme: {{theme}}; min-height: 1060px; display: flex; flex-wrap: wrap; font-family: var(--font-sans); color: var(--cpd-color-text-primary); background: var(--cpd-color-bg-canvas-default)"><nav aria-label="Gatehouse" style="flex: 1 1 280px; box-sizing: border-box; padding: 28px 14px 20px; display: flex; flex-direction: column; gap: 18px; border-right: 1px solid var(--cpd-color-separator-primary); background: var(--cpd-color-gray-100)">
+    <div style="display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 0 6px">
+      <span style="flex: none; width: 40px; height: 40px; border-radius: 10px; background: var(--cpd-color-bg-accent-rest); color: var(--cpd-color-icon-on-solid-primary); display: flex; align-items: center; justify-content: center"><svg width="26" height="26" viewBox="0 0 18 18" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M2 16.5V3h2.5v3h3.25V3h2.5v3h3.25V3H16v13.5ZM6.5 16.5V11a2.5 2.5 0 0 1 5 0v5.5Z"></path></svg></span>
+      <span style="font: var(--cpd-font-heading-sm-semibold); letter-spacing: var(--cpd-font-letter-spacing-heading-sm)">Gatehouse</span>
+    </div>
+    <section aria-label="Live session" style="position: relative; border-radius: 12px; padding: 12px 14px; background: var(--cpd-color-gradient-subtle-linear); border: 1px solid var(--cpd-color-border-accent-subtle); display: flex; flex-direction: column; gap: 6px">
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px"><span style="display: flex; align-items: center; gap: 6px; white-space: nowrap; font: var(--cpd-font-body-sm-semibold); color: var(--cpd-color-text-success-primary)"><span style="flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--cpd-color-bg-accent-rest)"></span>Live</span><span style="white-space: nowrap; font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">47 min left</span></div>
+      <a href="ReworkProfile.dc.html" class="cardlink" style="display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--cpd-color-text-primary); text-decoration: none; font: var(--cpd-font-body-md-semibold)"><span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Product research</span><span class="ic i-chevron-right" style="flex: none; width: 16px; height: 16px; color: var(--cpd-color-icon-secondary)"></span></a>
+      <div style="height: 4px; border-radius: 2px; background: var(--cpd-color-alpha-gray-400)"><div style="width: 22%; height: 4px; border-radius: 2px; background: var(--cpd-color-bg-accent-rest)"></div></div>
+      <div style="display: flex; align-items: center; gap: 6px; white-space: nowrap; font: var(--cpd-font-body-xs-regular); color: var(--cpd-color-text-secondary)"><span>12 items read</span><span aria-hidden="true">·</span><a href="ActivityV2.dc.html" style="position: relative; z-index: 1; color: var(--cpd-color-text-critical-primary); font: var(--cpd-font-body-xs-semibold); text-decoration: none">2 blocked</a></div>
+      <div style="position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px">
+        <button type="button" class="hov" style="flex: 1 1 96px; min-height: 36px; padding: 0 12px; border: 1px solid var(--cpd-color-border-interactive-secondary); border-radius: 9999px; background: var(--cpd-color-bg-canvas-default); color: var(--cpd-color-text-primary); font: var(--cpd-font-body-sm-semibold); cursor: pointer; white-space: nowrap">Add 30 min</button>
+        <button type="button" class="hov" style="flex: 1 1 96px; min-height: 36px; padding: 0 12px; border: 1px solid var(--cpd-color-border-critical-subtle); border-radius: 9999px; background: var(--cpd-color-bg-canvas-default); color: var(--cpd-color-text-critical-primary); font: var(--cpd-font-body-sm-semibold); cursor: pointer; white-space: nowrap">End session</button>
+      </div>
+    </section>
+    <div style="display: flex; flex-direction: column; gap: 4px">
+      <div style="display: flex; align-items: center; justify-content: space-between; padding: 0 8px 4px">
+        <h2 style="margin: 0; font: var(--cpd-font-body-sm-semibold); color: var(--cpd-color-text-secondary)">Profiles</h2>
+        <button type="button" class="hov" aria-label="New profile" style="width: 32px; height: 32px; border: 0; border-radius: 50%; background: transparent; color: var(--cpd-color-icon-secondary); display: flex; align-items: center; justify-content: center; cursor: pointer"><span class="ic i-plus"></span></button>
+      </div>
+      <div style="display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 0; border-radius: 8px; background: transparent">
+          <a class="navlink" href="ReworkProfile.dc.html"  style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 8px">
+            <span style="font: var(--cpd-font-body-md-medium)">Product research</span>
+            <span style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap"><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Drive and Jira</span></span>
+          </a>
+          <span style="display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 9999px; background: var(--cpd-color-bg-accent-rest); color: var(--cpd-color-text-on-solid-primary); font: var(--cpd-font-body-xs-semibold); white-space: nowrap">Live</span>
+        </div><div style="display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 0; border-radius: 8px; background: transparent">
+          <a class="navlink" href="ReworkSwitch.dc.html"  style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 8px">
+            <span style="font: var(--cpd-font-body-md-medium)">Customer Success playbooks</span>
+            <span style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap"><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Drive</span></span>
+          </a>
+          
+        </div><div style="display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 0; border-radius: 8px; background: transparent">
+          <a class="navlink" href="#"  style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 8px">
+            <span style="font: var(--cpd-font-body-md-medium)">Battlecard refresh</span>
+            <span style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap"><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Drive and Jira · can comment</span></span>
+          </a>
+          
+        </div>
+      <button type="button" class="hov" aria-expanded="false" style="display: flex; align-items: center; gap: 6px; min-height: 36px; margin-top: 6px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--cpd-color-text-secondary); font: var(--cpd-font-body-sm-medium); cursor: pointer; text-align: left"><span class="ic i-chevron-right" style="width: 16px; height: 16px"></span>Archived (1)</button>
+    </div>
+    <div style="margin-top: auto; display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--cpd-color-separator-primary); padding-top: 12px"><a class="navlink" href="ReworkActivity.dc.html" aria-current="page" style="display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: 8px; background: var(--cpd-color-bg-subtle-secondary); font: var(--cpd-font-body-md-semibold)"><span class="ic i-overflow" style="color: var(--cpd-color-icon-secondary)"></span>Activity</a><a class="navlink" href="ConnectV2.dc.html"  style="display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: 8px; background: transparent; font: var(--cpd-font-body-md-medium)"><span class="ic i-link" style="color: var(--cpd-color-icon-secondary)"></span>Connection</a><a class="navlink" href="#"  style="display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: 8px; background: transparent; font: var(--cpd-font-body-md-medium)"><span class="ic i-settings" style="color: var(--cpd-color-icon-secondary)"></span>Settings</a></div>
+  </nav><main style="flex: 999 1 640px; min-width: 0; box-sizing: border-box; padding: 28px 32px 32px; display: flex; flex-direction: column; gap: 20px">
+    <header style="display: flex; flex-direction: column; gap: 6px">
+      <div style="display: flex; align-items: center; gap: 12px; min-height: 40px">
+        <h1 style="margin: 0; font: var(--cpd-font-heading-lg-semibold); letter-spacing: var(--cpd-font-letter-spacing-heading-lg)">Activity</h1>
+        <div style="margin-left: auto; display: flex; align-items: center; gap: 8px; flex: none">
+          <span title="Every entry is hash-chained to the one before. Checked when this screen opens." style="display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: 9999px; background: var(--gh-tint-success); color: var(--cpd-color-text-success-primary); font: var(--cpd-font-body-sm-semibold); white-space: nowrap"><span class="ic i-check" style="width: 16px; height: 16px"></span>Log intact</span>
+          <div style="position: relative">
+            <button type="button" class="hov" aria-haspopup="menu" aria-expanded="{{expOpen}}" onClick="{{toggleExp}}" style="display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px 0 18px; border: 1px solid var(--cpd-color-border-interactive-secondary); border-radius: 9999px; background: transparent; color: var(--cpd-color-text-primary); font: var(--cpd-font-body-md-semibold); cursor: pointer; white-space: nowrap">Export<span class="ic i-chevron-down" style="width: 18px; height: 18px"></span></button>
+            <sc-if value="{{expOpen}}" hint-placeholder-val="{{no}}"><div role="menu" style="position: absolute; z-index: 5; top: 46px; right: 0; width: 320px; padding: 6px; border-radius: 12px; background: var(--cpd-color-bg-canvas-default); box-shadow: 0 12px 32px var(--cpd-color-alpha-gray-500), 0 0 0 1px var(--cpd-color-alpha-gray-400); display: flex; flex-direction: column">
+              <button type="button" role="menuitem" class="hov" style="display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 0; border-radius: 8px; background: transparent; text-align: left; cursor: pointer; color: var(--cpd-color-text-primary)"><span style="font: var(--cpd-font-body-md-semibold)">This view</span><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">{{viewDesc}}</span></button>
+              <button type="button" role="menuitem" class="hov" style="display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 0; border-radius: 8px; background: transparent; text-align: left; cursor: pointer; color: var(--cpd-color-text-primary)"><span style="font: var(--cpd-font-body-md-semibold)">Full log</span><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary)">Every entry, as JSON lines. Anyone can check the hash chain on it.</span></button>
+            </div></sc-if>
+          </div>
+        </div>
+      </div>
+      <p style="margin: 0; font: var(--cpd-font-body-md-regular); color: var(--cpd-color-text-secondary)">Every call Claude made through Gatehouse, and whether it was allowed. Content is never logged. <a href="#" style="font: var(--cpd-font-body-md-semibold)">Show log files in Finder</a></p>
+    </header>
+
+    <div style="flex: 1; min-height: 0; display: flex; gap: 20px; align-items: flex-start">
+      <section aria-label="Log" style="flex: 1 1 0; min-width: 0; border: 1px solid var(--cpd-color-separator-primary); border-radius: 12px; overflow: hidden">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 16px; border-bottom: 1px solid var(--cpd-color-separator-primary)">
+          <label style="display: flex; align-items: center; gap: 8px; font: var(--cpd-font-body-sm-semibold); color: var(--cpd-color-text-secondary)">Profile
+            <select style="width: 190px; min-height: 36px; padding: 0 10px; border: 1px solid var(--cpd-color-border-interactive-secondary); border-radius: 8px; background: var(--cpd-color-bg-canvas-default); color: var(--cpd-color-text-primary); font: var(--cpd-font-body-md-regular)"><option>All profiles</option><option>Product research</option><option>Customer Success playbooks</option></select></label>
+          <label style="display: flex; align-items: center; gap: 8px; font: var(--cpd-font-body-sm-semibold); color: var(--cpd-color-text-secondary)">Service
+            <select style="width: 130px; min-height: 36px; padding: 0 10px; border: 1px solid var(--cpd-color-border-interactive-secondary); border-radius: 8px; background: var(--cpd-color-bg-canvas-default); color: var(--cpd-color-text-primary); font: var(--cpd-font-body-md-regular)"><option>All</option><option>Google Drive</option><option>Jira</option></select></label>
+          <div role="group" aria-label="Show" style="display: inline-flex; padding: 3px; border-radius: 9999px; background: var(--cpd-color-bg-subtle-secondary)">
+            <sc-for list="{{views}}" as="v" hint-placeholder-count="5">
+              <button type="button" aria-pressed="{{v.on}}" onClick="{{v.pick}}" style="min-height: 30px; padding: 0 12px; border: 0; border-radius: 9999px; background: {{v.bg}}; box-shadow: {{v.shadow}}; color: var(--cpd-color-text-primary); font: var(--cpd-font-body-sm-semibold); cursor: pointer; white-space: nowrap">{{v.label}}</button>
+            </sc-for>
+          </div>
+        </div>
+        <div role="row" style="display: grid; grid-template-columns: 72px minmax(0, 1fr) 96px; column-gap: 12px; padding: 8px 16px; background: var(--cpd-color-bg-subtle-secondary); border-bottom: 1px solid var(--cpd-color-separator-primary)">
+          <span style="font: var(--cpd-font-body-xs-semibold); letter-spacing: 0.04em; text-transform: uppercase; color: var(--cpd-color-text-secondary)">Time</span><span style="font: var(--cpd-font-body-xs-semibold); letter-spacing: 0.04em; text-transform: uppercase; color: var(--cpd-color-text-secondary)">Event</span><span style="font: var(--cpd-font-body-xs-semibold); letter-spacing: 0.04em; text-transform: uppercase; color: var(--cpd-color-text-secondary)">Result</span>
+        </div>
+        <ul style="list-style: none; margin: 0; padding: 0">
+          <sc-for list="{{rows}}" as="r" hint-placeholder-count="10">
+            <sc-if value="{{r.isDay}}" hint-placeholder-val="{{no}}"><li style="padding: 8px 16px; border-top: 1px solid var(--cpd-color-separator-secondary); background: var(--cpd-color-bg-subtle-secondary); font: var(--cpd-font-body-sm-semibold); color: var(--cpd-color-text-secondary)">{{r.day}}</li></sc-if>
+            <sc-if value="{{r.isMark}}" hint-placeholder-val="{{no}}"><li onClick="{{r.pick}}" style="display: grid; grid-template-columns: 72px minmax(0, 1fr) 96px; align-items: center; column-gap: 12px; min-height: 40px; padding: 4px 16px; border-top: 1px solid var(--cpd-color-separator-secondary); background: {{r.bg}}; cursor: pointer">
+              <span class="mono" style="font-size: 13px; color: var(--cpd-color-text-secondary)">{{r.time}}</span>
+              <span style="display: flex; align-items: center; gap: 10px; min-width: 0; font: var(--cpd-font-body-sm-medium); color: var(--cpd-color-text-secondary)"><span style="flex: none; width: 16px; height: 1px; background: var(--cpd-color-separator-primary)"></span><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.title}}</span><span style="flex: 1; height: 1px; background: var(--cpd-color-separator-primary)"></span></span>
+              <span></span>
+            </li></sc-if>
+            <sc-if value="{{r.isCall}}" hint-placeholder-val="{{yes}}"><li onClick="{{r.pick}}" style="display: grid; grid-template-columns: 72px minmax(0, 1fr) 96px; align-items: center; column-gap: 12px; min-height: 56px; padding: 6px 16px; border-top: 1px solid var(--cpd-color-separator-secondary); background: {{r.bg}}; cursor: pointer">
+              <span class="mono" style="font-size: 13px; color: var(--cpd-color-text-secondary)">{{r.time}}</span>
+              <span style="display: flex; align-items: center; gap: 10px; min-width: 0">
+                <span aria-hidden="true" style="flex: none; width: 28px; height: 28px; border-radius: 7px; background: var(--cpd-color-bg-subtle-secondary); color: var(--cpd-color-icon-secondary); display: flex; align-items: center; justify-content: center"><sc-if value="{{r.is_d}}" hint-placeholder-val="{{no}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="13" width="18" height="7" rx="2"></rect><path d="M5 13 7.5 5h9l2.5 8"></path><path d="M7 16.5h.01M10.5 16.5h.01"></path></svg></sc-if><sc-if value="{{r.is_j}}" hint-placeholder-val="{{no}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v3a2 2 0 0 0 0 4v3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-3a2 2 0 0 0 0-4z"></path><path d="M15 6.5v11" stroke-dasharray="2 2.2"></path></svg></sc-if></span>
+                <span style="min-width: 0; display: flex; flex-direction: column"><span style="font: var(--cpd-font-body-md-medium); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.title}}</span><span style="font: var(--cpd-font-body-sm-regular); color: var(--cpd-color-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.sub}}</span></span>
+              </span>
+              <span style="justify-self: start; display: inline-flex; align-items: center; min-height: 24px; padding: 0 10px; border-radius: 9999px; background: {{r.pillBg}}; color: {{r.pillColor}}; font: var(--cpd-font-body-xs-semibold); white-space: nowrap">{{r.result}}</span>
+            </li></sc-if>
+          </sc-for>
+        </ul>
+        <div style="padding: 10px 16px; border-top: 1px solid var(--cpd-color-separator-primary); font: var(--cpd-font-body-xs-regular); color: var(--cpd-color-text-secondary)">Showing the latest 500 entries. Export for the full log.</div>
+      </section>
+
+      <aside aria-label="Entry detail" style="flex: 0 0 320px; min-width: 0; border: 1px solid var(--cpd-color-separator-primary); border-radius: 12px; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px">
+        <span style="align-self: flex-start; display: inline-flex; align-items: center; min-height: 24px; padding: 0 10px; border-radius: 9999px; background: {{d.pillBg}}; color: {{d.pillColor}}; font: var(--cpd-font-body-xs-semibold)">{{d.result}}</span>
+        <h2 style="margin: 0; font: var(--cpd-font-heading-sm-semibold)">{{d.title}}</h2>
+        <dl style="margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; font: var(--cpd-font-body-sm-regular)">
+          <sc-for list="{{d.facts}}" as="f" hint-placeholder-count="4">
+            <dt style="color: var(--cpd-color-text-secondary)">{{f.k}}</dt><dd style="margin: 0; min-width: 0; overflow-wrap: anywhere">{{f.v}}</dd>
+          </sc-for>
+        </dl>
+        <sc-if value="{{d.hasWhy}}" hint-placeholder-val="{{yes}}"><div style="display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 8px; background: {{d.whyBg}}"><span style="font: var(--cpd-font-body-xs-semibold); color: var(--cpd-color-text-secondary); letter-spacing: .04em; text-transform: uppercase">Why</span><span style="font: var(--cpd-font-body-sm-regular)">{{d.why}}</span></div></sc-if>
+        <p style="margin: 0; padding-top: 10px; border-top: 1px solid var(--cpd-color-separator-secondary); font: var(--cpd-font-body-xs-regular); color: var(--cpd-color-text-secondary)">Entry {{d.n}} · <span class="mono">{{d.hash}}</span> · chained to the entry before</p>
+      </aside>
+    </div>
+  </main></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"$preview":{"width":1280,"height":1060}}'>
+var E = [
+  { id: 'd1', day: 'Today' },
+  { id: 'e1', kind: 'call', svc: 'j', time: '14:31:08', title: 'Add comment', sub: 'PROD-412 · Product research v3', res: 'changed', tool: 'jira_add_comment', n: 152, hash: '6542…d046', facts: [['Issue', 'PROD-412 Sliding sync rollout plan'], ['Comment', '418 characters, attributed to Claude']], why: '' },
+  { id: 'e2', kind: 'call', svc: 'j', time: '14:29:51', title: 'Read issue', sub: 'PROD-412 Sliding sync rollout plan', res: 'allowed', tool: 'jira_get_issue', n: 151, hash: 'a91c…0be2', facts: [['Project', 'PROD (included)']], why: '' },
+  { id: 'e3', kind: 'call', svc: 'j', time: '14:27:30', title: 'Read issue', sub: 'SEC-88', res: 'blocked', tool: 'jira_get_issue', n: 150, hash: '33f0…9c1a', facts: [['Project', 'SEC (not in this profile)']], why: 'SEC is not one of the projects in Product research v3. Claude was told the issue is out of scope.' },
+  { id: 'e4', kind: 'call', svc: 'd', time: '14:25:12', title: 'Search files', sub: '9 results, 3 hidden', res: 'filtered', tool: 'drive_search', n: 149, hash: '7d2e…41aa', facts: [['Results', '6 returned, 3 outside the profile removed']], why: 'Search results outside the profile are removed before Claude sees them. Search terms are never logged.' },
+  { id: 'e5', kind: 'call', svc: 'd', time: '14:25:03', title: 'Read file', sub: 'Matrix 2.0 migration spec', res: 'allowed', tool: 'drive_get_file', n: 148, hash: 'c0b4…7e19', facts: [['Rule', 'Included file in Product › Specs']], why: '' },
+  { id: 'm1', kind: 'mark', time: '13:52:40', title: 'Session started · Product research v3', n: 147, hash: '18aa…f302', facts: [['Profile', 'Product research, version 3'], ['Length', '1 hour']], why: '' },
+  { id: 'm2', kind: 'mark', time: '13:51:02', title: 'Profile saved · Product research v3', n: 146, hash: '5be1…c77d', facts: [['Change', '+ Specs folder']], why: '' },
+  { id: 'd2', day: 'Yesterday' },
+  { id: 'm3', kind: 'mark', time: '23:17:42', title: 'Session ended · Customer Success playbooks v2', n: 145, hash: 'e2c9…0a5b', facts: [['Ended by', 'You, in Gatehouse']], why: '' },
+  { id: 'e6', kind: 'call', svc: 'd', time: '23:12:09', title: 'Read file', sub: 'Onboarding playbook 2027', res: 'allowed', tool: 'drive_get_file', n: 144, hash: '9f17…2d80', facts: [['Rule', 'Included folder Playbooks']], why: '' },
+  { id: 'm4', kind: 'mark', time: '23:10:30', title: 'Session started · Customer Success playbooks v2', n: 143, hash: '4a60…b1e7', facts: [['Profile', 'Customer Success playbooks, version 2']], why: '' }
+];
+var RES = {
+  allowed: ['Allowed', 'var(--cpd-color-bg-success-subtle)', 'var(--cpd-color-text-success-primary)'],
+  changed: ['Changed', 'var(--cpd-color-bg-info-subtle)', 'var(--cpd-color-text-info-primary)'],
+  filtered: ['Filtered', 'var(--gh-amber-chip)', 'var(--cpd-color-orange-1100)'],
+  blocked: ['Blocked', 'var(--cpd-color-bg-critical-subtle)', 'var(--cpd-color-text-critical-primary)'],
+  mark: ['Session', 'var(--cpd-color-bg-subtle-secondary)', 'var(--cpd-color-text-secondary)']
+};
+var VIEWS = [['all', 'All'], ['allowed', 'Allowed'], ['changes', 'Changes'], ['blocked', 'Blocked'], ['sessions', 'Sessions']];
+class Component extends DCLogic {
+  st() { return Object.assign({ view: 'all', sel: 'e3', exp: false }, this.state || {}); }
+  renderVals() {
+    var self = this, s = this.st();
+    var keep = function (e) {
+      if (e.day) return true;
+      if (s.view === 'all') return true;
+      if (s.view === 'sessions') return e.kind === 'mark';
+      if (e.kind === 'mark') return false;
+      if (s.view === 'allowed') return e.res === 'allowed';
+      if (s.view === 'changes') return e.res === 'changed';
+      if (s.view === 'blocked') return e.res === 'blocked' || e.res === 'filtered';
+    };
+    var list = E.filter(keep).filter(function (e, i, a) { return !e.day || (a[i + 1] && !a[i + 1].day); });
+    var rows = list.map(function (e) {
+      var r = RES[e.kind === 'mark' ? 'mark' : e.res] || RES.mark, on = e.id === s.sel;
+      return { key: e.id, isDay: !!e.day, isMark: e.kind === 'mark', isCall: e.kind === 'call', day: e.day, time: e.time, title: e.title, sub: e.sub,
+        is_d: e.svc === 'd', is_j: e.svc === 'j', result: r[0], pillBg: r[1], pillColor: r[2],
+        bg: on ? 'var(--cpd-color-bg-subtle-secondary)' : 'transparent', pick: function () { self.setState({ sel: e.id }); } };
+    });
+    var cur = E.filter(function (e) { return e.id === s.sel; })[0] || E[1];
+    var r = RES[cur.kind === 'mark' ? 'mark' : cur.res];
+    var facts = [['When', (cur.kind === 'mark' ? '' : 'Today ') + cur.time]].concat(cur.tool ? [['Tool', cur.tool]] : []).concat(cur.facts || []);
+    var views = VIEWS.map(function (v) { var on = s.view === v[0];
+      return { key: v[0], label: v[1], on: on ? 'true' : 'false', bg: on ? 'var(--cpd-color-bg-canvas-default)' : 'transparent', shadow: on ? '0 1px 2px var(--cpd-color-alpha-gray-400)' : 'none', pick: function () { self.setState({ view: v[0] }); } }; });
+    var n = list.filter(function (e) { return !e.day; }).length;
+    return { theme: this.props.theme ?? 'light', yes: true, no: false, rows: rows, views: views,
+      expOpen: !!s.exp, toggleExp: function () { self.setState({ exp: !self.st().exp }); },
+      viewDesc: 'What\'s shown now (All profiles · ' + VIEWS.filter(function (v) { return v[0] === s.view; })[0][1] + '), ' + n + ' entries, as CSV. A report: it can\'t be checked against the hash chain on its own.',
+      d: { result: r[0], pillBg: r[1], pillColor: r[2], title: cur.title, facts: facts.map(function (f, i) { return { key: i, k: f[0], v: f[1] }; }),
+        hasWhy: !!cur.why, why: cur.why, whyBg: cur.res === 'blocked' ? 'var(--gh-tint-critical)' : 'var(--cpd-color-bg-subtle-secondary)', n: cur.n, hash: cur.hash } };
+  }
+}
+</script>
+</body>
+</html>

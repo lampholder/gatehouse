@@ -4,6 +4,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 export interface MenuItem {
   label: string;
+  /** A line under the label, saying what it does. */
+  description?: string;
   onSelect: () => void;
   disabled?: boolean;
   /** Why it's disabled, shown on hover and read out. */
@@ -73,6 +75,7 @@ export function Menu({
                 }}
               >
                 {i.label}
+                {i.description && <span className="gh-menu-desc">{i.description}</span>}
                 {i.disabled && i.hint && <span className="gh-menu-hint">{i.hint}</span>}
               </button>
             </li>

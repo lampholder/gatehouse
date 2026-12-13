@@ -788,6 +788,8 @@ fn not_connected() -> Done {
 
 fn refused(key: &str, id: Option<&str>, reason: &'static str) -> Done {
     let mut d = Done::error(format!("[Gatehouse] {key} {REFUSED}"), "deny", Some(reason));
+    // The key Claude asked for: for the log, which names what was refused.
+    d.name = Some(key.to_owned());
     d.file_ids = id
         .filter(|i| !i.is_empty())
         .map(|i| vec![i.to_owned()])

@@ -179,6 +179,7 @@ impl Services {
             self.profiles.clone(),
             self.sessions.clone(),
         ));
+        tokio::spawn(recheck_audit(self.audit.clone()));
     }
 
     /// A profile's rating, looking up what isn't known yet.
@@ -453,6 +454,18 @@ async fn watch_ratings(rater: Arc<Rater>, profiles: Arc<ProfileStore>, sessions:
             end_if_red(&rater, &profiles, &sessions).await;
         }
         tokio::time::sleep(RATING_CHECK).await;
+    }
+}
+
+/// Checks the audit chain again after new entries (Activity handoff 7), at
+/// most once a second: a burst of calls is checked once, after it.
+async fn recheck_audit(audit: Arc<AuditLog>) {
+    let appended = audit.appended();
+    loop {
+        appended.notified().await;
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        let a = audit.clone();
+        let _ = tokio::task::spawn_blocking(move || a.recheck()).await;
     }
 }
 

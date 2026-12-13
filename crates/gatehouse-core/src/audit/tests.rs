@@ -66,7 +66,7 @@ fn hash_matches_an_independent_implementation() {
     };
     assert_eq!(
         hash_entry(&e),
-        "45c0a27ff12b7cb5fc7d0577b05fdc598a54dd8f2c8bd40f1b7c86e7e76f176a"
+        "5df7acf6c37d7894dd9879425538117b6bd05bd2f665a443d87bf402989869a5"
     );
 }
 
@@ -273,17 +273,17 @@ fn verify_on_demand_sees_later_damage() {
 }
 
 #[test]
-fn memory_only_details_stay_in_memory() {
+fn titles_go_on_disk_and_content_stays_in_memory() {
     let dir = tempfile::tempdir().unwrap();
     let (_, _, log) = open(dir.path(), at(1, 10));
     let long = "x".repeat(RECEIVED_MAX_CHARS + 5);
     log.append_with(
         Entry {
             query_len: Some(12),
+            target_name: Some("Secret plan".into()),
             ..call("allow", "rule_include")
         },
         Extras {
-            target_name: Some("Secret plan".into()),
             query: Some("pricing 2027".into()),
             received: Some(long),
             sent: None,
@@ -291,20 +291,19 @@ fn memory_only_details_stay_in_memory() {
     )
     .unwrap();
     let a = &log.recent()[0];
-    assert_eq!(a.target_name.as_deref(), Some("Secret plan"));
     assert_eq!(a.query.as_deref(), Some("pricing 2027"));
     assert_eq!(a.received.as_ref().unwrap().len(), RECEIVED_MAX_CHARS);
     assert!(a.received_truncated);
     let on_disk =
         std::fs::read_to_string(dir.path().join(DIR_NAME).join("2026-12-01.jsonl")).unwrap();
-    assert!(!on_disk.contains("Secret plan"));
+    assert!(on_disk.contains(r#""target_name":"Secret plan""#));
     assert!(!on_disk.contains("pricing"));
     assert!(!on_disk.contains("xxxx"));
     assert!(on_disk.contains(r#""query_len":12"#));
 }
 
 #[test]
-fn one_profiles_entries_reach_back_past_the_latest() {
+fn a_filter_reaches_back_past_the_latest() {
     let dir = tempfile::tempdir().unwrap();
     let (_, t, log) = open(dir.path(), at(1, 10));
     let mine = |n: u32| {
@@ -326,34 +325,185 @@ fn one_profiles_entries_reach_back_past_the_latest() {
             ..call("allow", "rule_include")
         },
         Extras {
-            target_name: Some("Plan".into()),
+            query: Some("plans".into()),
             ..Extras::default()
         },
     )
     .unwrap();
-    assert!(
-        !log.recent()
-            .iter()
-            .any(|a| a.entry.profile_version == Some(1))
-    );
-    let p1 = log.for_profile("p1");
+    let p1 = |log: &AuditLog| {
+        log.query(&Query {
+            profile_id: Some("p1".into()),
+            ..Query::default()
+        })
+    };
+    let found = p1(&log);
+    assert_eq!(found.total, 2);
     assert_eq!(
-        p1.iter()
+        found
+            .entries
+            .iter()
             .map(|a| a.entry.event.as_str())
             .collect::<Vec<_>>(),
         ["tool_call", "session_start"]
     );
     // Still in memory: details kept.
-    assert_eq!(p1[0].target_name.as_deref(), Some("Plan"));
-    assert_eq!(p1[1].entry.profile_version, Some(1));
-    assert_eq!(log.for_profile("p2").len(), 1);
-    assert!(log.for_profile("nobody").is_empty());
-    // After a restart, the same entries, without the details.
+    assert_eq!(found.entries[0].query.as_deref(), Some("plans"));
+    assert_eq!(found.entries[1].entry.profile_version, Some(1));
+    // All profiles: the latest 500, out of everything.
+    let all = log.query(&Query::default());
+    assert_eq!(all.entries.len(), KEEP_RECENT);
+    assert_eq!(all.total, KEEP_RECENT as u64 + 3);
+    // After a restart, the same entries, without what only memory held.
     drop(log);
     let (_, _, log) = open(dir.path(), at(2, 10));
-    let again = log.for_profile("p1");
-    assert_eq!(again.len(), 2);
-    assert_eq!(again[0].target_name, None);
+    let again = p1(&log);
+    assert_eq!(again.entries.len(), 2);
+    assert_eq!(again.entries[0].query, None);
+}
+
+#[test]
+fn filters_combine_as_the_handoff_says() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, _, log) = open(dir.path(), at(1, 10));
+    let jira = |tool: &str, decision: &str| Entry {
+        tool: Some(tool.into()),
+        service: Some("jira".into()),
+        decision: Some(decision.into()),
+        profile_id: Some("p1".into()),
+        ..Entry::event("tool_call")
+    };
+    let entries = [
+        Entry::event("app_start"),
+        Entry::event("session_start").profile("p1", "Research"),
+        jira("jira_get_issue", "allow"),
+        jira("jira_get_issue", "deny"),
+        jira("jira_add_comment", "allow"),
+        Entry {
+            counts: Some(BTreeMap::from([
+                ("returned".into(), 6),
+                ("hidden".into(), 3),
+            ])),
+            ..jira("jira_search", "allow")
+        },
+        // Before services were logged: a Drive read, by its old name.
+        Entry {
+            tool: Some("read_file".into()),
+            decision: Some("deny".into()),
+            profile_id: Some("p1".into()),
+            ..Entry::event("tool_call")
+        },
+        Entry {
+            tool: Some("drive_edit_doc".into()),
+            decision: Some("pending".into()),
+            profile_id: Some("p2".into()),
+            ..Entry::event("tool_call")
+        },
+        Entry::event("session_end").profile("p1", "Research"),
+    ];
+    for e in entries {
+        log.append(e).unwrap();
+    }
+    let seqs = |profile: Option<&str>, service: Option<&str>, show: Show| {
+        log.query(&Query {
+            profile_id: profile.map(Into::into),
+            service: service.map(Into::into),
+            show,
+            since_ms: None,
+        })
+        .entries
+        .iter()
+        .rev()
+        .map(|a| a.entry.seq)
+        .collect::<Vec<_>>()
+    };
+    let outcomes: Vec<_> = log
+        .query(&Query::default())
+        .entries
+        .iter()
+        .rev()
+        .map(|a| outcome(&a.entry))
+        .collect();
+    use Outcome::*;
+    assert_eq!(
+        outcomes,
+        [
+            None,
+            None,
+            Some(Allowed),
+            Some(Blocked),
+            Some(Changed),
+            Some(Filtered),
+            Some(Blocked),
+            Some(Blocked),
+            None
+        ]
+    );
+    // Profile, service and Show together: blocked or filtered Jira calls.
+    assert_eq!(seqs(Some("p1"), Some("jira"), Show::Blocked), [4, 6]);
+    // Markers only, whatever the service; the app's own only for all.
+    assert_eq!(seqs(None, Some("jira"), Show::Sessions), [1, 2, 9]);
+    assert_eq!(seqs(Some("p1"), None, Show::Sessions), [2, 9]);
+    // A service chosen: markers still give context under All.
+    assert_eq!(seqs(Some("p1"), Some("drive"), Show::All), [2, 7, 9]);
+    assert_eq!(seqs(None, None, Show::Changes), [5]);
+    assert_eq!(seqs(None, None, Show::Allowed), [3]);
+}
+
+#[test]
+fn a_view_exports_as_csv() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, _, log) = open(dir.path(), at(1, 10));
+    log.append(Entry {
+        service: Some("drive".into()),
+        target_name: Some("=HYPERLINK(\"x\"), plans".into()),
+        profile_name: Some("Research".into()),
+        profile_version: Some(3),
+        ..call("allow", "rule_include")
+    })
+    .unwrap();
+    log.append(call("deny", "excluded_by_rule")).unwrap();
+    let to = dir.path().join("view.csv");
+    let n = log
+        .export_csv(
+            &Query {
+                show: Show::Allowed,
+                ..Query::default()
+            },
+            &to,
+        )
+        .unwrap();
+    assert_eq!(n, 1);
+    let csv = std::fs::read_to_string(&to).unwrap();
+    let lines: Vec<&str> = csv.lines().collect();
+    assert_eq!(
+        lines[0],
+        "time,profile,profile_version,service,event,target,result,reason,entry,hash"
+    );
+    assert_eq!(lines.len(), 2);
+    // Quoted, and never read as a formula.
+    assert!(lines[1].contains(r#","'=HYPERLINK(""x""), plans","#));
+    assert!(lines[1].contains(",Research,3,drive,read_file,"));
+    assert!(lines[1].contains(",allowed,rule_include,1,"));
+}
+
+#[test]
+fn a_changed_line_shows_at_the_next_check() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, _, log) = open(dir.path(), at(1, 10));
+    for _ in 0..3 {
+        log.append(call("allow", "rule_include")).unwrap();
+    }
+    assert!(log.recheck().intact);
+    let file = dir.path().join(DIR_NAME).join("2026-12-01.jsonl");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let mut ls: Vec<String> = text.lines().map(str::to_owned).collect();
+    ls[1] = ls[1].replace("rule_include", "rule_inclxde");
+    std::fs::write(&file, ls.join("\n") + "\n").unwrap();
+    // Gatehouse doesn't notice by writing: its own chain carries on.
+    log.append(call("allow", "rule_include")).unwrap();
+    let v = log.recheck();
+    assert!(!v.intact);
+    assert_eq!(v.broken_at, Some(2));
 }
 
 #[test]

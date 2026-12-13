@@ -725,14 +725,18 @@ async fn activity_names_allowed_items_only() {
     t.start("Research", research()).await;
     let r = t.call(names::READ_FILE, json!({"file_id": "x-q1"})).await;
     let a = t.last_activity();
-    assert_eq!(a.target_name.as_deref(), Some("Q1 themes"));
+    // The title is logged (Activity handoff 6); the content isn't.
+    assert_eq!(a.entry.target_name.as_deref(), Some("Q1 themes"));
+    let line = crate::audit::canonical(&serde_json::to_value(&a.entry).unwrap());
+    assert!(line.contains("Q1 themes"));
+    assert!(!line.contains(&r.text[r.text.len() - 20..]));
     assert_eq!(a.received.as_deref(), Some(r.text.as_str()));
     assert_eq!(a.entry.profile_name.as_deref(), Some("Research"));
     t.call(names::READ_FILE, json!({"file_id": "x-price"}))
         .await;
     let a = t.last_activity();
     assert_eq!(a.entry.decision.as_deref(), Some("deny"));
-    assert_eq!(a.target_name, None);
+    assert_eq!(a.entry.target_name, None);
 }
 
 #[tokio::test]

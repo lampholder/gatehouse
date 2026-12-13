@@ -330,7 +330,7 @@ async fn issues_are_allowed_only_in_the_profile_s_projects() {
     assert!(r.text.contains("--- BEGIN JIRA CONTENT key=PROD-1"));
     assert!(r.text.contains("Summary: Summary of PROD-1"));
     assert_eq!(
-        j.last().target_name.as_deref(),
+        j.last().entry.target_name.as_deref(),
         Some("PROD-1 Summary of PROD-1")
     );
 
@@ -345,7 +345,8 @@ async fn issues_are_allowed_only_in_the_profile_s_projects() {
         );
         assert!(!r.text.contains("Summary of"));
         assert_eq!(j.last().entry.decision.as_deref(), Some("deny"));
-        assert_eq!(j.last().target_name, None);
+        // Logged by the key Claude asked for: nothing more.
+        assert_eq!(j.last().entry.target_name.as_deref(), Some(key));
     }
     // Comments are checked the same way.
     let r = j

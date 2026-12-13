@@ -1,8 +1,8 @@
-// Words for the Activity screen (spec 9.3). Pure, so the page only draws.
-import type { Activity, Profile, SessionLength } from "./api";
+// Words for the Activity screen (Activity handoff 3 and 4). Pure, so the
+// page only draws. Which result a call had is worked out by Gatehouse
+// (`outcome`), so the screen, the filters and the CSV always agree.
+import type { Activity, Outcome, Profile, SessionLength, Show } from "./api";
 import { LENGTH_PHRASE } from "./session";
-
-export type Filter = "all" | "drive" | "jira" | "allowed" | "changes" | "blocked" | "sessions";
 
 /** The tools that change Drive (phase 6). */
 export const EDIT_TOOLS = ["edit_doc", "write_sheet", "replace_text_file", "create_file"];
@@ -13,15 +13,20 @@ export const EDIT_TOOLS = ["edit_doc", "write_sheet", "replace_text_file", "crea
  */
 export const driveTool = (tool: string | null | undefined): string => (tool ?? "").replace(/^drive_/, "");
 
-export const FILTERS: { value: Filter; label: string }[] = [
+export const SHOWS: { value: Show; label: string }[] = [
   { value: "all", label: "All" },
-  { value: "drive", label: "Drive" },
-  { value: "jira", label: "Jira" },
   { value: "allowed", label: "Allowed" },
   { value: "changes", label: "Changes" },
-  { value: "blocked", label: "Blocked and filtered" },
+  { value: "blocked", label: "Blocked" },
   { value: "sessions", label: "Sessions" },
 ];
+
+export const RESULT_LABEL: Record<Outcome, string> = {
+  allowed: "Allowed",
+  changed: "Changed",
+  filtered: "Filtered",
+  blocked: "Blocked",
+};
 
 const JIRA_WRITES = ["jira_add_comment", "jira_add_labels"];
 
@@ -39,212 +44,212 @@ export function serviceOf(a: Activity): "drive" | "jira" | null {
   return a.tool.startsWith("jira_") ? "jira" : "drive";
 }
 
-export function matches(a: Activity, f: Filter): boolean {
-  switch (f) {
-    case "all":
-      return true;
-    case "drive":
-    case "jira":
-      return serviceOf(a) === f;
-    case "allowed":
-      return a.event === "tool_call" && a.decision === "allow";
-    case "changes":
-      return isChange(a);
-    case "blocked":
-      return a.event === "tool_call" && a.decision !== "allow";
-    case "sessions":
-      return a.event.startsWith("session_");
-  }
-}
-
-export type Tone = "allow" | "block" | "filter" | "neutral";
-
-/** How a row is marked: its pill and left edge. */
-export function tone(a: Activity): Tone {
-  if (a.event === "audit_chain_broken") return "block";
-  if (a.event !== "tool_call") return "neutral";
-  if (a.decision === "allow") return "allow";
-  if (a.decision === "filtered" || a.decision === "pending") return "filter";
-  return "block";
-}
-
 const n = (a: Activity, k: string) => a.counts?.[k] ?? 0;
-
-export function pill(a: Activity): string {
-  if (a.event === "tool_call") {
-    switch (a.decision) {
-      case "allow":
-        if (isChange(a)) return a.reason === "approved_by_user" ? "Changed · you allowed" : "Changed";
-        return driveTool(a.tool) === "list_folder" && n(a, "hidden") > 0 ? `Allowed · ${n(a, "hidden")} hidden` : "Allowed";
-      case "pending":
-        return "Waiting for you";
-      case "filtered":
-        return `Filtered · ${n(a, "returned")} of ${n(a, "examined")}`;
-      case "deny":
-        if (a.reason === "denied_by_user") return "Declined";
-        if (a.reason === "shared_externally") return "Blocked · shared outside";
-        if (a.reason === "edits_off") return "Blocked · read-only";
-        if (isChange(a)) return "Blocked · write";
-        return "Blocked";
-      case "refused_no_session":
-        return "Refused · no session";
-      default:
-        if (a.reason === "needs_sign_in") return "Refused · sign-in";
-        if (a.reason === "audit_unavailable") return "Refused · no log";
-        if (a.reason === "needs_edit_access") return "Refused · no edit access";
-        return "Error";
-    }
-  }
-  if (a.event.startsWith("session_")) return "Session";
-  if (a.event.startsWith("profile_")) return "Profile";
-  if (a.event.startsWith("auth_")) return "Google";
-  if (a.event === "audit_chain_broken") return "Broken";
-  return "App";
-}
-
-/** The "Call" column. */
-export function callName(a: Activity): string {
-  if (a.tool) return a.tool;
-  return a.event.split("_")[0] === "auth" ? "google" : a.event.split("_")[0];
-}
 
 export const shortId = (id: string | undefined): string =>
   !id ? "" : id.length > 10 ? `${id.slice(0, 4)}…${id.slice(-4)}` : id;
 
+export const clock = (ts: string): string =>
+  new Date(ts).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+/** "Today", "Yesterday", then "Fri 11 Dec". */
+export function dayWord(ts: string, now: Date = new Date()): string {
+  const d = new Date(ts);
+  const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((start(now) - start(d)) / 86_400_000);
+  if (days === 0) return "Today";
+  if (days === 1) return "Yesterday";
+  const s = d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+  return d.getFullYear() === now.getFullYear() ? s.replace(",", "") : `${s.replace(",", "")} ${d.getFullYear()}`;
+}
+
+/** "Product research v3". */
+export function profileLabel(a: Activity): string | null {
+  if (!a.profile_name) return null;
+  return a.profile_version ? `${a.profile_name} v${a.profile_version}` : a.profile_name;
+}
+
+const TITLES: Record<string, string> = {
+  list_roots: "List top-level folders",
+  list_folder: "List folder",
+  search: "Search files",
+  get_metadata: "File details",
+  read_file: "Read file",
+  edit_doc: "Edit file",
+  write_sheet: "Edit sheet",
+  replace_text_file: "Replace file",
+  create_file: "Create file",
+  jira_list_projects: "List projects",
+  jira_search: "Search issues",
+  jira_get_issue: "Read issue",
+  jira_get_comments: "Read comments",
+  jira_add_comment: "Add comment",
+  jira_add_labels: "Add labels",
+  gatehouse_status: "Check status",
+};
+
+/** A call's title, in plain words: "Read issue". */
+export const callTitle = (a: Activity): string => TITLES[driveTool(a.tool)] ?? a.tool ?? "Call";
+
+/** Why a call was refused before anything was looked up, if that's what happened. */
+function refusedEarly(a: Activity): string | null {
+  if (a.decision === "refused_no_session") return "No session was live";
+  if (a.reason === "needs_sign_in") return serviceOf(a) === "jira" ? "Jira sign-in needed" : "Google sign-in needed";
+  if (a.reason === "service_not_in_profile") return "Not a service in the profile";
+  return null;
+}
+
+/** What a call touched, for the line under its title. */
+export function callTarget(a: Activity): string {
+  const id = a.file_ids[0];
+  const early = refusedEarly(a);
+  const hidden = n(a, "hidden");
+  switch (driveTool(a.tool)) {
+    case "list_roots":
+      return early ?? `${n(a, "returned")} returned`;
+    case "search": {
+      if (early) return early;
+      if (!a.counts) return a.query_len !== null ? `A search of ${a.query_len} characters` : "";
+      const removed = n(a, "examined") - n(a, "returned");
+      return `${n(a, "returned")} results${removed > 0 ? `, ${removed} hidden` : ""}`;
+    }
+    case "list_folder": {
+      const name = a.target_name ?? (id ? `Folder ${shortId(id)}` : early ?? "A folder");
+      return a.counts ? `${name} · ${n(a, "listed")} items${hidden ? `, ${hidden} hidden` : ""}` : name;
+    }
+    case "jira_list_projects":
+      return early ?? `${n(a, "returned")} projects`;
+    case "jira_search":
+      if (early) return early;
+      if (!a.counts) return a.query_len !== null ? `A search of ${a.query_len} characters` : "";
+      return `${n(a, "returned")} issues${hidden ? `, ${hidden} outside the profile removed` : ""}`;
+    case "gatehouse_status":
+      return "";
+  }
+  if (a.target_name) return a.target_name;
+  if (a.tool?.startsWith("jira_")) return id ?? early ?? "An issue";
+  return id ? `File ${shortId(id)}` : early ?? "A file";
+}
+
 const ENDED: Record<string, string> = {
-  switched: "switched to another profile",
-  ended_by_user: "ended in Gatehouse",
-  profile_deleted: "its profile was deleted",
-  profile_archived: "its profile was archived",
-  rated_red: "its profile was rated red",
+  switched: "Switching to another profile",
+  ended_by_user: "You, in Gatehouse",
+  profile_deleted: "Deleting its profile",
+  profile_archived: "Archiving its profile",
+  rated_red: "Its profile being rated red",
 };
 
 function lengthPhrase(code: string | null): string {
   return code && code in LENGTH_PHRASE ? LENGTH_PHRASE[code as SessionLength] : "a while";
 }
 
-/** The "Target" column: a title and a sub-line. */
-export function target(a: Activity): { title: string; sub: string } {
-  const profile = a.profile_name ?? "a profile";
-  switch (a.event) {
-    case "tool_call":
-      return toolTarget(a);
-    case "session_start":
-      return { title: "Session started", sub: `${profile} for ${lengthPhrase(a.detail)}` };
-    case "session_extended":
-      return { title: "Session extended", sub: `${profile}, 30 more minutes` };
-    case "session_end":
-      return { title: "Session ended", sub: `${profile}: ${ENDED[a.detail ?? ""] ?? "ended"}` };
-    case "session_expired":
-      return { title: "Session expired", sub: profile };
-    case "profile_saved": {
-      const v = a.profile_version ? `, version ${a.profile_version}` : "";
-      const restored = a.detail?.match(/^restored_v(\d+)$/);
-      return {
-        title: restored ? "Profile restored" : "Profile saved",
-        sub: restored ? `${profile}${v}, from version ${restored[1]}` : `${profile}${v}`,
-      };
-    }
-    case "profile_deleted":
-      return { title: "Profile deleted", sub: profile };
-    case "profile_archived": {
-      const v = a.profile_version ? `, version ${a.profile_version}` : "";
-      return a.detail === "was_deleted"
-        ? { title: "Profile archived", sub: `${profile}${v}: deleted by an older Gatehouse, brought back` }
-        : { title: "Profile archived", sub: `${profile}${v}` };
-    }
-    case "profile_unarchived":
-      return { title: "Profile unarchived", sub: `${profile}${a.profile_version ? `, version ${a.profile_version}` : ""}` };
-    case "auth_signed_in":
-      return { title: "Signed in to Google", sub: "" };
-    case "auth_needs_sign_in":
-      return { title: "Google sign-in expired", sub: "Every call is refused until you sign in again" };
-    case "auth_signed_out":
-      return { title: "Signed out of Google", sub: "" };
-    case "app_start":
-      return { title: "Gatehouse started", sub: "No session is live at launch" };
-    case "claude_config_written":
-      return { title: "Added to Claude's config", sub: "The old file was backed up next to it" };
-    case "audit_log_moved":
-      return { title: "Audit log moved", sub: "Every file went to the new folder, and the chain carries on there" };
-    case "app_quit":
-      return { title: "Gatehouse quit", sub: "" };
-    case "audit_chain_broken":
-      return { title: "Hash chain broken", sub: a.detail ?? "" };
-    default:
-      return { title: a.event, sub: "" };
-  }
+const MARKERS: Record<string, string> = {
+  session_start: "Session started",
+  session_extended: "Session extended",
+  session_end: "Session ended",
+  session_expired: "Session ended",
+  profile_saved: "Profile saved",
+  profile_deleted: "Profile deleted",
+  profile_archived: "Profile archived",
+  profile_unarchived: "Profile unarchived",
+  profile_renamed: "Profile renamed",
+  auth_signed_in: "Signed in to Google",
+  auth_needs_sign_in: "Google sign-in expired",
+  auth_signed_out: "Signed out of Google",
+  app_start: "Gatehouse started",
+  app_quit: "Gatehouse quit",
+  claude_config_written: "Added to Claude's config",
+  audit_log_moved: "Log moved",
+  audit_chain_broken: "Hash chain broken",
+};
+
+/** A marker's title: "Session started". */
+export function markerTitle(a: Activity): string {
+  if (a.event === "profile_saved" && /^restored_v\d+$/.test(a.detail ?? "")) return "Profile restored";
+  return MARKERS[a.event] ?? a.event;
 }
 
-function toolTarget(a: Activity): { title: string; sub: string } {
+/** A marker row's text: "Session started · Product research v3". */
+export function markerText(a: Activity): string {
+  const p = profileLabel(a);
+  return p ? `${markerTitle(a)} · ${p}` : markerTitle(a);
+}
+
+export type Fact = { label: string; value: string; mono?: boolean; profile?: boolean };
+
+/** The detail panel's facts, after When (Activity handoff 4). */
+export function facts(a: Activity): Fact[] {
+  const out: Fact[] = [];
+  const profile = profileLabel(a);
+  if (a.event !== "tool_call") {
+    if (profile) out.push({ label: "Profile", value: profile, profile: true });
+    if (a.event === "session_start") out.push({ label: "Length", value: lengthPhrase(a.detail) });
+    if (a.event === "session_end") out.push({ label: "Ended by", value: ENDED[a.detail ?? ""] ?? "Ending" });
+    if (a.event === "session_expired") out.push({ label: "Ended by", value: "Time ran out" });
+    const restored = a.detail?.match(/^restored_v(\d+)$/);
+    if (restored) out.push({ label: "Change", value: `Restored from version ${restored[1]}` });
+    return out;
+  }
+  out.push({ label: "Tool", value: a.tool ?? "", mono: true });
+  if (profile) out.push({ label: "Profile", value: profile, profile: true });
+  const jira = serviceOf(a) === "jira";
   const id = a.file_ids[0];
-  const refused =
-    a.decision === "refused_no_session"
-      ? "No session was live"
-      : a.reason === "needs_sign_in"
-        ? "Google sign-in needed"
-        : null;
-  if (a.tool?.startsWith("jira_")) return jiraTarget(a);
-  switch (driveTool(a.tool)) {
-    case "list_roots":
-      return { title: "Top-level folders", sub: refused ?? `${n(a, "returned")} returned` };
-    case "search": {
-      const title = a.query !== null ? `"${a.query}"` : `A search of ${a.query_len ?? "?"} characters`;
-      const sub = refused ?? (a.counts ? `${n(a, "examined")} matches in the profile's places` : "");
-      return { title, sub };
-    }
-    case "list_folder":
-      if (a.decision === "allow")
-        return {
-          title: a.target_name ?? `Folder ${shortId(id)}`,
-          sub: `${n(a, "listed")} items returned${n(a, "hidden") ? `, ${n(a, "hidden")} hidden` : ""}`,
-        };
-      return { title: id ? `Folder ${shortId(id)}` : "A folder", sub: refused ?? "Requested by folder ID" };
-    default:
-      if (a.decision === "allow") return { title: a.target_name ?? `File ${shortId(id)}`, sub: a.profile_name ?? "" };
-      return { title: id ? `File ${shortId(id)}` : "A file", sub: refused ?? "Requested by file ID" };
+  const tool = driveTool(a.tool);
+  if (jira) {
+    if (a.project_ids.length)
+      out.push({
+        label: a.project_ids.length === 1 ? "Project" : "Projects",
+        value: a.project_ids.join(", "),
+        mono: true,
+      });
+    if (id && tool !== "jira_search")
+      out.push({ label: a.file_ids.length === 1 ? "Issue" : "Issues", value: a.target_name ?? a.file_ids.join(", ") });
+  } else if (a.target_name && tool !== "search" && tool !== "list_roots") {
+    out.push({ label: tool === "list_folder" ? "Folder" : "File", value: a.target_name });
   }
+  if (a.counts) {
+    const results =
+      tool === "search"
+        ? `${n(a, "returned")} returned, ${n(a, "examined") - n(a, "returned")} hidden`
+        : tool === "list_folder"
+          ? `${n(a, "listed")} listed, ${n(a, "hidden")} hidden`
+          : tool === "jira_search"
+            ? `${n(a, "returned")} returned, ${n(a, "hidden")} outside the profile removed`
+            : `${n(a, "returned")} returned`;
+    out.push({ label: "Results", value: results });
+  }
+  if (a.tool === "jira_add_comment" && a.query_len !== null)
+    out.push({
+      label: "Comment",
+      value: `${a.query_len} characters${a.detail === "internal_note" ? ", an internal note" : ""}, attributed to Claude`,
+    });
+  if (a.tool === "jira_add_labels" && a.detail && a.outcome === "changed") out.push({ label: "Labels", value: a.detail });
+  if (!jira && a.file_ids.length)
+    out.push({ label: a.file_ids.length === 1 ? "Item ID" : "Item IDs", value: a.file_ids.join(", "), mono: true });
+  return out;
 }
 
-function jiraTarget(a: Activity): { title: string; sub: string } {
-  const refused =
-    a.decision === "refused_no_session"
-      ? "No session was live"
-      : a.reason === "needs_sign_in"
-        ? "Jira sign-in needed"
-        : null;
-  switch (a.tool) {
-    case "jira_list_projects":
-      return { title: "Jira projects", sub: refused ?? "The profile's projects" };
-    case "jira_search": {
-      const title = a.query !== null ? `JQL: ${a.query || "(everything in the profile)"}` : `A Jira search of ${a.query_len ?? "?"} characters`;
-      const hidden = n(a, "hidden");
-      const sub =
-        refused ??
-        (a.counts ? `${n(a, "returned")} issues returned${hidden ? `, ${hidden} outside the profile dropped` : ""}` : "");
-      return { title, sub };
-    }
-    case "jira_add_comment":
-    case "jira_add_labels": {
-      const id = a.file_ids[0];
-      const comment = a.tool === "jira_add_comment";
-      const did = comment
-        ? a.detail === "internal_note"
-          ? `Internal note, ${a.query_len ?? "?"} characters`
-          : `Comment, ${a.query_len ?? "?"} characters`
-        : a.detail && a.decision === "allow"
-          ? `Labels added: ${a.detail}`
-          : "Labels";
-      if (a.decision === "allow") return { title: a.target_name ?? `Issue ${id ?? ""}`.trim(), sub: did };
-      return { title: id ? `Jira issue ${id}` : "A Jira issue", sub: refused ?? did };
-    }
-    default: {
-      const id = a.file_ids[0];
-      const what = a.tool === "jira_get_comments" ? "Comments" : "Issue";
-      if (a.decision === "allow") return { title: a.target_name ?? `${what} ${id ?? ""}`.trim(), sub: a.profile_name ?? "" };
-      return { title: id ? `Jira issue ${id}` : "A Jira issue", sub: refused ?? "Requested by key" };
-    }
+const NOTES: Record<string, string> = {
+  app_start: "No session is live when Gatehouse starts.",
+  auth_needs_sign_in: "Every Drive call is refused until you sign in again.",
+  claude_config_written: "The old file was backed up next to it.",
+  audit_log_moved: "Every file went to the new folder, and the chain carries on there.",
+};
+
+/**
+ * The Why box: always for Blocked and Filtered, otherwise only when there's
+ * something to explain. `null` for none.
+ */
+export function whyBox(a: Activity, profiles: Profile[]): string | null {
+  if (a.event !== "tool_call") {
+    if (a.event === "audit_chain_broken") return a.detail;
+    if (a.event === "profile_archived" && a.detail === "was_deleted")
+      return "An older Gatehouse deleted it; it was brought back, archived.";
+    return NOTES[a.event] ?? null;
   }
+  if (a.outcome === "blocked" || a.outcome === "filtered") return why(a, profiles);
+  if (a.reason === "rule_include" || a.reason === "approved_by_user") return why(a, profiles);
+  return null;
 }
 
 const EXPOSURE: Record<string, string> = {
@@ -292,8 +297,7 @@ const REASONS: Record<string, string> = {
 };
 
 /** The detail panel's "Why", in plain words. */
-export function why(a: Activity, profiles: Profile[]): string {
-  if (a.event !== "tool_call") return target(a).sub;
+function why(a: Activity, profiles: Profile[]): string {
   const rule = profiles.find((p) => p.id === a.profile_id)?.services.drive.rules.find((r) => r.id === a.rule_id);
   if (a.reason === "rule_include" && a.rule_id) {
     return rule
@@ -316,6 +320,12 @@ export function why(a: Activity, profiles: Profile[]): string {
   if (a.reason === "approved_by_user") {
     return rule ? `You allowed it. In the profile through: include ${rule.display_path}.` : "You allowed it.";
   }
+  if (a.decision === "allow" && n(a, "hidden") > 0) {
+    return driveTool(a.tool) === "list_folder"
+      ? `${n(a, "hidden")} of the items in this folder are excluded by the profile's rules, so Claude wasn't shown them.`
+      : `${n(a, "hidden")} of the results were outside the profile, so Gatehouse removed them before Claude saw the answer.`;
+  }
+  if (a.reason === "awaiting_approval") return REASONS.awaiting_approval;
   if (a.decision === "allow") {
     if (driveTool(a.tool) === "search") return "Every result was in the profile.";
     if (driveTool(a.tool) === "list_roots") return "The include rules in the live profile.";
@@ -323,12 +333,6 @@ export function why(a: Activity, profiles: Profile[]): string {
   }
   return (a.reason && REASONS[a.reason]) ?? "Something went wrong answering this call.";
 }
-
-export const clock = (ts: string): string =>
-  new Date(ts).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-
-export const day = (ts: string): string =>
-  new Date(ts).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
 
 /** Refused before Gatehouse asked the service anything. */
 const NEVER_SENT = new Set([

@@ -422,6 +422,14 @@ impl Gate {
             detail: d.detail.clone(),
             service: names::service_of(tool).map(str::to_owned),
             project_ids: d.project_ids.clone(),
+            // Titles, not content (Activity handoff 6). A refused Drive
+            // item's name is never known to anyone; a Jira name is the key
+            // Claude asked for, or an issue the profile can read.
+            target_name: match d.decision {
+                "allow" | "filtered" => d.name.clone(),
+                _ if names::service_of(tool) == Some("jira") => d.name.clone(),
+                _ => None,
+            },
             ..Entry::event("tool_call")
         };
         if let Some(c) = ctx {
@@ -440,12 +448,6 @@ impl Gate {
             .append_with(
                 entry,
                 Extras {
-                    // Only an allowed item's name; never a refused one's.
-                    target_name: if d.decision == "allow" {
-                        d.name.clone()
-                    } else {
-                        None
-                    },
                     query: d.query.clone(),
                     received: Some(text.to_owned()),
                     sent: d.sent.clone(),

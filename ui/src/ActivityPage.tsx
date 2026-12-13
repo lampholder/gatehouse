@@ -1,42 +1,52 @@
-// Activity (spec 9.3): the audit log, newest first, and what Claude got.
-// It can show one profile's entries, read from the files, so they reach back
-// past the latest 500 overall.
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Alert, Button } from "@vector-im/compound-web";
-import CheckIcon from "@vector-im/compound-design-tokens/assets/web/icons/check-circle-solid";
+// Activity (Activity handoff): the audit log, newest first, filtered by
+// profile, service and result inside the log's own box, with the selected
+// entry beside it. Filtering happens in Gatehouse, over the whole log, so
+// "the latest 500" means the latest 500 that match.
+import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Alert } from "@vector-im/compound-web";
+import CheckIcon from "@vector-im/compound-design-tokens/assets/web/icons/check";
 import ErrorIcon from "@vector-im/compound-design-tokens/assets/web/icons/error-solid";
+import ChevronDownIcon from "@vector-im/compound-design-tokens/assets/web/icons/chevron-down";
 
 import {
+  activityEntry,
+  exportActivityView,
   exportAudit,
+  queryActivity,
   showAuditFolder,
-  getActivity,
-  profileActivity,
   verifyAudit,
   type Activity,
+  type ActivityQuery,
+  type AuditView,
+  type Found,
   type Profile,
+  type Show,
   type Status,
 } from "./api";
 import {
-  FILTERS,
-  callName,
+  RESULT_LABEL,
+  SHOWS,
+  callTarget,
+  callTitle,
   clock,
-  day,
-  matches,
-  pill,
+  dayWord,
+  facts,
+  markerText,
+  markerTitle,
   serviceLog,
   serviceOf,
-  target,
-  tone,
-  why,
-  type Filter,
+  whyBox,
 } from "./activityText";
+import { Menu } from "./Menu";
 import { SERVICES } from "./services";
+
+type Service = "drive" | "jira" | null;
 
 export function ActivityPage({
   status,
   profiles,
   initialProfile,
-  initialFilter = "all",
+  initialShow = "all",
   initialSince = null,
   onOpenVersion,
 }: {
@@ -44,74 +54,107 @@ export function ActivityPage({
   profiles: Profile[];
   /** Start on this profile's entries. */
   initialProfile: string | null;
-  initialFilter?: Filter;
+  initialShow?: Show;
   /** Only entries from this time (ms) on: one session's, from the live card. */
   initialSince?: number | null;
   onOpenVersion: (profileId: string, version: number) => void;
 }) {
-  const [items, setItems] = useState<Activity[]>([]);
-  /** A profile id, or null for every entry. */
   const [profile, setProfile] = useState<string | null>(initialProfile);
-  const [filter, setFilter] = useState<Filter>(initialFilter);
+  const [service, setService] = useState<Service>(null);
+  const [show, setShow] = useState<Show>(initialShow);
   const [since, setSince] = useState<number | null>(initialSince);
+  const [found, setFound] = useState<Found | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
+  /** An entry outside the list, selected from the broken-log badge. */
+  const [pinned, setPinned] = useState<Activity | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [exported, setExported] = useState<string | null>(null);
-  const [checking, setChecking] = useState(false);
+  const [checking, setChecking] = useState(true);
+
+  const query: ActivityQuery = useMemo(
+    () => ({ profile_id: profile, service, show, since_ms: since }),
+    [profile, service, show, since],
+  );
 
   // Every new entry bumps the count in the status, which is the cue to reload.
-  const entries = status?.audit?.entries;
+  const audit = status?.audit;
+  const entries = audit?.entries;
   useEffect(() => {
     let stale = false;
-    (profile ? profileActivity(profile) : getActivity()).then(
-      (l) => !stale && setItems(l),
+    queryActivity(query).then(
+      (f) => !stale && setFound(f),
       (e) => setError(String(e)),
     );
     return () => {
       stale = true;
     };
-  }, [entries, profile]);
+  }, [entries, query]);
 
-  const active = profiles.filter((p) => !p.archived);
-  const archived = profiles.filter((p) => p.archived);
+  // Check the whole chain on open (Activity handoff 7). Gatehouse checks it
+  // again after new entries, and the status carries the result.
+  useEffect(() => {
+    verifyAudit()
+      .catch((e) => setError(String(e)))
+      .finally(() => setChecking(false));
+  }, []);
+
   // A profile the log names that isn't in the list (deleted before versions
-  // were kept): still choosable, by the name it last had.
-  // Remembered across picks, so choosing one doesn't hide the rest.
+  // were kept): still choosable, by the name it last had. Remembered across
+  // picks, so choosing one doesn't hide the rest.
   const [seen, setSeen] = useState<Map<string, string>>(() => new Map());
   useEffect(() => {
     setSeen((before) => {
       const next = new Map(before);
-      for (const a of items)
+      for (const a of found?.entries ?? [])
         if (a.profile_id && !next.has(a.profile_id)) next.set(a.profile_id, a.profile_name ?? a.profile_id);
       return next.size === before.size ? before : next;
     });
-  }, [items]);
+  }, [found]);
   const others = useMemo(() => {
     const known = new Set(profiles.map((p) => p.id));
     return [...seen].filter(([id]) => !known.has(id));
   }, [seen, profiles]);
+  const active = profiles.filter((p) => !p.archived);
+  const archived = profiles.filter((p) => p.archived);
 
-  const shown = useMemo(
-    () => items.filter((a) => matches(a, filter) && (since === null || Date.parse(a.ts) >= since)),
-    [items, filter, since],
-  );
-  const current = shown.find((a) => a.seq === selected) ?? shown[0];
+  const items = found?.entries ?? [];
+  const current =
+    selected === null
+      ? items[0]
+      : (items.find((a) => a.seq === selected) ?? (pinned?.seq === selected ? pinned : undefined));
 
-  const audit = status?.audit;
-  const check = async () => {
-    setChecking(true);
-    try {
-      await verifyAudit();
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setChecking(false);
-    }
+  const choose = (f: () => void) => {
+    setSelected(null);
+    setPinned(null);
+    f();
   };
-  const doExport = () =>
-    exportAudit().then(
-      (p) => {
-        setExported(p);
+
+  /** "Log broken at entry N": show everything, and select that entry. */
+  const goToBreak = (seq: number) => {
+    setProfile(null);
+    setService(null);
+    setShow("all");
+    setSince(null);
+    setSelected(seq);
+    activityEntry(seq).then(setPinned, (e) => setError(String(e)));
+  };
+
+  const profileName =
+    profile === null
+      ? "All profiles"
+      : (profiles.find((p) => p.id === profile)?.name ?? seen.get(profile) ?? "One profile");
+  const viewWords = [
+    profileName,
+    service && SERVICES.find((s) => s.id === service)?.name,
+    SHOWS.find((s) => s.value === show)?.label,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const total = found?.total ?? 0;
+  const done = (p: Promise<string>) =>
+    p.then(
+      (path) => {
+        setExported(path);
         setError(null);
       },
       (e) => setError(String(e)),
@@ -119,48 +162,51 @@ export function ActivityPage({
 
   return (
     <>
-      <header className="gh-activity-head">
-        <div className="gh-page-header">
+      <header className="gh-act-head">
+        <div className="gh-act-title">
           <h1 className="gh-h1">Activity</h1>
-          <p className="gh-secondary">
-            Every call Claude made through Gatehouse, and what it got back.{" "}
-            {profile ? "The latest 500 events for this profile are shown." : "The latest 500 events are shown."}
-          </p>
+          <div className="gh-act-tools">
+            <LogBadge audit={audit} checking={checking} onBroken={goToBreak} />
+            <Menu
+              label="Export"
+              className="gh-act-export"
+              button={
+                <>
+                  Export <ChevronDownIcon width={20} height={20} aria-hidden />
+                </>
+              }
+              disabled={!audit?.path}
+              items={[
+                {
+                  label: "This view",
+                  description: `What's shown now (${viewWords}), ${total.toLocaleString("en-GB")} ${total === 1 ? "entry" : "entries"}, as CSV. A report: it can't be checked against the hash chain on its own.`,
+                  onSelect: () => void done(exportActivityView(query)),
+                },
+                {
+                  label: "Full log",
+                  description: "Every entry, as JSON lines. Anyone can check the hash chain on it.",
+                  onSelect: () => void done(exportAudit()),
+                },
+              ]}
+            />
+          </div>
+        </div>
+        <p className="gh-secondary">
+          Every call Claude made through Gatehouse, and whether it was allowed. Content is never logged.
           {audit?.path && (
-            <p className="gh-secondary gh-small">
-              The log is also a set of files, one JSON line per event, for a log shipper or SIEM to collect.{" "}
+            <>
+              {" "}
               <button
                 type="button"
                 className="gh-link"
                 title={audit.path}
                 onClick={() => void showAuditFolder().catch((e) => setError(String(e)))}
               >
-                Show in Finder
+                Show log files in Finder
               </button>
-            </p>
+            </>
           )}
-        </div>
-        <div className="gh-actions gh-activity-tools">
-          {audit && (
-            <button
-              type="button"
-              className={audit.intact ? "gh-chain" : "gh-chain gh-chain--broken"}
-              onClick={check}
-              disabled={checking}
-              title="Check the whole chain again"
-            >
-              {audit.intact ? <CheckIcon width={18} height={18} /> : <ErrorIcon width={18} height={18} />}
-              {checking
-                ? "Checking…"
-                : audit.intact
-                  ? `Hash chain intact · ${audit.entries.toLocaleString("en-GB")} entries`
-                  : "Hash chain broken"}
-            </button>
-          )}
-          <Button kind="secondary" size="md" onClick={doExport} disabled={!audit?.path}>
-            Export
-          </Button>
-        </div>
+        </p>
       </header>
 
       {error && (
@@ -174,253 +220,370 @@ export function ActivityPage({
         </Alert>
       )}
 
-      <div className="gh-activity-bar">
-        <label className="gh-activity-profile">
-          <span className="gh-secondary gh-small">Profile</span>
-          <select
-            className="gh-select"
-            value={profile ?? ""}
-            onChange={(e) => {
-              setSelected(null);
-              setProfile(e.target.value || null);
-            }}
-          >
-            <option value="">All profiles</option>
-            {active.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-            {archived.length > 0 && (
-              <optgroup label="Archived">
-                {archived.map((p) => (
+      <div className="gh-act-body">
+        <section className="gh-act-log" aria-label="Log">
+          <div className="gh-act-bar">
+            <label className="gh-act-field">
+              <span className="gh-secondary">Profile</span>
+              <select
+                className="gh-select gh-act-profile"
+                value={profile ?? ""}
+                onChange={(e) => choose(() => setProfile(e.target.value || null))}
+              >
+                <option value="">All profiles</option>
+                {active.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
                   </option>
                 ))}
-              </optgroup>
-            )}
-            {others.length > 0 && (
-              <optgroup label="Deleted">
-                {others.map(([id, name]) => (
-                  <option key={id} value={id}>
-                    {name}
+                {archived.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} (archived)
                   </option>
                 ))}
-              </optgroup>
+                {others.map(([id, name]) => (
+                  <option key={id} value={id}>
+                    {name} (deleted)
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="gh-act-field">
+              <span className="gh-secondary">Service</span>
+              <select
+                className="gh-select gh-act-service"
+                value={service ?? ""}
+                onChange={(e) => choose(() => setService((e.target.value || null) as Service))}
+              >
+                <option value="">All</option>
+                {SERVICES.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div role="group" aria-label="Show" className="gh-segmented gh-act-show">
+              {SHOWS.map((s) => (
+                <button
+                  key={s.value}
+                  type="button"
+                  aria-pressed={show === s.value}
+                  onClick={() => choose(() => setShow(s.value))}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+            {since !== null && (
+              <span className="gh-secondary gh-small">
+                This session only ·{" "}
+                <button type="button" className="gh-link" onClick={() => choose(() => setSince(null))}>
+                  Show earlier
+                </button>
+              </span>
             )}
-          </select>
-        </label>
-        <div role="group" aria-label="Show" className="gh-pills">
-          {FILTERS.map((f) => (
-            <button
-              key={f.value}
-              type="button"
-              className="gh-pill"
-              aria-pressed={filter === f.value}
-              onClick={() => setFilter(f.value)}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
-        {since !== null && (
-          <span className="gh-secondary gh-small">
-            This session only ·{" "}
-            <button type="button" className="gh-link" onClick={() => setSince(null)}>
-              Show earlier
-            </button>
-          </span>
-        )}
-      </div>
+          </div>
 
-      <div className="gh-activity">
-        <div className="gh-log">
-          {shown.length === 0 ? (
-            <p className="gh-secondary gh-log-empty">Nothing here yet.</p>
-          ) : (
-            <table className="gh-log-table">
+          <div className="gh-act-scroll">
+            <table className="gh-act-table">
+              <colgroup>
+                <col className="gh-act-col-time" />
+                <col />
+                <col className="gh-act-col-result" />
+              </colgroup>
               <thead>
                 <tr>
                   <th scope="col">Time</th>
-                  <th scope="col">Call</th>
-                  <th scope="col">Target</th>
-                  <th scope="col">Decision</th>
+                  <th scope="col">Event</th>
+                  <th scope="col">Result</th>
                 </tr>
               </thead>
               <tbody>
-                {shown.map((a, i) => {
-                  const t = target(a);
-                  const newDay = i === 0 || day(shown[i - 1].ts) !== day(a.ts);
-                  const select = () => setSelected(a.seq);
+                {found && items.length === 0 && (
+                  <tr>
+                    <td colSpan={3} className="gh-secondary gh-act-empty">
+                      Nothing matches.
+                    </td>
+                  </tr>
+                )}
+                {items.map((a, i) => {
+                  const d = dayWord(a.ts);
+                  const newDay = i === 0 || dayWord(items[i - 1].ts) !== d;
                   return (
-                    <Row key={a.seq} newDay={newDay} a={a}>
-                      <tr
-                        className={`gh-log-row gh-log-row--${tone(a)}`}
-                        aria-selected={a.seq === current?.seq}
-                        tabIndex={0}
-                        onClick={select}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            select();
-                          }
-                        }}
-                      >
-                        <td className="gh-mono gh-log-time">{clock(a.ts)}</td>
-                        <td>
-                          <span className="gh-log-call">
-                            <ServiceMark a={a} />
-                            <span className="gh-mono">{callName(a)}</span>
-                          </span>
-                        </td>
-                        <td className="gh-log-target">
-                          <span className="gh-log-title">{t.title}</span>
-                          {t.sub && <span className="gh-secondary gh-small gh-log-sub">{t.sub}</span>}
-                        </td>
-                        <td>
-                          <span className={`gh-decision gh-decision--${tone(a)}`}>{pill(a)}</span>
-                        </td>
-                      </tr>
-                    </Row>
+                    <Row
+                      key={a.seq}
+                      day={newDay ? d : null}
+                      a={a}
+                      selected={a.seq === current?.seq}
+                      onSelect={() => {
+                        setSelected(a.seq);
+                        setPinned(null);
+                      }}
+                    />
                   );
                 })}
               </tbody>
             </table>
-          )}
-        </div>
+          </div>
+          <p className="gh-secondary gh-small gh-act-foot">Showing the latest 500 entries. Export for the full log.</p>
+        </section>
 
-        {current && <Detail a={current} profiles={profiles} onOpenVersion={onOpenVersion} />}
+        {current ? (
+          <Detail a={current} profiles={profiles} audit={audit} onOpenVersion={onOpenVersion} />
+        ) : (
+          audit &&
+          selected !== null &&
+          selected === audit.broken_at && (
+            <aside className="gh-card gh-act-detail" aria-label="Selected entry">
+              <span className="gh-result gh-result--blocked">Broken</span>
+              <h2 className="gh-detail-title">Entry {selected.toLocaleString("en-GB")}</h2>
+              <div className="gh-act-why gh-act-why--blocked">
+                <h3>Why</h3>
+                <p>{audit.problem}. The line can't be read as an entry.</p>
+              </div>
+            </aside>
+          )
+        )}
       </div>
     </>
   );
 }
 
-/** The service's icon, or the same space empty, so names line up. */
-function ServiceMark({ a }: { a: Activity }) {
+/** "Checking log…", "Log intact" or "Log broken at entry N" (Activity handoff 7). */
+function LogBadge({
+  audit,
+  checking,
+  onBroken,
+}: {
+  audit: AuditView | null | undefined;
+  checking: boolean;
+  onBroken: (seq: number) => void;
+}) {
+  if (!audit) return null;
+  if (checking) return <span className="gh-logbadge">Checking log…</span>;
+  if (audit.intact)
+    return (
+      <span className="gh-logbadge gh-logbadge--intact" title="Every entry is hash-chained to the one before.">
+        <CheckIcon width={18} height={18} aria-hidden />
+        Log intact
+      </span>
+    );
+  const at = audit.broken_at;
+  if (at === null)
+    return (
+      <span className="gh-logbadge gh-logbadge--broken" title={audit.problem ?? undefined}>
+        <ErrorIcon width={18} height={18} aria-hidden />
+        Log broken
+      </span>
+    );
+  return (
+    <button
+      type="button"
+      className="gh-logbadge gh-logbadge--broken"
+      title={`${audit.problem ?? "The chain is broken"}. Show the entry.`}
+      onClick={() => onBroken(at)}
+    >
+      <ErrorIcon width={18} height={18} aria-hidden />
+      Log broken at entry {at.toLocaleString("en-GB")}
+    </button>
+  );
+}
+
+/** The service's icon in a tile. */
+function ServiceTile({ a }: { a: Activity }) {
   const svc = SERVICES.find((s) => s.id === serviceOf(a));
   return (
-    <span className="gh-log-icon" title={svc?.name}>
+    <span className="gh-act-tile" title={svc?.name}>
       {svc?.icon}
       {svc && <span className="gh-visually-hidden">{svc.name}: </span>}
     </span>
   );
 }
 
-/** A row, with a date line above it when the day changes. */
-function Row({ newDay, a, children }: { newDay: boolean; a: Activity; children: ReactNode }) {
+function Row({
+  a,
+  day,
+  selected,
+  onSelect,
+}: {
+  a: Activity;
+  /** A day header above this row. */
+  day: string | null;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const call = a.event === "tool_call";
+  const sub = call ? callTarget(a) : "";
+  const props = {
+    className: call ? "gh-act-row" : "gh-act-row gh-act-row--marker",
+    "aria-selected": selected,
+    tabIndex: 0,
+    onClick: onSelect,
+    onKeyDown: (e: KeyboardEvent) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        onSelect();
+      }
+    },
+  };
+  const row = call ? (
+    <tr {...props}>
+      <td className="gh-mono gh-act-time">{clock(a.ts)}</td>
+      <td>
+        <div className="gh-act-event">
+          <ServiceTile a={a} />
+          <div className="gh-act-text">
+            <span className="gh-act-name">{callTitle(a)}</span>
+            {sub && <span className="gh-secondary gh-act-sub">{sub}</span>}
+          </div>
+        </div>
+      </td>
+      <td>{a.outcome && <span className={`gh-result gh-result--${a.outcome}`}>{RESULT_LABEL[a.outcome]}</span>}</td>
+    </tr>
+  ) : (
+    <tr {...props}>
+      <td className="gh-mono gh-act-time">{clock(a.ts)}</td>
+      <td colSpan={2}>
+        <div className="gh-act-marker">
+          <span>{markerText(a)}</span>
+        </div>
+      </td>
+    </tr>
+  );
   return (
     <>
-      {newDay && (
-        <tr className="gh-log-day">
-          <th scope="rowgroup" colSpan={4}>
-            {day(a.ts)}
+      {day && (
+        <tr className="gh-act-day">
+          <th scope="rowgroup" colSpan={3}>
+            {day}
           </th>
         </tr>
       )}
-      {children}
+      {row}
     </>
   );
+}
+
+function markerPill(a: Activity): string {
+  if (a.event.startsWith("session_")) return "Session";
+  if (a.event.startsWith("profile_")) return "Profile";
+  if (a.event.startsWith("auth_")) return "Sign-in";
+  if (a.event === "audit_chain_broken") return "Log";
+  return "Gatehouse";
 }
 
 function Detail({
   a,
   profiles,
+  audit,
   onOpenVersion,
 }: {
   a: Activity;
   profiles: Profile[];
+  audit: AuditView | null | undefined;
   onOpenVersion: (profileId: string, version: number) => void;
 }) {
-  const t = target(a);
+  const call = a.event === "tool_call";
+  const broken = !!audit && !audit.intact && audit.broken_at === a.seq;
+  const why = broken ? `${audit?.problem}.` : whyBox(a, profiles);
+  const blocked = broken || a.outcome === "blocked" || a.event === "audit_chain_broken";
   const log = serviceLog(a);
-  const jira = serviceOf(a) === "jira";
-  const label = a.profile_name && (a.profile_version ? `${a.profile_name} v${a.profile_version}` : a.profile_name);
-  // The version that decided it, in that profile's History.
   const id = a.profile_id;
   const version = a.profile_version;
-  const profile =
-    label && id && version && profiles.some((p) => p.id === id) ? (
-      <button
-        type="button"
-        className="gh-link"
-        title={`Open version ${version} in the profile's History`}
-        onClick={() => onOpenVersion(id, version)}
-      >
-        {label}
-      </button>
-    ) : (
-      label
-    );
-  const meta: ReactNode[] = [`${day(a.ts)} ${clock(a.ts)}`, a.tool, profile].filter(Boolean);
+  const memory = call && (a.query !== null || a.sent !== null || a.received !== null);
   return (
-    <aside className="gh-card gh-log-detail" aria-label="Selected entry">
-      <span className={`gh-decision gh-decision--${tone(a)}`}>{pill(a)}</span>
-      <h2 className="gh-detail-title">{t.title}</h2>
-      <p className="gh-secondary gh-small">
-        {meta.map((m, i) => (
-          <span key={i}>
-            {i > 0 && " · "}
-            {m === a.tool ? <code className="gh-mono">{m}</code> : m}
-          </span>
+    <aside className="gh-card gh-act-detail" aria-label="Selected entry">
+      {call && a.outcome ? (
+        <span className={`gh-result gh-result--${a.outcome}`}>{RESULT_LABEL[a.outcome]}</span>
+      ) : (
+        <span className="gh-result">{markerPill(a)}</span>
+      )}
+      <h2 className="gh-detail-title">{call ? callTitle(a) : markerTitle(a)}</h2>
+      <dl className="gh-act-facts">
+        <Fact label="When">
+          {dayWord(a.ts)} {clock(a.ts)}
+        </Fact>
+        {facts(a).map((f) => (
+          <Fact key={f.label} label={f.label}>
+            {f.profile && id && version && profiles.some((p) => p.id === id) ? (
+              <button
+                type="button"
+                className="gh-link"
+                title={`Open version ${version} in the profile's History`}
+                onClick={() => onOpenVersion(id, version)}
+              >
+                {f.value}
+              </button>
+            ) : f.mono ? (
+              <span className="gh-mono gh-small">{f.value}</span>
+            ) : (
+              f.value
+            )}
+          </Fact>
         ))}
-      </p>
+        {log && <Fact label={log.heading}>{log.text}</Fact>}
+      </dl>
 
-      <h3 className="gh-switch-label">Why</h3>
-      <p className="gh-body">{why(a, profiles)}</p>
-
-      {a.file_ids.length > 0 && a.event === "tool_call" && (
-        <>
-          <h3 className="gh-switch-label">
-            {jira ? "Issue ID" : "Item ID"}
-            {a.file_ids.length === 1 ? "" : "s"}
-          </h3>
-          <p className="gh-mono gh-small">{a.file_ids.join(", ")}</p>
-        </>
-      )}
-      {a.project_ids?.length > 0 && (
-        <>
-          <h3 className="gh-switch-label">{a.project_ids.length === 1 ? "Project ID" : "Project IDs"}</h3>
-          <p className="gh-mono gh-small">{a.project_ids.join(", ")}</p>
-        </>
+      {why && (
+        <div className={blocked ? "gh-act-why gh-act-why--blocked" : "gh-act-why"}>
+          <h3>Why</h3>
+          <p>{why}</p>
+        </div>
       )}
 
-      {a.sent !== null && (
-        <>
-          <h3 className="gh-switch-label">What Claude sent</h3>
-          <pre className="gh-code gh-received">{a.sent}</pre>
-        </>
-      )}
-
-      {a.event === "tool_call" && (
-        <>
-          <h3 className="gh-switch-label">What Claude received</h3>
-          {a.received !== null ? (
+      {call && (
+        <details className="gh-act-memory">
+          <summary>What Claude sent and received</summary>
+          {memory ? (
             <>
-              <pre className="gh-code gh-received">{a.received}</pre>
-              {a.received_truncated && (
-                <p className="gh-secondary gh-small">Cut short here; Claude got the rest too.</p>
+              {a.query !== null && (
+                <>
+                  <h3 className="gh-switch-label">{serviceOf(a) === "jira" ? "JQL" : "Search terms"}</h3>
+                  <pre className="gh-code gh-received">{a.query || "(none)"}</pre>
+                </>
               )}
+              {a.sent !== null && (
+                <>
+                  <h3 className="gh-switch-label">What Claude sent</h3>
+                  <pre className="gh-code gh-received">{a.sent}</pre>
+                </>
+              )}
+              {a.received !== null && (
+                <>
+                  <h3 className="gh-switch-label">What Claude received</h3>
+                  <pre className="gh-code gh-received">{a.received}</pre>
+                  {a.received_truncated && (
+                    <p className="gh-secondary gh-small">Cut short here; Claude got the rest too.</p>
+                  )}
+                </>
+              )}
+              <p className="gh-secondary gh-small">Held in memory only, until Gatehouse quits. Never logged.</p>
             </>
           ) : (
             <p className="gh-secondary gh-small">
-              Not kept. Replies are held in memory only, until Gatehouse quits; the log on disk never has them.
+              Not kept. Content is held in memory only, until Gatehouse quits; the log never has it.
             </p>
           )}
-        </>
-      )}
-
-      {log && (
-        <>
-          <h3 className="gh-switch-label">{log.heading}</h3>
-          <p className="gh-body">{log.text}</p>
-        </>
+        </details>
       )}
 
       <p className="gh-secondary gh-small gh-detail-foot">
-        Entry {a.seq} · <code className="gh-mono">{a.hash.slice(0, 4)}…{a.hash.slice(-4)}</code> · chained to the
-        entry before
+        Entry {a.seq.toLocaleString("en-GB")} ·{" "}
+        <code className="gh-mono">
+          {a.hash.slice(0, 4)}…{a.hash.slice(-4)}
+        </code>{" "}
+        · chained to the entry before
       </p>
     </aside>
+  );
+}
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <>
+      <dt>{label}</dt>
+      <dd>{children}</dd>
+    </>
   );
 }

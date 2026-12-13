@@ -718,89 +718,424 @@ body {
   margin-bottom: var(--cpd-space-4x);
 }
 
-/* Activity (M4, spec 9.3) */
-.gh-activity-head {
+/* Activity (Activity handoff) */
+.gh-act-head {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
+  flex-direction: column;
+  gap: var(--cpd-space-1x);
+}
+
+/* The title row: the badge and Export never wrap under the title. */
+.gh-act-title {
+  display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: var(--cpd-space-4x);
+  min-height: 40px;
 }
 
-.gh-activity-tools {
+.gh-act-tools {
+  flex: none;
+  display: flex;
   align-items: center;
+  gap: var(--cpd-space-3x);
+  white-space: nowrap;
 }
 
-.gh-chain {
+.gh-logbadge {
   display: inline-flex;
   align-items: center;
-  gap: var(--cpd-space-2x);
-  padding: var(--cpd-space-2x) var(--cpd-space-4x);
+  gap: var(--cpd-space-1-5x, 6px);
+  padding: var(--cpd-space-1-5x, 6px) var(--cpd-space-3x);
   border: 0;
   border-radius: 999px;
-  background: var(--cpd-color-bg-success-subtle);
-  color: var(--cpd-color-text-success-primary);
+  background: var(--cpd-color-bg-subtle-secondary);
+  color: var(--cpd-color-text-secondary);
   font: var(--cpd-font-body-md-medium);
-  cursor: pointer;
+  white-space: nowrap;
 }
 
-.gh-chain--broken {
+.gh-logbadge--intact {
+  background: var(--cpd-color-bg-success-subtle);
+  color: var(--cpd-color-text-success-primary);
+}
+
+.gh-logbadge--broken {
   background: var(--cpd-color-bg-critical-subtle);
   color: var(--cpd-color-text-critical-primary);
 }
 
-.gh-activity-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--cpd-space-3x);
+button.gh-logbadge {
+  cursor: pointer;
 }
 
-.gh-activity {
+.gh-act-export {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cpd-space-1x);
+  padding: var(--cpd-space-2x) var(--cpd-space-3x) var(--cpd-space-2x) var(--cpd-space-5x);
+  border: 1px solid var(--cpd-color-border-interactive-secondary);
+  border-radius: 999px;
+  background: var(--cpd-color-bg-canvas-default);
+  color: var(--cpd-color-text-primary);
+  font: var(--cpd-font-body-md-semibold);
+  cursor: pointer;
+}
+
+.gh-act-export:hover:not(:disabled) {
+  background: var(--cpd-color-bg-subtle-secondary);
+}
+
+.gh-act-export:disabled {
+  color: var(--cpd-color-text-disabled);
+  cursor: default;
+}
+
+.gh-menu-desc {
+  max-width: 300px;
+  font: var(--cpd-font-body-sm-regular);
+  color: var(--cpd-color-text-secondary);
+  white-space: normal;
+}
+
+.gh-act-body {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
-  gap: var(--cpd-space-5x);
+  gap: 20px;
 }
 
-.gh-log {
-  flex: 3 1 520px;
+.gh-act-log {
+  flex: 1 1 520px;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
   border: 1px solid var(--cpd-color-separator-primary);
   border-radius: 12px;
   overflow: hidden;
+  background: var(--cpd-color-bg-canvas-default);
 }
 
-/* The log scrolls in its own box; the header, filters and detail stay put.
-   Side by side, the page fills the window exactly. Narrower, the detail
-   wraps below and the log box gets a fixed height. */
-.gh-main--fill .gh-log {
+.gh-act-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cpd-space-3x) var(--cpd-space-5x);
+  padding: var(--cpd-space-4x);
+  border-bottom: 1px solid var(--cpd-color-separator-primary);
+}
+
+.gh-act-field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cpd-space-2x);
+  font: var(--cpd-font-body-md-medium);
+}
+
+.gh-act-field .gh-select {
+  height: 36px;
+  padding: 0 var(--cpd-space-2x);
+  border-radius: 8px;
+  text-align: left;
+}
+
+.gh-act-profile {
+  width: 190px;
+}
+
+.gh-act-service {
+  width: 130px;
+}
+
+.gh-act-scroll {
   max-height: 60vh;
   overflow-y: auto;
 }
 
-@media (min-width: 1180px) {
+.gh-act-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.gh-act-col-time {
+  width: 72px;
+}
+
+.gh-act-col-result {
+  width: 96px;
+}
+
+.gh-act-table th,
+.gh-act-table td {
+  padding: 0 var(--cpd-space-3x);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.gh-act-table th:first-child,
+.gh-act-table td:first-child {
+  padding-left: var(--cpd-space-4x);
+}
+
+.gh-act-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 36px;
+  font: var(--cpd-font-body-xs-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--cpd-color-text-secondary);
+  background: var(--cpd-color-bg-subtle-secondary);
+  /* A collapsed border doesn't stick with the cell. */
+  box-shadow: inset 0 -1px 0 var(--cpd-color-separator-primary);
+}
+
+.gh-act-day th {
+  height: 36px;
+  font: var(--cpd-font-body-sm-semibold);
+  color: var(--cpd-color-text-secondary);
+  background: var(--cpd-color-bg-subtle-secondary);
+}
+
+.gh-act-row {
+  height: 56px;
+  border-top: 1px solid var(--cpd-color-separator-secondary);
+  cursor: pointer;
+}
+
+.gh-act-row--marker {
+  height: 40px;
+}
+
+.gh-act-day + .gh-act-row {
+  border-top: 0;
+}
+
+.gh-act-row:hover,
+.gh-act-row[aria-selected="true"] {
+  background-color: var(--cpd-color-bg-subtle-secondary);
+}
+
+.gh-act-row:focus-visible {
+  outline: 2px solid var(--cpd-color-border-focused);
+  outline-offset: -2px;
+}
+
+.gh-act-time {
+  font-size: 12px;
+  color: var(--cpd-color-text-secondary);
+}
+
+.gh-act-event {
+  display: flex;
+  align-items: center;
+  gap: var(--cpd-space-3x);
+  min-width: 0;
+}
+
+.gh-act-tile {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: var(--cpd-color-bg-subtle-secondary);
+  color: var(--cpd-color-icon-secondary);
+}
+
+.gh-act-tile > svg {
+  width: 16px;
+  height: 16px;
+}
+
+.gh-act-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.gh-act-name,
+.gh-act-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gh-act-name {
+  font: var(--cpd-font-body-md-medium);
+}
+
+.gh-act-sub {
+  font: var(--cpd-font-body-sm-regular);
+}
+
+/* A marker: its text between two thin rules. */
+.gh-act-marker {
+  display: flex;
+  align-items: center;
+  gap: var(--cpd-space-2x);
+  min-width: 0;
+  padding-right: var(--cpd-space-8x);
+  font: var(--cpd-font-body-sm-regular);
+  color: var(--cpd-color-text-secondary);
+}
+
+.gh-act-marker::before,
+.gh-act-marker::after {
+  content: "";
+  flex: none;
+  width: 16px;
+  border-top: 1px solid var(--cpd-color-separator-primary);
+}
+
+.gh-act-marker::after {
+  flex: 1 1 16px;
+  max-width: 96px;
+}
+
+.gh-act-marker > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gh-act-empty {
+  padding: var(--cpd-space-6x) var(--cpd-space-4x) !important;
+}
+
+.gh-act-foot {
+  margin: 0;
+  padding: var(--cpd-space-3x) var(--cpd-space-4x);
+  border-top: 1px solid var(--cpd-color-separator-primary);
+}
+
+/* Results (Activity handoff 3.4). */
+.gh-result {
+  display: inline-block;
+  padding: 2px var(--cpd-space-2x);
+  border-radius: 999px;
+  font: var(--cpd-font-body-sm-semibold);
+  white-space: nowrap;
+  background: var(--cpd-color-bg-subtle-secondary);
+  color: var(--cpd-color-text-secondary);
+}
+
+.gh-result--allowed {
+  background: var(--cpd-color-bg-success-subtle);
+  color: var(--cpd-color-text-success-primary);
+}
+
+.gh-result--changed {
+  background: var(--cpd-color-bg-info-subtle);
+  color: var(--cpd-color-text-info-primary);
+}
+
+.gh-result--filtered {
+  background: var(--gh-amber-chip);
+  color: var(--cpd-color-orange-1100);
+}
+
+.gh-result--blocked {
+  background: var(--cpd-color-bg-critical-subtle);
+  color: var(--cpd-color-text-critical-primary);
+}
+
+.gh-act-detail {
+  flex: none;
+  width: 320px;
+  box-sizing: border-box;
+  align-items: flex-start;
+}
+
+.gh-act-detail > * {
+  max-width: 100%;
+}
+
+.gh-act-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--cpd-space-2x) var(--cpd-space-4x);
+  margin: 0;
+  font: var(--cpd-font-body-md-regular);
+}
+
+.gh-act-facts dt {
+  color: var(--cpd-color-text-secondary);
+}
+
+.gh-act-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.gh-act-why {
+  align-self: stretch;
+  padding: var(--cpd-space-3x) var(--cpd-space-4x);
+  border-radius: 8px;
+  background: var(--cpd-color-bg-subtle-secondary);
+}
+
+.gh-act-why--blocked {
+  background: var(--cpd-color-bg-critical-subtle);
+}
+
+.gh-act-why h3 {
+  margin: 0 0 var(--cpd-space-1x);
+  font: var(--cpd-font-body-xs-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--cpd-color-text-secondary);
+}
+
+.gh-act-why p {
+  margin: 0;
+  font: var(--cpd-font-body-md-regular);
+}
+
+.gh-act-memory {
+  align-self: stretch;
+}
+
+.gh-act-memory summary {
+  font: var(--cpd-font-body-sm-semibold);
+  color: var(--cpd-color-text-secondary);
+  cursor: pointer;
+}
+
+.gh-act-memory[open] > :not(summary) {
+  margin-top: var(--cpd-space-2x);
+}
+
+/* The log scrolls in its own box; the header, filters and detail stay put.
+   Side by side, the page fills the window exactly. */
+@media (min-width: 1100px) {
   .gh-main--fill {
     height: 100vh;
     overflow: hidden;
   }
 
-  .gh-main--fill .gh-activity {
+  .gh-main--fill .gh-act-body {
     flex: 1 1 auto;
     min-height: 0;
     flex-wrap: nowrap;
-    align-items: stretch;
   }
 
-  .gh-main--fill .gh-log {
+  .gh-main--fill .gh-act-log {
+    max-height: 100%;
+  }
+
+  .gh-main--fill .gh-act-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
     max-height: none;
   }
 
-  .gh-main--fill .gh-log-detail {
-    align-self: flex-start;
+  .gh-main--fill .gh-act-detail {
     max-height: 100%;
-    box-sizing: border-box;
     overflow-y: auto;
   }
 
@@ -809,134 +1144,6 @@ body {
     min-height: 0;
     overflow-y: auto;
   }
-}
-
-.gh-log-table thead th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--cpd-color-bg-canvas-default);
-  /* A collapsed border doesn't stick with the cell. */
-  box-shadow: inset 0 -1px 0 var(--cpd-color-separator-primary);
-}
-
-.gh-log-empty {
-  padding: var(--cpd-space-6x);
-}
-
-.gh-log-table {
-  width: 100%;
-  border-collapse: collapse;
-  table-layout: fixed;
-}
-
-.gh-log-table th,
-.gh-log-table td {
-  padding: var(--cpd-space-3x) var(--cpd-space-4x);
-  text-align: left;
-  vertical-align: middle;
-}
-
-.gh-log-table thead th {
-  font: var(--cpd-font-body-xs-semibold);
-  text-transform: uppercase;
-  color: var(--cpd-color-text-secondary);
-  border-bottom: 1px solid var(--cpd-color-separator-primary);
-}
-
-.gh-log-table thead th:nth-child(1) {
-  width: 84px;
-}
-
-.gh-log-table thead th:nth-child(2) {
-  width: 112px;
-}
-
-.gh-log-table thead th:nth-child(4) {
-  width: 180px;
-}
-
-.gh-log-day th {
-  padding-top: var(--cpd-space-2x);
-  padding-bottom: var(--cpd-space-2x);
-  font: var(--cpd-font-body-sm-semibold);
-  color: var(--cpd-color-text-secondary);
-  background: var(--cpd-color-bg-subtle-secondary);
-}
-
-.gh-log-row {
-  border-top: 1px solid var(--cpd-color-separator-secondary);
-  box-shadow: inset 3px 0 0 transparent;
-  cursor: pointer;
-}
-
-.gh-log-row--block {
-  box-shadow: inset 3px 0 0 var(--cpd-color-icon-critical-primary);
-}
-
-.gh-log-row--filter {
-  box-shadow: inset 3px 0 0 var(--cpd-color-icon-info-primary);
-}
-
-.gh-log-row:hover,
-.gh-log-row[aria-selected="true"] {
-  background-color: var(--cpd-color-bg-subtle-secondary);
-}
-
-.gh-log-row:focus-visible {
-  outline: 2px solid var(--cpd-color-border-focused);
-  outline-offset: -2px;
-}
-
-.gh-log-time {
-  color: var(--cpd-color-text-secondary);
-}
-
-.gh-log-target {
-  min-width: 0;
-}
-
-.gh-log-title,
-.gh-log-sub {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.gh-decision {
-  display: inline-block;
-  padding: 2px var(--cpd-space-3x);
-  border-radius: 999px;
-  font: var(--cpd-font-body-sm-medium);
-  white-space: nowrap;
-  background: var(--cpd-color-bg-subtle-secondary);
-  color: var(--cpd-color-text-secondary);
-}
-
-.gh-decision--allow {
-  background: var(--cpd-color-bg-success-subtle);
-  color: var(--cpd-color-text-success-primary);
-}
-
-.gh-decision--block {
-  background: var(--cpd-color-bg-critical-subtle);
-  color: var(--cpd-color-text-critical-primary);
-}
-
-.gh-decision--filter {
-  background: var(--cpd-color-bg-info-subtle);
-  color: var(--cpd-color-text-info-primary);
-}
-
-.gh-log-detail {
-  flex: 2 1 320px;
-  min-width: 0;
-  align-items: flex-start;
-}
-
-.gh-log-detail > * {
-  max-width: 100%;
 }
 
 .gh-detail-title {
@@ -1144,13 +1351,6 @@ body {
   clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
-}
-
-/* Activity: which profile's entries. */
-.gh-activity-profile {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--cpd-space-2x);
 }
 
 .gh-select {
@@ -2458,21 +2658,6 @@ html.gh-tray-root body {
   display: flex;
   justify-content: center;
   text-align: center;
-}
-
-/* Activity: which service a call went to (Jira handoff 7). */
-.gh-log-call {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--cpd-space-2x);
-}
-
-.gh-log-icon {
-  flex: none;
-  display: inline-flex;
-  width: 18px;
-  height: 18px;
-  color: var(--cpd-color-icon-secondary);
 }
 
 /* Connection: services (Jira handoff 7, screen 06). */

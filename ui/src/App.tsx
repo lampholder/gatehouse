@@ -225,7 +225,7 @@ export function App() {
             status={status}
             profiles={profiles}
             initialProfile={page.profile ?? null}
-            initialFilter={page.blocked ? "blocked" : "all"}
+            initialShow={page.blocked ? "blocked" : "all"}
             initialSince={page.since ?? null}
             onOpenVersion={(id, version) => go({ kind: "profile", id, version })}
           />
