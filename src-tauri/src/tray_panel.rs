@@ -61,6 +61,43 @@ pub fn install(app: &AppHandle, label: &str) {
     if let Err(e) = panel.add_style_mask(StyleMask::empty().nonactivating_panel().value()) {
         tracing::warn!(error = %e, "couldn't stop the tray panel activating Gatehouse");
     }
+    round(panel.as_panel());
+}
+
+/// The popup's corner radius, matching the card's in CSS.
+const RADIUS: f64 = 14.0;
+
+/// Lets AppKit draw the popup's shape: a clear window whose content is
+/// clipped to rounded corners, with the system shadow around that shape.
+/// A transparent window left to itself gets corners clipped by the web
+/// view alone, which look rough, and a shadow that doesn't follow them.
+fn round(panel: &tauri_nspanel::NSPanel) {
+    // SAFETY: plain AppKit setters with the types AppKit declares, on the
+    // main thread (setup runs there).
+    unsafe {
+        let clear: Retained<AnyObject> = msg_send![class!(NSColor), clearColor];
+        let _: () = msg_send![panel, setOpaque: false];
+        let _: () = msg_send![panel, setBackgroundColor: &*clear];
+        let _: () = msg_send![panel, setHasShadow: true];
+        let view: Option<Retained<AnyObject>> = msg_send![panel, contentView];
+        let Some(view) = view else { return };
+        let _: () = msg_send![&*view, setWantsLayer: true];
+        let layer: Option<Retained<AnyObject>> = msg_send![&*view, layer];
+        if let Some(layer) = layer {
+            let _: () = msg_send![&*layer, setCornerRadius: RADIUS];
+            let _: () = msg_send![&*layer, setMasksToBounds: true];
+        }
+    }
+}
+
+/// Redraws the shadow for the popup's current shape and size. Main thread.
+pub fn reshadow(app: &AppHandle, label: &str) {
+    if let Ok(p) = app.get_webview_panel(label) {
+        // SAFETY: an AppKit call with no arguments, on the main thread.
+        unsafe {
+            let _: () = msg_send![p.as_panel(), invalidateShadow];
+        }
+    }
 }
 
 /// Shows the panel and gives it the keyboard without activating Gatehouse.
@@ -71,6 +108,10 @@ pub fn show(app: &AppHandle, label: &str) -> bool {
         Ok(p) => {
             below_menu_bar(p.as_panel());
             p.show_and_make_key();
+            // SAFETY: an AppKit call with no arguments, on the main thread.
+            unsafe {
+                let _: () = msg_send![p.as_panel(), invalidateShadow];
+            }
             true
         }
         Err(_) => false,

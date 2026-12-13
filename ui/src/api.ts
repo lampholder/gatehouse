@@ -341,6 +341,8 @@ export const endSession = (): Promise<void> => invoke("end_session");
 /** From the tray: open the main window on `page` ("profile:<id>", "activity", "connection"). */
 export const openMain = (page: string): Promise<void> => invoke("open_main", { page });
 export const closeTray = (): Promise<void> => invoke("close_tray");
+/** Quits Gatehouse (the popup's Quit). */
+export const quitApp = (): Promise<void> => invoke("quit_app");
 /** Fits the tray window's height to its content (Rust clamps it). */
 export const sizeTray = (height: number, wide = false): Promise<void> => invoke("size_tray", { height, wide });
 

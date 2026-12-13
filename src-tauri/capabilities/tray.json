@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "tray",
-  "description": "The tray popover may read status and the profile list, end the session, allow or decline a change Claude asked to make, fit its own height to what it shows, and open the main window. Starting, switching and extending sessions happen in the main window. Nothing else.",
+  "description": "The tray popover may read status and the profile list, end the session, allow or decline a change Claude asked to make, fit its own height to what it shows, open the main window, and quit Gatehouse. Starting, switching and extending sessions happen in the main window. Nothing else.",
   "windows": [
     "tray"
   ],
@@ -13,6 +13,7 @@
     "allow-end-session",
     "allow-open-main",
     "allow-close-tray",
+    "allow-quit-app",
     "allow-size-tray",
     "allow-answer-change",
     "allow-open-change"

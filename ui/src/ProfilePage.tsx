@@ -231,29 +231,16 @@ export function ProfilePage({
       <TrifectaPanel rating={rating} />
 
       <section className="gh-psection" aria-labelledby="services-h">
-      <div className="gh-services-head">
-        <h2 id="services-h" className="gh-h2">
-          Services
-        </h2>
-        {!frozen && missing.length > 0 && (
-          <Menu
-            label="Add a service"
-            className="gh-add-service"
-            button={
-              <>
-                <PlusIcon width={20} height={20} aria-hidden="true" />
-                Add a service
-              </>
-            }
-            items={missing.map((svc) => ({ label: svc.name, onSelect: () => onEdit(svc.id) }))}
-          />
+        <div className="gh-services-head">
+          <h2 id="services-h" className="gh-h2">
+            Services
+          </h2>
+        </div>
+        {empty && (
+          <p className="gh-secondary">
+            Nothing yet. Add a service to choose what Claude can reach in it. Until then Claude can't see anything.
+          </p>
         )}
-      </div>
-      {empty ? (
-        <p className="gh-secondary">
-          Nothing yet. Add a service to choose what Claude can reach in it. Until then Claude can't see anything.
-        </p>
-      ) : (
         <div className="gh-scards">
           {hasDrive(s) && (
             <DriveCard profile={profile} rating={rating} frozen={frozen} onEdit={() => onEdit("drive")} />
@@ -267,10 +254,52 @@ export function ProfilePage({
               onEdit={() => onEdit("jira")}
             />
           )}
+          {!frozen && missing.length > 0 && <AddServiceCard missing={missing} onEdit={onEdit} />}
         </div>
-      )}
       </section>
     </>
+  );
+}
+
+/**
+ * The next free place in the services grid, drawn as an outline: the
+ * services fill the grid two wide, and this is where the next one goes.
+ */
+function AddServiceCard({
+  missing,
+  onEdit,
+}: {
+  missing: typeof SERVICES;
+  onEdit: (service: ServiceId) => void;
+}) {
+  const inner = (
+    <>
+      <span className="gh-scard-ghost-plus" aria-hidden="true">
+        <PlusIcon width={20} height={20} />
+      </span>
+      <span className="gh-scard-ghost-title">Add a service</span>
+      <span className="gh-secondary gh-small">{missing.map((m) => m.name).join(" or ")}</span>
+    </>
+  );
+  if (missing.length === 1)
+    return (
+      <button
+        type="button"
+        className="gh-scard-ghost"
+        aria-label={`Add ${missing[0].name}`}
+        onClick={() => onEdit(missing[0].id)}
+      >
+        {inner}
+      </button>
+    );
+  return (
+    <Menu
+      label="Add a service"
+      className="gh-scard-ghost"
+      align="start"
+      button={inner}
+      items={missing.map((svc) => ({ label: svc.name, onSelect: () => onEdit(svc.id) }))}
+    />
   );
 }
 
