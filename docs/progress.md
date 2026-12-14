@@ -1008,7 +1008,7 @@ outsiders write (Q4); the outsider switch stays on the Jira edit screen
   `GATEHOUSE_JIRA_SERVICE_DESK=1` (0.8.1 on), and "Give permission" on the
   Jira edit screen.
 
-## Unreleased: sidebar
+## 0.8.3: sidebar, trifecta chips, popup focus
 
 - Only the profile list scrolls. The logo, the live card, the Profiles
   heading with its +, and Activity/Connection/Settings stay put (side by
