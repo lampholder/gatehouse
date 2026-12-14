@@ -1857,23 +1857,37 @@ button.gh-logbadge {
 }
 
 /* A service card's three parts. */
+/* Three equal chips on one line: a card is never narrower than they need
+ * (see .gh-scards), so they neither shrink nor wrap. */
 .gh-partchips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--cpd-space-2x);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .gh-partchip {
-  display: inline-flex;
+  box-sizing: border-box;
+  display: flex;
   align-items: center;
-  gap: var(--cpd-space-1x);
-  padding: 2px var(--cpd-space-3x) 2px var(--cpd-space-2x);
+  justify-content: center;
+  gap: 3px;
+  min-height: 26px;
+  padding: 3px 7px;
   border-radius: 999px;
-  font: var(--cpd-font-body-sm-medium);
+  /* 11px: "Untrusted content" with its tick is about 126px, and a chip in a
+   * 440px card gets about 129px. At 13px it would need 147px. */
+  font: var(--cpd-font-body-xs-medium);
+  text-align: center;
   white-space: nowrap;
+}
+
+.gh-partchip > svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
 }
 
 .gh-partchip--no {
@@ -1898,8 +1912,7 @@ button.gh-logbadge {
 
 /* Service cards */
 /* As tall as the heading alone, like the trifecta's, so the cards start
- * the same distance below it. "Add a service" is centred on the heading
- * and overflows the row a little rather than making it taller. */
+ * the same distance below it. */
 .gh-services-head {
   height: 24px;
   display: flex;
@@ -1909,15 +1922,11 @@ button.gh-logbadge {
 
 .gh-scards {
   display: grid;
-  /* Two wide, filling in: the next service goes where the outline is. */
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* Filling in, two wide in a normal window: the next service goes where
+   * the outline is. 440px is what a card's three trifecta chips need on
+   * one line; narrower, the cards stack instead. */
+  grid-template-columns: repeat(auto-fill, minmax(min(440px, 100%), 1fr));
   gap: var(--cpd-space-4x);
-}
-
-@media (max-width: 960px) {
-  .gh-scards {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 /* "Add a service": an outline of a card, in the next free place. */

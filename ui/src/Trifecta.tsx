@@ -12,10 +12,16 @@ export function andList(items: string[]): string {
 
 type PartKey = "private_data" | "untrusted_content" | "external_communication";
 
-const PARTS: { key: PartKey; name: string; absent: string }[] = [
+const PARTS: { key: PartKey; name: string; absent: string; short?: string }[] = [
   { key: "private_data", name: "Private data", absent: "nothing included" },
   { key: "untrusted_content", name: "Untrusted content", absent: "colleagues only" },
-  { key: "external_communication", name: "External communication", absent: "read-only" },
+  {
+    key: "external_communication",
+    name: "External communication",
+    absent: "read-only",
+    // So three chips fit on one line of a service card.
+    short: "External comms",
+  },
 ];
 
 /** The parts a service contributes, for its card's tags. */
@@ -64,9 +70,20 @@ export function PartChips({ rating, service }: { rating: Rating | null; service:
       {PARTS.map((p) => {
         const yes = has.has(p.name);
         return (
-          <li key={p.key} className={yes ? `gh-partchip gh-partchip--${level}` : "gh-partchip gh-partchip--no"}>
+          <li
+            key={p.key}
+            className={yes ? `gh-partchip gh-partchip--${level}` : "gh-partchip gh-partchip--no"}
+            title={p.name}
+          >
             {yes ? TICK : CROSS}
-            {p.name}
+            {p.short ? (
+              <>
+                <span aria-hidden="true">{p.short}</span>
+                <span className="gh-visually-hidden">{p.name}</span>
+              </>
+            ) : (
+              p.name
+            )}
             <span className="gh-visually-hidden">{yes ? ": yes" : ": no"}</span>
           </li>
         );
