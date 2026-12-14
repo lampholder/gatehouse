@@ -1008,6 +1008,14 @@ outsiders write (Q4); the outsider switch stays on the Jira edit screen
   `GATEHOUSE_JIRA_SERVICE_DESK=1` (0.8.1 on), and "Give permission" on the
   Jira edit screen.
 
+## Unreleased: sidebar
+
+- Only the profile list scrolls. The logo, the live card, the Profiles
+  heading with its +, and Activity/Connection/Settings stay put (side by
+  side with the page; narrower windows still scroll it all together).
+- Activity, Connection and Settings are a fifth smaller: 36px rows, 14px
+  text, 16px icons. Profile links keep their size.
+
 ## 0.8.2: fixes from using 0.8.1
 
 - **Activity said "Command query_activity not allowed by ACL".** The

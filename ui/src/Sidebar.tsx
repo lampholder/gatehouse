@@ -115,24 +115,27 @@ export function Sidebar({
             <PlusIcon width={20} height={20} />
           </button>
         </div>
-        {active.length === 0 && (
-          <p className="gh-live-sub">No profiles yet. Press + to choose what Claude can reach.</p>
-        )}
-        {active.map(link)}
-        {archived.length > 0 && (
-          <>
-            <button
-              type="button"
-              className="gh-archived-toggle"
-              aria-expanded={archivedOpen}
-              onClick={() => setShowArchived(!archivedOpen)}
-            >
-              <ChevronIcon width={16} height={16} aria-hidden="true" className="gh-archived-chevron" />
-              Archived ({archived.length})
-            </button>
-            {archivedOpen && archived.map(link)}
-          </>
-        )}
+        {/* Only the profiles scroll: the logo, live card and nav stay put. */}
+        <div className="gh-profiles-list">
+          {active.length === 0 && (
+            <p className="gh-live-sub">No profiles yet. Press + to choose what Claude can reach.</p>
+          )}
+          {active.map(link)}
+          {archived.length > 0 && (
+            <>
+              <button
+                type="button"
+                className="gh-archived-toggle"
+                aria-expanded={archivedOpen}
+                onClick={() => setShowArchived(!archivedOpen)}
+              >
+                <ChevronIcon width={16} height={16} aria-hidden="true" className="gh-archived-chevron" />
+                Archived ({archived.length})
+              </button>
+              {archivedOpen && archived.map(link)}
+            </>
+          )}
+        </div>
       </div>
 
       <div className="gh-nav">
@@ -144,7 +147,7 @@ export function Sidebar({
             aria-current={page.kind === kind ? "page" : undefined}
             onClick={() => onNavigate({ kind })}
           >
-            <Icon width={20} height={20} className="gh-navicon" />
+            <Icon width={16} height={16} className="gh-navicon" />
             {label}
           </button>
         ))}
