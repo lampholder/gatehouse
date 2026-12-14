@@ -2384,12 +2384,16 @@ button.gh-logbadge {
   border-radius: 12px;
 }
 
+/* The focus ring goes round the name, not the whole card: a ring round
+ * the card looked like the popup itself had focus. */
 .gh-lc-name:focus-visible {
   outline: none;
 }
 
-.gh-lc-name:focus-visible::after {
+.gh-lc-name:focus-visible .gh-lc-name-text {
   outline: 2px solid var(--cpd-color-border-focused);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 .gh-lc-name-text {
