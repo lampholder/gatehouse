@@ -38,8 +38,13 @@ export function TrayPopover() {
     void load();
     const esc = (e: KeyboardEvent) => e.key === "Escape" && void closeTray();
     window.addEventListener("keydown", esc);
+    // Each time the popup opens, nothing in it has focus until you Tab:
+    // focus left on a button from last time shouldn't greet you.
+    const fresh = () => (document.activeElement as HTMLElement | null)?.blur();
+    window.addEventListener("focus", fresh);
     return () => {
       window.removeEventListener("keydown", esc);
+      window.removeEventListener("focus", fresh);
       unlisten.forEach((u) => u.then((f) => f()));
     };
   }, []);

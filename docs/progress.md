@@ -1008,6 +1008,26 @@ outsiders write (Q4); the outsider switch stays on the Jira edit screen
   `GATEHOUSE_JIRA_SERVICE_DESK=1` (0.8.1 on), and "Give permission" on the
   Jira edit screen.
 
+## 0.8.3: sidebar, trifecta chips, popup focus
+
+- Only the profile list scrolls. The logo, the live card, the Profiles
+  heading with its +, and Activity/Connection/Settings stay put (side by
+  side with the page; narrower windows still scroll it all together).
+- Activity, Connection and Settings are a fifth smaller: 36px rows, 14px
+  text, 16px icons. Profile links keep their size.
+- Service cards' trifecta chips (owner's brief): three equal chips on one
+  line, centred, never wrapping, in the panel's order: "Private data",
+  "Untrusted content", "External comms" (tooltip and screen-reader text
+  "External communication"). Cards are at least 440px; narrower, they
+  stack. Decision: the brief's 13px text doesn't fit. "Untrusted content"
+  with its tick needs about 147px and a chip gets about 129px, so chip text
+  is 11px with a 12px icon (about 126px). Chosen by the owner over wider
+  cards or another short label.
+- Menu bar popup: a blue ring could go round the whole live card. The
+  profile name is a link stretched over the card (so the card opens the
+  profile), and its focus ring was drawn round that stretch. The ring now
+  goes round the name only, and the popup clears focus each time it opens.
+
 ## 0.8.2: fixes from using 0.8.1
 
 - **Activity said "Command query_activity not allowed by ACL".** The
