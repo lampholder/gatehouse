@@ -1098,6 +1098,7 @@ fn start_core(app: &AppHandle) {
     tauri::async_runtime::spawn(async move {
         // A change Claude wants to make opens the tray popover, once.
         let mut shown_up_to = 0;
+        let mut alerted = false;
         while rx.changed().await.is_ok() {
             let snap = rx.borrow_and_update().clone();
             refresh_tray(&handle).await;
@@ -1112,6 +1113,11 @@ fn start_core(app: &AppHandle) {
                 shown_up_to = newest;
                 show_tray_window(&handle);
             }
+            // So does a failed check after Claude wrote to Jira, once.
+            if snap.jira_alert.is_some() && !alerted {
+                show_tray_window(&handle);
+            }
+            alerted = snap.jira_alert.is_some();
             let _ = handle.emit(STATUS_EVENT, status(&handle.state::<AppState>()));
         }
     });
