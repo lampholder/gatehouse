@@ -1008,6 +1008,17 @@ outsiders write (Q4); the outsider switch stays on the Jira edit screen
   `GATEHOUSE_JIRA_SERVICE_DESK=1` (0.8.1 on), and "Give permission" on the
   Jira edit screen.
 
+## Unreleased: naming a new profile
+
+- The sidebar's + opens "Name this profile". Nothing is created until you
+  press Create, so Cancel leaves no stray "New profile". The name is
+  checked like a rename: not blank, not too long, not another live
+  profile's name (`ProfileStore::create_named`). Then you're on the new
+  profile's page.
+- Before, + made "New profile" straight away and opened the Rename dialog
+  over its page. Duplicate did the same; now it just opens the copy,
+  called "… (copy)", to rename later from the ⋯ menu.
+
 ## 0.8.3: sidebar, trifecta chips, popup focus
 
 - Only the profile list scrolls. The logo, the live card, the Profiles

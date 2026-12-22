@@ -264,7 +264,8 @@ export interface RowView {
 }
 
 export const listProfiles = (): Promise<ProfileList> => invoke<ProfileList>("list_profiles");
-export const createProfile = (): Promise<Profile> => invoke<Profile>("create_profile");
+/** A new, empty profile with this name. */
+export const createProfile = (name: string): Promise<Profile> => invoke<Profile>("create_profile", { name });
 export const saveProfile = (p: Pick<Profile, "id" | "name" | "default_length" | "services">): Promise<Profile> =>
   invoke<Profile>("save_profile", {
     profile: {

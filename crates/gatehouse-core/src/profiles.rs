@@ -478,8 +478,28 @@ impl ProfileStore {
 
     /// A new, empty profile, saved straight away.
     pub async fn create(&self) -> Result<Profile, ProfileError> {
+        self.create_with(None).await
+    }
+
+    /// A new, empty profile with the name the user gave it ("Name this
+    /// profile"). The same checks as renaming: not blank, not too long, not
+    /// another live profile's name.
+    pub async fn create_named(&self, name: &str) -> Result<Profile, ProfileError> {
+        let name = valid_name(name)?;
+        self.create_with(Some(name)).await
+    }
+
+    async fn create_with(&self, name: Option<String>) -> Result<Profile, ProfileError> {
         self.mutate(|profiles| {
-            let name = unique_name(profiles, "New profile");
+            let name = match name {
+                Some(n) if name_taken(profiles, None, &n) => {
+                    return Err(ProfileError::Invalid(format!(
+                        "There's already a profile called \"{n}\"."
+                    )));
+                }
+                Some(n) => n,
+                None => unique_name(profiles, "New profile"),
+            };
             let p = Profile {
                 id: new_id("p"),
                 version: 1,
@@ -507,10 +527,7 @@ impl ProfileStore {
                 Some(_) => {}
             }
             let name = valid_name(&edit.name)?;
-            if profiles
-                .iter()
-                .any(|p| p.id != edit.id && !p.archived && p.name.eq_ignore_ascii_case(&name))
-            {
+            if name_taken(profiles, Some(&edit.id), &name) {
                 return Err(ProfileError::Invalid(format!(
                     "There's already a profile called \"{name}\"."
                 )));
@@ -877,6 +894,14 @@ fn valid_rules(rules: Vec<Rule>) -> Result<Vec<Rule>, ProfileError> {
 }
 
 /// `base`, or `base 2`, `base 3`… if a profile that isn't archived has it.
+/// Whether a live profile other than `except` is called `name` (case
+/// ignored).
+fn name_taken(profiles: &[Profile], except: Option<&str>, name: &str) -> bool {
+    profiles
+        .iter()
+        .any(|p| Some(p.id.as_str()) != except && !p.archived && p.name.eq_ignore_ascii_case(name))
+}
+
 fn unique_name(profiles: &[Profile], base: &str) -> String {
     let taken = |n: &str| {
         profiles
@@ -943,6 +968,23 @@ mod tests {
         assert!(list.profiles.is_empty());
         // Nothing to write yet.
         assert!(!dir.path().join(FILE_NAME).exists());
+    }
+
+    #[tokio::test]
+    async fn a_new_profile_takes_the_name_given() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = store(&dir).await;
+        let p = s.create_named("  Product research ").await.unwrap();
+        assert_eq!((p.name.as_str(), p.version), ("Product research", 1));
+        assert!(p.services.drive.rules.is_empty());
+        // Checked like a rename; nothing is created when it fails.
+        for bad in ["", "   ", "product RESEARCH", "a\nb"] {
+            assert!(
+                matches!(s.create_named(bad).await, Err(ProfileError::Invalid(_))),
+                "{bad:?}"
+            );
+        }
+        assert_eq!(s.list().await.profiles.len(), 1);
     }
 
     #[tokio::test]

@@ -232,11 +232,12 @@ async fn list_profiles(state: tauri::State<'_, AppState>) -> Result<ProfileList,
 async fn create_profile(
     app: AppHandle,
     state: tauri::State<'_, AppState>,
+    name: String,
 ) -> Result<Profile, String> {
     let p = state
         .services
         .profiles
-        .create()
+        .create_named(&name)
         .await
         .map_err(|e| e.to_string())?;
     state.services.profile_saved(&p);
