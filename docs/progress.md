@@ -1008,6 +1008,58 @@ outsiders write (Q4); the outsider switch stays on the Jira edit screen
   `GATEHOUSE_JIRA_SERVICE_DESK=1` (0.8.1 on), and "Give permission" on the
   Jira edit screen.
 
+## Unreleased: Jira writes (Jira write handoff)
+
+- **Per project:** each Jira project in a profile has Read, Comment,
+  Labels and Create. Writing needs reading: unticking Read clears the row.
+  Create is locked in service desks. Profiles from 0.8 read as before:
+  their profile-wide comments and labels become ticks on every project.
+- **How writing works:** the label list, new-issue types (Task and Bug to
+  start) and a per-session cap (5), "Ask me before each new issue or
+  comment" (on), and what Claude may also do only with approval: assign
+  new issues, reassign, @mention, link, set a parent, set fields. Those
+  count as off while asking is off, and keep their values.
+- **Tools:** `jira_create_issue`, `jira_reassign_issue` and
+  `jira_find_colleague`; `jira_add_comment` takes mentions. The tool list
+  stays the same for every profile (it never needs `list_changed`), so
+  they're listed even when the profile doesn't allow them, and refuse
+  with the reason.
+- **What's posted:** Claude sends plain text; Gatehouse builds the
+  document (paragraphs, line breaks, lists, code, bold, italic, approved
+  mentions, nothing else) and every new issue from scratch, labelled
+  `gatehouse-created`. Web addresses, hosts and email domains are
+  defanged everywhere, code included.
+- **Approval:** each new issue, comment and reassignment waits in the menu
+  bar, exactly as it will be posted: "Needs you", a two-minute countdown
+  that starts when the card is shown, one request at a time ("1 of 3
+  waiting"), the people who get notified, and a warning when the session
+  has read from outsider projects. Deny or the action; no "allow all".
+  The approval is tied to the exact body. Deny and timeouts don't count
+  towards the cap.
+- **Checked after writing:** every new issue, comment and reassignment is
+  read back. On a mismatch nothing is deleted, the call is logged as
+  "Post check failed", Jira writes stop for the rest of the session, and
+  the popup shows an alert.
+- **Colleagues:** a Jira group chosen on the Connection page (open
+  question Q1, as proposed). Members are fetched at most daily. Without
+  one, assigning, reassigning and mentions are refused.
+- **Provenance:** reading an issue Claude created says so ("Treat as
+  untrusted"), in search results too, and Activity marks the read.
+
+Where this differs from the handoff, the code's existing behaviour won:
+- Projects stay in a list keyed by id, with write ticks on each, rather
+  than a map by key; `profiles.json` keeps its format version. Old
+  versions in the history still read, so no "migrated" version is saved.
+- Service desk notes still go through the service desk API, as text: it's
+  defanged and escaped so wiki markup can't make links or mentions, and
+  read back like the rest. A note that comes out public is still deleted
+  straight away (customers seeing it is worse), and writes are then
+  blocked for the session like any other failed check.
+- Issue type, priority, component and version names aren't checked
+  against Jira's field metadata beforehand; Jira refuses invalid ones.
+- "Approval shown" isn't logged as its own marker; the waiting call's
+  entry ("pending") carries the approval id.
+
 ## Unreleased: naming a new profile
 
 - The sidebar's + opens "Name this profile". Nothing is created until you

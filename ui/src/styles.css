@@ -2665,6 +2665,57 @@ html.gh-tray-root body {
   cursor: pointer;
 }
 
+/* Issue types read as words, not code. */
+.gh-labelinput--plain .gh-labelchip {
+  font-family: inherit;
+  font: var(--cpd-font-body-md-regular);
+}
+
+/* "How writing works" (Jira write handoff 1.2). */
+.gh-newissues {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: var(--cpd-space-3x) var(--cpd-space-4x);
+}
+
+.gh-newissues-max {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cpd-space-2x);
+}
+
+.gh-num-input {
+  width: 80px;
+  text-align: center;
+}
+
+.gh-approval-opts {
+  margin-top: var(--cpd-space-3x);
+  padding-left: var(--cpd-space-4x);
+  border-left: 2px solid var(--cpd-color-separator-primary);
+}
+
+.gh-approval-opts .gh-cap {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.gh-approval-opts .gh-cap:first-child {
+  border-top: 1px solid var(--cpd-color-separator-primary);
+}
+
+/* Asking is off: the options count as off, and keep their values. */
+.gh-approval-opts--off .gh-caps {
+  opacity: 0.55;
+}
+
+.gh-approval-opts-head {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: var(--cpd-space-2x);
+}
+
 /* "What Claude can reach" in Jira: one box, fixed columns. */
 .gh-jbox {
   border: 1px solid var(--cpd-color-separator-primary);
@@ -2739,10 +2790,11 @@ html.gh-tray-root body {
 
 .gh-jrow {
   display: grid;
-  grid-template-columns: 44px 64px minmax(0, 1fr) 104px 80px 168px;
+  /* Key, project, Read, Comment, Labels, Create, Outsiders. */
+  grid-template-columns: 64px minmax(0, 1fr) 72px 88px 72px 72px 104px;
   align-items: center;
   gap: 0 var(--cpd-space-2x);
-  min-width: 620px;
+  min-width: 680px;
   padding: var(--cpd-space-3x) var(--cpd-space-4x);
   border-top: 1px solid var(--cpd-color-separator-primary);
 }
@@ -2798,6 +2850,38 @@ html.gh-tray-root body {
   display: flex;
   justify-content: center;
   text-align: center;
+}
+
+/* A write tick that isn't available until Read is on. */
+.gh-check--unavailable {
+  border-color: var(--cpd-color-border-disabled);
+  background: transparent;
+}
+
+/* Create in a service desk: never. */
+.gh-jlocked {
+  display: inline-flex;
+  width: 44px;
+  height: 44px;
+  margin: 0 -10px;
+  align-items: center;
+  justify-content: center;
+  color: var(--cpd-color-icon-tertiary);
+}
+
+.gh-jbox-foot {
+  display: flex;
+  gap: var(--cpd-space-2x);
+  align-items: flex-start;
+  margin: 0;
+  padding: var(--cpd-space-3x) var(--cpd-space-4x);
+  border-top: 1px solid var(--cpd-color-separator-primary);
+}
+
+.gh-jbox-foot svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--cpd-color-icon-secondary);
 }
 
 /* Connection: services (Jira handoff 7, screen 06). */
@@ -2911,4 +2995,178 @@ html.gh-tray-root body {
 
 .gh-checked-title {
   font: var(--cpd-font-body-md-semibold);
+}
+
+/* A Jira write waiting for the user (Jira write handoff 2, screen 04):
+ * the amber "needs you" card. */
+.gh-tray--jira {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+
+.gh-jchange {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cpd-space-3x);
+  min-height: 0;
+  padding: var(--cpd-space-4x) var(--cpd-space-5x);
+  border: 1px solid var(--cpd-color-orange-700, #f5a35b);
+  border-radius: 14px;
+  background: var(--cpd-color-orange-100, #fff8f1);
+}
+
+.gh-tray--jira .gh-jchange {
+  flex: 1;
+  overflow: auto;
+}
+
+.gh-jchange-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cpd-space-2x);
+}
+
+.gh-jchange-needs {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cpd-space-2x);
+  font: var(--cpd-font-body-md-semibold);
+  color: var(--cpd-color-orange-1100, #a03b00);
+}
+
+.gh-jchange-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--cpd-color-orange-800, #f2862d);
+}
+
+.gh-jchange-title {
+  margin: 0;
+  font: var(--cpd-font-heading-sm-semibold);
+}
+
+.gh-jchange-title + p {
+  margin: 2px 0 0;
+}
+
+.gh-jchange-preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cpd-space-1x);
+  padding: var(--cpd-space-3x) var(--cpd-space-4x);
+  border: 1px solid var(--cpd-color-separator-primary);
+  border-radius: 8px;
+  background: var(--cpd-color-bg-canvas-default);
+}
+
+.gh-jchange-head {
+  font: var(--cpd-font-body-sm-semibold);
+  color: var(--cpd-color-text-secondary);
+}
+
+.gh-jchange-summary {
+  font: var(--cpd-font-body-lg-semibold);
+  overflow-wrap: anywhere;
+}
+
+.gh-jchange-body {
+  margin: 0;
+  font: var(--cpd-font-body-md-regular);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.gh-jchange-body--clamped {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.gh-jchange-preview > .gh-link {
+  align-self: flex-start;
+}
+
+.gh-jchange-rows {
+  margin: var(--cpd-space-2x) 0 0;
+}
+
+.gh-jchange-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: var(--cpd-space-3x);
+  padding: var(--cpd-space-2x) 0;
+  border-top: 1px solid var(--cpd-color-separator-primary);
+}
+
+.gh-jchange-row dt {
+  font: var(--cpd-font-body-sm-semibold);
+  color: var(--cpd-color-text-secondary);
+}
+
+.gh-jchange-row dd {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+
+.gh-jchange-taint {
+  display: flex;
+  gap: var(--cpd-space-2x);
+  margin: 0;
+  color: var(--cpd-color-text-secondary);
+}
+
+.gh-jchange-taint svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.gh-jchange-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--cpd-space-3x);
+}
+
+.gh-tray-alert {
+  padding: var(--cpd-space-3x);
+}
+
+/* Connection, Jira: the colleague group (Jira write handoff 4.5). */
+.gh-colleagues {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cpd-space-2x);
+  margin-top: var(--cpd-space-3x);
+  padding-top: var(--cpd-space-3x);
+  border-top: 1px solid var(--cpd-color-separator-secondary);
+}
+
+.gh-colleagues-head {
+  display: flex;
+  flex-direction: column;
+}
+
+.gh-colleagues-row {
+  display: flex;
+  align-items: center;
+  gap: var(--cpd-space-2x);
+}
+
+.gh-colleagues-row > input {
+  flex: 1;
+  min-width: 0;
+}
+
+.gh-colleagues-found {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cpd-space-2x) var(--cpd-space-4x);
 }

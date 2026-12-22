@@ -48,11 +48,36 @@ export function changesFrom(before: Profile | undefined, after: Profile): string
     out.push(after.services.jira?.narrow_jql ? "Changed the Jira narrowing search" : "Removed the Jira narrowing search");
   if (before.services.jira && after.services.jira && before.services.jira.linked !== after.services.jira.linked)
     out.push(after.services.jira.linked === "hide" ? "Hides linked issues elsewhere" : "Shows keys of linked issues elsewhere");
+  // Per-project writes (Jira write handoff 1.1): "Comment on CSI", "No create in PROD".
+  const ticks = (p: Profile) => new Map((p.services.jira?.projects ?? []).map((x) => [x.id, x]));
+  const [tb, ta] = [ticks(before), ticks(after)];
+  for (const [id, x] of ta) {
+    const y = tb.get(id);
+    if (!y) continue;
+    for (const [k, on, off] of [
+      ["comment", "Comment in", "No comments in"],
+      ["labels", "Labels in", "No labels in"],
+      ["create", "Create in", "No new issues in"],
+    ] as const)
+      if (!!x[k] !== !!y[k]) out.push(`${x[k] ? on : off} ${x.key}`);
+  }
+  for (const [id, x] of ta)
+    if (!tb.has(id)) {
+      const w = [x.comment && "comment", x.labels && "labels", x.create && "create"].filter(Boolean);
+      if (w.length) out.push(`${x.key}: ${w.join(", ")}`);
+    }
   const [jab, jaa] = [before.services.jira?.access, after.services.jira?.access];
-  if (!!jab?.comments !== !!jaa?.comments) out.push(jaa?.comments ? "Jira comments on" : "Jira comments off");
-  if (!!jab?.set_labels !== !!jaa?.set_labels) out.push(jaa?.set_labels ? "Set labels on" : "Set labels off");
-  else if (jaa?.set_labels && (jab?.labels ?? []).join() !== (jaa.labels ?? []).join())
-    out.push(`Labels allowed: ${(jaa.labels ?? []).join(", ")}`);
+  if (jab && jaa) {
+    if ((jab.labels ?? []).join() !== (jaa.labels ?? []).join())
+      out.push(`Labels allowed: ${(jaa.labels ?? []).join(", ") || "none"}`);
+    if (jab.create.types.join() !== jaa.create.types.join()) out.push(`Issue types: ${jaa.create.types.join(", ")}`);
+    if (jab.create.max_per_session !== jaa.create.max_per_session)
+      out.push(`At most ${jaa.create.max_per_session} new issues per session`);
+    if (jab.ask !== jaa.ask) out.push(jaa.ask ? "Asks before Jira writes" : "Jira writes go ahead without asking");
+    const opts = Object.keys(jaa.with_approval) as (keyof typeof jaa.with_approval)[];
+    const changed = opts.filter((k) => jab.with_approval?.[k] !== jaa.with_approval[k]);
+    if (changed.length) out.push("Changed what Claude may do with approval");
+  }
   if (b.access.edits !== a.access.edits) out.push(a.access.edits ? "Edits on" : "Edits off");
   else if (a.access.edits && b.access.ask_before_edits !== a.access.ask_before_edits)
     out.push(a.access.ask_before_edits ? "Asks before each edit" : "Edits go ahead without asking");
@@ -90,9 +115,13 @@ export function servicesLine(s: Profile["services"]): string {
   return names.length ? names.join(" and ") : "No services yet";
 }
 
+/** Whether any Jira project allows any of these writes. */
+export const jiraWrites = (s: Profile["services"], ...what: ("comment" | "labels" | "create")[]): boolean =>
+  (s.jira?.projects ?? []).some((p) => what.some((w) => p[w]));
+
 /** "read-only", or "read and write" if any service can change anything. */
 export const accessLine = (s: Profile["services"]): string =>
-  (hasDrive(s) && s.drive.access.edits) || (hasJira(s) && (s.jira?.access?.comments || s.jira?.access?.set_labels))
+  (hasDrive(s) && s.drive.access.edits) || (hasJira(s) && jiraWrites(s, "comment", "labels", "create"))
     ? "read and write"
     : "read-only";
 
@@ -108,8 +137,9 @@ export function driveSummary(rules: Rule[]): string {
 export function canLine(s: Profile["services"]): string {
   const can = [
     hasDrive(s) && s.drive.access.edits && "edit",
-    hasJira(s) && s.jira?.access?.comments && "comment",
-    hasJira(s) && s.jira?.access?.set_labels && "label",
+    hasJira(s) && jiraWrites(s, "create") && "create",
+    hasJira(s) && jiraWrites(s, "comment") && "comment",
+    hasJira(s) && jiraWrites(s, "labels") && "label",
   ].filter(Boolean) as string[];
   if (!can.length) return "";
   return `can ${can.length > 1 ? `${can.slice(0, -1).join(", ")} and ${can[can.length - 1]}` : can[0]}`;

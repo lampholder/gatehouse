@@ -201,6 +201,8 @@ export function JiraCard({
   }, [j.site.cloud_id, ids, signedIn, rating]);
 
   const shown = j.projects.slice(0, CARD_RULES);
+  const keysWith = (...w: ("comment" | "labels" | "create")[]) =>
+    j.projects.filter((p) => w.some((k) => p[k])).map((p) => p.key);
   return (
     <section className="gh-scard" aria-label="Jira">
       <CardHead
@@ -213,12 +215,16 @@ export function JiraCard({
       <CanDo
         items={[
           { label: "Read issues and comments", yes: true },
-          { label: "Add comments", yes: !!j.access?.comments },
-          ...(j.access?.set_labels
-            ? [{ label: "Set labels", yes: true, sub: (j.access.labels ?? []).join(", ") }]
+          { label: "Comment", yes: keysWith("comment").length > 0, sub: keysWith("comment").join(", ") || undefined },
+          ...(keysWith("labels").length
+            ? [{ label: "Add labels", yes: true, sub: `${(j.access.labels ?? []).join(", ")} in ${keysWith("labels").join(", ")}` }]
+            : []),
+          { label: "Create issues", yes: keysWith("create").length > 0, sub: keysWith("create").join(", ") || undefined },
+          ...(keysWith("comment", "create").length
+            ? [{ label: "Asks before each new issue or comment", yes: j.access.ask }]
             : []),
         ]}
-        never="Never: create, move, assign or delete issues, remove labels, or change any other field."
+        never="Never: move or delete issues, remove labels, web links, watchers or attachments."
       />
       <div className="gh-scard-section">
         <h4 className="gh-scard-label">Can reach</h4>

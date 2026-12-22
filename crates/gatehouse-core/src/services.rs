@@ -167,6 +167,23 @@ impl Services {
         Ok(self.audit_folder())
     }
 
+    /// Sets the Jira colleague group (Jira write handoff 4.5), or clears
+    /// it, and remembers the choice.
+    pub async fn set_colleague_group(
+        &self,
+        group: Option<crate::settings::ColleagueGroup>,
+    ) -> Result<(), String> {
+        self.settings
+            .set(Settings {
+                jira_colleagues: group.clone(),
+                ..self.settings.get()
+            })
+            .await
+            .map_err(|e| format!("Gatehouse couldn't save the choice ({e})."))?;
+        self.gate.set_colleagues(group);
+        Ok(())
+    }
+
     /// Restores the sign-in and starts the session timer. Call once, inside
     /// the runtime.
     pub async fn start(&self) {

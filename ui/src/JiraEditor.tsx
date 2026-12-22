@@ -1,14 +1,26 @@
-// "What Claude can reach" on the Jira edit screen (rework handoff 4.2): the
-// site and a filter, the narrowing strip, then the project table with
-// fixed columns. Outsider marks are global (per project, every profile)
-// and wait for Save like the rest. The core checks it all again on save.
+// "What Claude can do, project by project" on the Jira edit screen (Jira
+// write handoff 1.1): the site and a filter, the narrowing strip, then the
+// project table with Read, Comment, Labels and Create. Writing needs
+// reading: unticking Read clears the row. Outsider marks are global (per
+// project, every profile) and wait for Save like the rest. The core checks
+// it all again on save.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Button, ToggleInput } from "@vector-im/compound-web";
 import CheckIcon from "@vector-im/compound-design-tokens/assets/web/icons/check";
+import InfoIcon from "@vector-im/compound-design-tokens/assets/web/icons/info";
 import LockIcon from "@vector-im/compound-design-tokens/assets/web/icons/lock";
 import SearchIcon from "@vector-im/compound-design-tokens/assets/web/icons/search";
 
-import { jiraProjects, type JiraFlags, type JiraProject, type JiraScope, type JiraSite, type Status } from "./api";
+import {
+  jiraProjects,
+  type JiraAccess,
+  type JiraFlags,
+  type JiraProject,
+  type JiraProjectRef,
+  type JiraScope,
+  type JiraSite,
+  type Status,
+} from "./api";
 import { startJiraSignIn } from "./JiraAccount";
 
 const TYPES: Record<string, string> = {
@@ -18,6 +30,29 @@ const TYPES: Record<string, string> = {
   product_discovery: "Product discovery",
 };
 
+/** A new scope's "how writing works" (Jira write handoff 1.2). */
+export const NEW_ACCESS: JiraAccess = {
+  create: { types: ["Task", "Bug"], max_per_session: 5 },
+  ask: true,
+  with_approval: { assign_new: true, reassign: false, mention: true, link: true, parent: false, fields: false },
+};
+
+/** The core's default, for scopes saved before writing was per project. */
+const CORE_ACCESS: JiraAccess = {
+  create: { types: ["Task", "Bug"], max_per_session: 5 },
+  ask: true,
+  with_approval: { assign_new: false, reassign: false, mention: false, link: false, parent: false, fields: false },
+};
+
+/** A project as the core stores it: write ticks only when on. */
+const tidyProject = (p: JiraProjectRef): JiraProjectRef => ({
+  id: p.id,
+  key: p.key,
+  ...(p.comment ? { comment: true } : {}),
+  ...(p.labels ? { labels: true } : {}),
+  ...(p.create ? { create: true } : {}),
+});
+
 /**
  * The same scope in the core's shape and field order, or `undefined` for one
  * with nothing in it (the core drops those), so drafts compare by JSON.
@@ -26,37 +61,42 @@ export function tidyJira(j: JiraScope | undefined): JiraScope | undefined {
   if (!j) return undefined;
   const narrow = (j.narrow_jql ?? "").trim();
   if (j.projects.length === 0 && !narrow) return undefined;
-  const a = j.access;
-  const labels = a?.labels ?? [];
-  const on = !!a && (a.comments || a.set_labels || labels.length > 0);
+  const a = { ...CORE_ACCESS, ...j.access };
+  const labels = a.labels ?? [];
+  const w = { ...CORE_ACCESS.with_approval, ...a.with_approval };
   return {
     site: { cloud_id: j.site.cloud_id, url: j.site.url },
-    projects: j.projects.map((p) => ({ id: p.id, key: p.key })),
+    projects: j.projects.map(tidyProject),
     ...(narrow ? { narrow_jql: j.narrow_jql } : {}),
     linked: j.linked,
-    ...(on
-      ? {
-          access: {
-            comments: !!a.comments,
-            set_labels: !!a.set_labels,
-            ...(labels.length ? { labels } : {}),
-          },
-        }
-      : {}),
+    access: {
+      ...(labels.length ? { labels } : {}),
+      create: { types: a.create.types, max_per_session: a.create.max_per_session },
+      ask: a.ask,
+      with_approval: {
+        assign_new: w.assign_new,
+        reassign: w.reassign,
+        mention: w.mention,
+        link: w.link,
+        parent: w.parent,
+        fields: w.fields,
+      },
+    },
   };
 }
 
 /** Whether JQL could mention the labels field: the core's check, loosely. */
 export const mentionsLabels = (jql: string | undefined): boolean => /\blabels\b/i.test(jql ?? "");
 
-/** Why a project is or isn't flagged, for its row. */
+/** Why a project is or isn't flagged, for its row: after its type. */
 function why(p: JiraProject, f: JiraFlags | undefined, marked: boolean): { text: string; flagged: boolean } {
   if (p.type_key === "service_desk" || f?.locked === "service_desk")
-    return { text: "Service desk: customers raise issues here", flagged: true };
-  if (f?.locked === "detected") return { text: f.reasons[0] ?? "Detected from recent authors", flagged: true };
-  if (marked) return { text: "Marked by you", flagged: true };
-  if (f?.sampled_at) return { text: "No customer or integration authors in the last 50 issues", flagged: false };
-  return { text: "Not checked yet", flagged: false };
+    return { text: "customers raise issues here", flagged: true };
+  if (f?.locked === "detected")
+    return { text: `detected: ${f.reasons[0] ?? "outsiders among recent authors"}`, flagged: true };
+  if (marked) return { text: "outsiders: marked by you", flagged: true };
+  if (f?.sampled_at) return { text: "colleagues only", flagged: false };
+  return { text: "not checked yet", flagged: false };
 }
 
 export function JiraProjectsPane({
@@ -145,23 +185,35 @@ export function JiraProjectsPane({
     );
 
   const otherSite = scope && site && scope.site.cloud_id !== site.cloud_id;
-  const chosen = new Set(otherSite ? [] : (scope?.projects.map((p) => p.id) ?? []));
-  const was = new Set(saved?.projects.map((p) => p.id) ?? []);
+  const refs = new Map((otherSite ? [] : (scope?.projects ?? [])).map((p) => [p.id, p]));
+  const was = new Map((saved?.projects ?? []).map((p) => [p.id, tidyProject(p)]));
   const base = (): JiraScope | null =>
     scope && !otherSite
       ? scope
       : site
-        ? { site: { cloud_id: site.cloud_id, url: site.url }, projects: [], linked: scope?.linked ?? "key_only" }
+        ? {
+            site: { cloud_id: site.cloud_id, url: site.url },
+            projects: [],
+            linked: scope?.linked ?? "key_only",
+            access: scope?.access ?? NEW_ACCESS,
+          }
         : null;
 
+  /** Read on or off. Off clears the row's write ticks with it. */
   const toggle = (p: JiraProject) => {
     const b = base();
     if (!b) return;
-    const projects = chosen.has(p.id)
+    const projects = refs.has(p.id)
       ? b.projects.filter((x) => x.id !== p.id)
       : [...b.projects, { id: p.id, key: p.key }];
     onChange(tidyJira({ ...b, projects }));
   };
+  const setWrite = (p: JiraProject, what: "comment" | "labels" | "create", on: boolean) => {
+    const b = base();
+    if (!b) return;
+    onChange(tidyJira({ ...b, projects: b.projects.map((x) => (x.id === p.id ? { ...x, [what]: on } : x)) }));
+  };
+  const labelsBlocked = mentionsLabels(scope?.narrow_jql);
   const setNarrow = (narrow_jql: string) => {
     const b = base();
     if (b) onChange({ ...b, narrow_jql });
@@ -192,7 +244,7 @@ export function JiraProjectsPane({
 
         <div className="gh-jbox-narrow">
           <label className="gh-jbox-label" htmlFor="jnarrow">
-            Narrow with a search
+            Narrow reading with a search
           </label>
           <div className="gh-jbox-field">
             <input
@@ -224,12 +276,20 @@ export function JiraProjectsPane({
             </span>
             <span role="columnheader">Key</span>
             <span role="columnheader">Project</span>
-            <span role="columnheader">Type</span>
-            <span role="columnheader" className="gh-jnum">
-              Issues
+            <span role="columnheader" className="gh-jcenter">
+              Read
+            </span>
+            <span role="columnheader" className="gh-jcenter">
+              Comment
+            </span>
+            <span role="columnheader" className="gh-jcenter">
+              Labels
+            </span>
+            <span role="columnheader" className="gh-jcenter">
+              Create
             </span>
             <span role="columnheader" className="gh-jcenter" title="Applies to every profile">
-              Outsiders write here
+              Outsiders
             </span>
           </div>
           {error && (
@@ -253,7 +313,49 @@ export function JiraProjectsPane({
             </div>
           )}
           {shown.map((p) => {
-            const on = chosen.has(p.id);
+            const ref = refs.get(p.id);
+            const on = !!ref;
+            const desk = p.type_key === "service_desk";
+            const before = was.get(p.id);
+            const changed = JSON.stringify(ref ? tidyProject(ref) : null) !== JSON.stringify(before ?? null);
+            const tick = (what: "comment" | "labels" | "create", label: string) => {
+              const checked = !!ref?.[what];
+              const blocked = what === "labels" && labelsBlocked && !checked;
+              if (what === "create" && desk)
+                return (
+                  <span
+                    className="gh-jlocked"
+                    title="New issues in a service desk would reach customers."
+                    aria-label={`${label} in ${p.key}: never in a service desk`}
+                  >
+                    <LockIcon width={16} height={16} aria-hidden="true" />
+                  </span>
+                );
+              return (
+                <button
+                  type="button"
+                  role="checkbox"
+                  className="gh-check-hit"
+                  aria-checked={checked}
+                  aria-label={`${label} in ${p.key}`}
+                  title={
+                    !on
+                      ? "Writing needs reading: tick Read first"
+                      : blocked
+                        ? "Unavailable while the narrowing search uses labels"
+                        : what === "comment" && desk
+                          ? "Internal notes only: customers never see them"
+                          : undefined
+                  }
+                  disabled={frozen || !on || blocked}
+                  onClick={() => setWrite(p, what, !checked)}
+                >
+                  <span className={`gh-check gh-check--${checked ? "included" : on ? "off" : "unavailable"}`}>
+                    {checked && <CheckIcon width={14} height={14} />}
+                  </span>
+                </button>
+              );
+            };
             const f = flags[p.id];
             const marked = marks[p.id] ?? !!f?.marked;
             const w = why(p, f, marked);
@@ -261,12 +363,24 @@ export function JiraProjectsPane({
             return (
               <div key={p.id} className={on ? "gh-jrow gh-jrow--on" : "gh-jrow"} role="row">
                 <span role="cell">
+                  <span className="gh-keypill">{p.key}</span>
+                </span>
+                <span role="cell" className="gh-jproject">
+                  <span className="gh-jname">
+                    {p.name}
+                    {changed && <span className="gh-tag gh-tag--accent">Changed</span>}
+                  </span>
+                  <span className={w.flagged ? "gh-jwhy gh-text-critical" : "gh-jwhy"}>
+                    {TYPES[p.type_key] ?? p.type_key} · {w.text}
+                  </span>
+                </span>
+                <span role="cell" className="gh-jcenter">
                   <button
                     type="button"
                     role="checkbox"
                     className="gh-check-hit"
                     aria-checked={on}
-                    aria-label={`${p.key} ${p.name}`}
+                    aria-label={`Read ${p.key} ${p.name}`}
                     disabled={frozen}
                     onClick={() => toggle(p)}
                   >
@@ -275,21 +389,14 @@ export function JiraProjectsPane({
                     </span>
                   </button>
                 </span>
-                <span role="cell">
-                  <span className="gh-keypill">{p.key}</span>
+                <span role="cell" className="gh-jcenter">
+                  {tick("comment", "Comment")}
                 </span>
-                <span role="cell" className="gh-jproject">
-                  <span className="gh-jname">
-                    {p.name}
-                    {on !== was.has(p.id) && <span className="gh-tag gh-tag--accent">Changed</span>}
-                  </span>
-                  <span className={w.flagged ? "gh-jwhy gh-text-critical" : "gh-jwhy"}>{w.text}</span>
+                <span role="cell" className="gh-jcenter">
+                  {tick("labels", "Labels")}
                 </span>
-                <span role="cell" className="gh-secondary">
-                  {TYPES[p.type_key] ?? p.type_key}
-                </span>
-                <span role="cell" className="gh-jnum gh-secondary">
-                  {p.issue_count !== null ? p.issue_count.toLocaleString("en-GB") : "–"}
+                <span role="cell" className="gh-jcenter">
+                  {tick("create", "Create")}
                 </span>
                 <span role="cell" className="gh-jcenter">
                   {lockedBy ? (
@@ -319,6 +426,11 @@ export function JiraProjectsPane({
             );
           })}
         </div>
+        <p className="gh-jbox-foot gh-secondary gh-small">
+          <InfoIcon width={16} height={16} aria-hidden="true" />
+          Writing to a project where outsiders write counts as a way out. Service desks can't be written to except as
+          internal notes. They never get new issues, and their tickets are never reassigned.
+        </p>
       </section>
     </>
   );

@@ -604,6 +604,60 @@ impl From<&gatehouse_core::jira::outsiders::ProjectFlags> for JiraFlagsView {
     }
 }
 
+/// The Jira group whose members Claude may assign and mention.
+#[tauri::command]
+fn jira_colleague_group(
+    state: tauri::State<'_, AppState>,
+) -> Option<gatehouse_core::settings::ColleagueGroup> {
+    state.services.settings.get().jira_colleagues
+}
+
+/// Sets the colleague group, on the signed-in site, or clears it.
+#[tauri::command]
+async fn set_jira_colleague_group(
+    state: tauri::State<'_, AppState>,
+    group: Option<JiraGroup>,
+) -> Result<(), String> {
+    use gatehouse_core::jira::JiraApi;
+    let group = match group {
+        Some(g) => {
+            let site = state.services.jira.site().ok_or("Sign in to Jira first.")?;
+            Some(gatehouse_core::settings::ColleagueGroup {
+                cloud_id: site.cloud_id,
+                group_id: g.group_id,
+                name: g.name,
+            })
+        }
+        None => None,
+    };
+    state.services.set_colleague_group(group).await
+}
+
+#[derive(Serialize, serde::Deserialize)]
+struct JiraGroup {
+    group_id: String,
+    name: String,
+}
+
+/// Groups on the signed-in site whose names contain `query`.
+#[tauri::command]
+async fn find_jira_groups(
+    state: tauri::State<'_, AppState>,
+    query: String,
+) -> Result<Vec<JiraGroup>, String> {
+    use gatehouse_core::jira::JiraApi;
+    let groups = state
+        .services
+        .jira
+        .find_groups(query.trim())
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(groups
+        .into_iter()
+        .map(|(group_id, name)| JiraGroup { group_id, name })
+        .collect())
+}
+
 /// Marks a Jira project as one where outsiders write, or undoes the mark.
 #[tauri::command]
 async fn jira_mark_outsiders(
@@ -1134,6 +1188,9 @@ pub fn run() {
             rate_services,
             jira_project_flags,
             jira_mark_outsiders,
+            jira_colleague_group,
+            set_jira_colleague_group,
+            find_jira_groups,
             extend_session,
             end_session,
             open_main,

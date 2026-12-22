@@ -16,7 +16,10 @@ import {
   type Profile,
   type Status,
 } from "./api";
+import { Alert } from "@vector-im/compound-web";
+
 import { ChangeCard } from "./ChangeCard";
+import { JiraChangeCard } from "./JiraChangeCard";
 import { LiveCard, NoSessionCard } from "./LiveCard";
 
 export function TrayPopover() {
@@ -49,7 +52,8 @@ export function TrayPopover() {
     };
   }, []);
 
-  const waiting = (status?.approvals ?? []).filter((c) => c.answer === null);
+  // Timed-out requests are over; queued Jira ones wait their turn.
+  const waiting = (status?.approvals ?? []).filter((c) => c.answer === null && !c.timed_out);
   const asking = waiting.length > 0;
 
   // The window fits what it shows; a waiting change gets the full height.
@@ -71,6 +75,18 @@ export function TrayPopover() {
   if (waiting.length > 0) {
     // Oldest first, one at a time: just the change and Allow or Decline.
     const [c, ...more] = waiting;
+    if (c.jira)
+      return (
+        <div className="gh-tray gh-tray--asking gh-tray--jira">
+          {status?.jira_alert && <JiraAlert text={status.jira_alert} />}
+          <JiraChangeCard
+            key={c.id}
+            c={{ ...c, jira: c.jira }}
+            waiting={waiting.length}
+            onAnswered={() => more.length === 0 && void closeTray()}
+          />
+        </div>
+      );
     return (
       <div className="gh-tray gh-tray--asking">
         <header className="gh-tray-head">
@@ -86,6 +102,7 @@ export function TrayPopover() {
   return (
     <div className="gh-tray" ref={body}>
       {error && <p className="gh-note gh-note--critical gh-small">{error}</p>}
+      {status?.jira_alert && <JiraAlert text={status.jira_alert} />}
       {status?.session ? (
         <LiveCard
           status={status}
@@ -107,6 +124,17 @@ export function TrayPopover() {
           Quit Gatehouse
         </button>
       </footer>
+    </div>
+  );
+}
+
+/** A check after Claude wrote to Jira failed (Jira write handoff 4.3). */
+function JiraAlert({ text }: { text: string }) {
+  return (
+    <div className="gh-tray-alert">
+      <Alert type="critical" title="Jira writes are blocked">
+        {text}
+      </Alert>
     </div>
   );
 }
