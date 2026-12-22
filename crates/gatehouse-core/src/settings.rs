@@ -14,6 +14,19 @@ pub struct Settings {
     /// default ([`gatehouse_shared::paths::default_audit_dir`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audit_dir: Option<PathBuf>,
+    /// The Jira group whose members Claude may assign and @mention, with
+    /// approval (Jira write handoff, open question 1). Without one,
+    /// assigning, reassigning and mentions aren't available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jira_colleagues: Option<ColleagueGroup>,
+}
+
+/// A Jira group, on one site.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ColleagueGroup {
+    pub cloud_id: String,
+    pub group_id: String,
+    pub name: String,
 }
 
 pub struct SettingsStore {
@@ -70,6 +83,7 @@ mod tests {
         assert_eq!(store.get(), Settings::default());
         let s = Settings {
             audit_dir: Some("/logs/gatehouse".into()),
+            ..Settings::default()
         };
         store.set(s.clone()).await.unwrap();
         assert_eq!(SettingsStore::load(Some(dir.path())).get(), s);

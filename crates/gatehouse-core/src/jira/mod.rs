@@ -7,6 +7,7 @@
 
 pub mod adf;
 pub mod auth;
+pub mod compose;
 pub mod jql;
 pub mod outsiders;
 
@@ -60,6 +61,40 @@ pub struct CommentPage {
     pub comments: Vec<Value>,
     pub start_at: u64,
     pub total: u64,
+}
+
+/// An issue type a project can create (`createmeta`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IssueType {
+    pub id: String,
+    pub name: String,
+    pub subtask: bool,
+    /// 1 for epics and other types that can be parents, 0 for standard
+    /// types, -1 for sub-tasks.
+    pub hierarchy_level: i64,
+}
+
+/// A kind of issue link: "Blocks", with "blocks" and "is blocked by".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkType {
+    pub id: String,
+    pub name: String,
+    pub inward: String,
+    pub outward: String,
+}
+
+/// Someone in Jira: a colleague Claude may assign or mention.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Person {
+    pub account_id: String,
+    pub name: String,
+}
+
+/// A new issue's id and key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Created {
+    pub id: String,
+    pub key: String,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -122,6 +157,25 @@ pub trait JiraApi: Send + Sync {
     fn delete_comment<'a>(&'a self, key: &'a str, id: &'a str) -> JiraFuture<'a, ()>;
     /// Adds labels with the `add` operation: existing labels stay.
     fn add_labels<'a>(&'a self, key: &'a str, labels: &'a [String]) -> JiraFuture<'a, ()>;
+
+    // Jira write handoff 3 and 4.
+
+    /// One comment, as stored: for the check after posting.
+    fn comment<'a>(&'a self, key: &'a str, id: &'a str) -> JiraFuture<'a, Value>;
+    /// The issue types a project can create.
+    fn issue_types<'a>(&'a self, project_id: &'a str) -> JiraFuture<'a, Vec<IssueType>>;
+    /// `POST /issue` with exactly `body`.
+    fn create_issue<'a>(&'a self, body: &'a Value) -> JiraFuture<'a, Created>;
+    fn link_types(&self) -> JiraFuture<'_, Vec<LinkType>>;
+    /// Links `from` to `to` so that `from` <outward> `to`, such as "PROD-9
+    /// blocks PROD-4".
+    fn link<'a>(&'a self, type_id: &'a str, from: &'a str, to: &'a str) -> JiraFuture<'a, ()>;
+    /// Sets an issue's assignee: only ever to a colleague.
+    fn assign<'a>(&'a self, key: &'a str, account_id: &'a str) -> JiraFuture<'a, ()>;
+    /// A group's active members, by group id. At most 1,000.
+    fn group_members<'a>(&'a self, group_id: &'a str) -> JiraFuture<'a, Vec<Person>>;
+    /// Groups whose name contains `query`: (id, name), for choosing one.
+    fn find_groups<'a>(&'a self, query: &'a str) -> JiraFuture<'a, Vec<(String, String)>>;
 }
 
 /// Where Atlassian is. Tests point these at a fake.
@@ -356,6 +410,15 @@ async fn jira_message(resp: reqwest::Response) -> String {
     }
 }
 
+fn issue_type_of(t: &Value) -> Option<IssueType> {
+    Some(IssueType {
+        id: t["id"].as_str()?.to_owned(),
+        name: t["name"].as_str()?.to_owned(),
+        subtask: t["subtask"].as_bool().unwrap_or(false),
+        hierarchy_level: t["hierarchyLevel"].as_i64().unwrap_or(0),
+    })
+}
+
 /// A project from Jira's JSON.
 pub fn project_of(v: &Value) -> Option<Project> {
     Some(Project {
@@ -555,6 +618,173 @@ impl JiraApi for JiraClient {
             )
             .await?;
             Ok(())
+        })
+    }
+
+    fn comment<'a>(&'a self, key: &'a str, id: &'a str) -> JiraFuture<'a, Value> {
+        Box::pin(async move {
+            if !valid_key(key) || id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(JiraError::NotFound);
+            }
+            self.get_json(&self.url(&["issue", key, "comment", id])?, &[])
+                .await
+        })
+    }
+
+    fn issue_types<'a>(&'a self, project_id: &'a str) -> JiraFuture<'a, Vec<IssueType>> {
+        Box::pin(async move {
+            if project_id.is_empty() || !project_id.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(JiraError::NotFound);
+            }
+            let v = self
+                .get_json(
+                    &self.url(&["issue", "createmeta", project_id, "issuetypes"])?,
+                    &[("maxResults", "100".into())],
+                )
+                .await?;
+            // `issueTypes` today; `values` in older answers.
+            let list = v["issueTypes"]
+                .as_array()
+                .or_else(|| v["values"].as_array())
+                .cloned()
+                .unwrap_or_default();
+            Ok(list.iter().filter_map(issue_type_of).collect())
+        })
+    }
+
+    fn create_issue<'a>(&'a self, body: &'a Value) -> JiraFuture<'a, Created> {
+        Box::pin(async move {
+            let v: Value = self
+                .write(reqwest::Method::POST, &self.url(&["issue"])?, Some(body))
+                .await?
+                .json()
+                .await
+                .map_err(JiraError::network)?;
+            match (v["id"].as_str(), v["key"].as_str()) {
+                (Some(id), Some(key)) => Ok(Created {
+                    id: id.to_owned(),
+                    key: key.to_owned(),
+                }),
+                _ => Err(JiraError::Rejected(
+                    "Jira didn't say which issue it created.".into(),
+                )),
+            }
+        })
+    }
+
+    fn link_types(&self) -> JiraFuture<'_, Vec<LinkType>> {
+        Box::pin(async move {
+            let v = self.get_json(&self.url(&["issueLinkType"])?, &[]).await?;
+            Ok(v["issueLinkTypes"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|t| {
+                    Some(LinkType {
+                        id: t["id"].as_str()?.to_owned(),
+                        name: t["name"].as_str()?.to_owned(),
+                        inward: t["inward"].as_str().unwrap_or_default().to_owned(),
+                        outward: t["outward"].as_str().unwrap_or_default().to_owned(),
+                    })
+                })
+                .collect())
+        })
+    }
+
+    fn link<'a>(&'a self, type_id: &'a str, from: &'a str, to: &'a str) -> JiraFuture<'a, ()> {
+        Box::pin(async move {
+            // Jira's naming runs backwards: the issue that "blocks" is the
+            // inward one in this call.
+            let body = json!({
+                "type": { "id": type_id },
+                "inwardIssue": { "key": from },
+                "outwardIssue": { "key": to },
+            });
+            self.write(
+                reqwest::Method::POST,
+                &self.url(&["issueLink"])?,
+                Some(&body),
+            )
+            .await?;
+            Ok(())
+        })
+    }
+
+    fn assign<'a>(&'a self, key: &'a str, account_id: &'a str) -> JiraFuture<'a, ()> {
+        Box::pin(async move {
+            if !valid_key(key) {
+                return Err(JiraError::NotFound);
+            }
+            self.write(
+                reqwest::Method::PUT,
+                &self.url(&["issue", key, "assignee"])?,
+                Some(&json!({ "accountId": account_id })),
+            )
+            .await?;
+            Ok(())
+        })
+    }
+
+    fn group_members<'a>(&'a self, group_id: &'a str) -> JiraFuture<'a, Vec<Person>> {
+        Box::pin(async move {
+            let mut out = Vec::new();
+            let mut start = 0u64;
+            loop {
+                let v = self
+                    .get_json(
+                        &self.url(&["group", "member"])?,
+                        &[
+                            ("groupId", group_id.to_owned()),
+                            ("includeInactiveUsers", "false".into()),
+                            ("startAt", start.to_string()),
+                            ("maxResults", "50".into()),
+                        ],
+                    )
+                    .await?;
+                let page = v["values"].as_array().cloned().unwrap_or_default();
+                for u in &page {
+                    // People only: not apps, and not customers.
+                    if u["accountType"].as_str().is_some_and(|t| t != "atlassian") {
+                        continue;
+                    }
+                    if let (Some(id), Some(name)) =
+                        (u["accountId"].as_str(), u["displayName"].as_str())
+                    {
+                        out.push(Person {
+                            account_id: id.to_owned(),
+                            name: name.to_owned(),
+                        });
+                    }
+                }
+                start += page.len() as u64;
+                if page.is_empty() || v["isLast"].as_bool() != Some(false) || out.len() >= 1000 {
+                    break;
+                }
+            }
+            out.truncate(1000);
+            Ok(out)
+        })
+    }
+
+    fn find_groups<'a>(&'a self, query: &'a str) -> JiraFuture<'a, Vec<(String, String)>> {
+        Box::pin(async move {
+            let v = self
+                .get_json(
+                    &self.url(&["groups", "picker"])?,
+                    &[("query", query.to_owned()), ("maxResults", "20".into())],
+                )
+                .await?;
+            Ok(v["groups"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|g| {
+                    Some((
+                        g["groupId"].as_str()?.to_owned(),
+                        g["name"].as_str()?.to_owned(),
+                    ))
+                })
+                .collect())
         })
     }
 }

@@ -149,7 +149,10 @@ impl Services {
             .await
             .map_err(|e| e.to_string())??;
         self.settings
-            .set(Settings { audit_dir: to })
+            .set(Settings {
+                audit_dir: to,
+                ..self.settings.get()
+            })
             .await
             .map_err(|e| {
                 format!("The log moved, but Gatehouse couldn't remember the choice ({e}).")
