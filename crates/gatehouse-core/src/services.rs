@@ -84,8 +84,13 @@ impl Services {
         let outsiders = Arc::new(crate::jira::outsiders::OutsiderStore::load(dir.as_deref()));
         let drive = Arc::new(DriveClient::new(auth.clone()));
         let rater = Arc::new(
-            Rater::new(core.clone(), drive.clone(), Some(jira.clone()), outsiders)
-                .with_owners_in(dir.as_deref()),
+            Rater::new(
+                core.clone(),
+                drive.clone(),
+                Some(jira.clone()),
+                outsiders.clone(),
+            )
+            .with_owners_in(dir.as_deref()),
         );
         let settings = Arc::new(SettingsStore::load(dir.as_deref()));
         let audit = Arc::new(open_audit(
@@ -104,8 +109,10 @@ impl Services {
                 drive.clone(),
                 audit.clone(),
             )
-            .with_jira(jira.clone()),
+            .with_jira(jira.clone())
+            .with_outsiders(outsiders.clone()),
         );
+        gate.set_colleagues(settings.get().jira_colleagues);
         Self {
             core,
             auth,

@@ -232,6 +232,21 @@ impl JiraApi for FakeJira {
 
     fn add_internal_note<'a>(&'a self, key: &'a str, text: &'a str) -> JiraFuture<'a, String> {
         let r = self.post(key, text.to_owned(), true);
+        if let Ok(id) = &r {
+            // Jira reads the note as wiki markup: escapes come out.
+            let mut plain = String::new();
+            let mut escaped = false;
+            for c in text.chars() {
+                if c == '\\' && !escaped {
+                    escaped = true;
+                    continue;
+                }
+                escaped = false;
+                plain.push(c);
+            }
+            let stored = self.stored(super::adf::from_text(&plain));
+            self.bodies.lock().unwrap().insert(id.clone(), stored);
+        }
         Box::pin(async move { r })
     }
 
