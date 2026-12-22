@@ -491,7 +491,7 @@ impl JiraService {
             d.query_len = Some(len);
             d
         };
-        if !scope.access.comments {
+        if !scope.projects.iter().any(|p| p.comment) {
             return with_len(Done::error(
                 "[Gatehouse] The active profile doesn't allow Jira comments.",
                 "deny",
@@ -520,6 +520,20 @@ impl JiraService {
         let project = issue["fields"]["project"]["id"]
             .as_str()
             .unwrap_or_default();
+        // Per project (Jira write handoff 1.1).
+        if !scope.project(project).is_some_and(|p| p.comment) {
+            return with_len(
+                Done::error(
+                    format!(
+                        "[Gatehouse] The active profile doesn't allow comments in {}.",
+                        project_key(&key)
+                    ),
+                    "deny",
+                    Some("comments_off"),
+                )
+                .with_ids(&[&id]),
+            );
+        }
         // The project's type now, not as it was when the profile was saved.
         let service_desk = match self.current_projects(scope).await {
             Ok(c) => match c.get(project) {
@@ -609,7 +623,7 @@ impl JiraService {
 
     async fn add_labels(&self, scope: &JiraScope, key: &str, labels: Vec<String>) -> Done {
         let a = &scope.access;
-        if !a.set_labels {
+        if !scope.projects.iter().any(|p| p.labels) {
             return Done::error(
                 "[Gatehouse] The active profile doesn't allow setting Jira labels.",
                 "deny",
@@ -665,6 +679,20 @@ impl JiraService {
         };
         let id = issue["id"].as_str().unwrap_or_default().to_owned();
         let key = issue["key"].as_str().unwrap_or(key).to_owned();
+        let project = issue["fields"]["project"]["id"]
+            .as_str()
+            .unwrap_or_default();
+        if !scope.project(project).is_some_and(|p| p.labels) {
+            return Done::error(
+                format!(
+                    "[Gatehouse] The active profile doesn't allow adding labels in {}.",
+                    project_key(&key)
+                ),
+                "deny",
+                Some("labels_off"),
+            )
+            .with_ids(&[&id]);
+        }
         let api = match self.api() {
             Ok(a) => a,
             Err(d) => return d,
@@ -730,11 +758,7 @@ impl Service for JiraService {
     }
 
     fn writes(&self, p: &Profile) -> bool {
-        self.in_profile(p)
-            && p.services
-                .jira
-                .as_ref()
-                .is_some_and(|j| j.access.comments || j.access.set_labels)
+        self.in_profile(p) && p.services.jira.as_ref().is_some_and(JiraScope::writes)
     }
 
     fn session_changed(&self) {
@@ -785,19 +809,44 @@ impl Service for JiraService {
 /// "read-only", or what Claude may change: "can comment (internal notes in
 /// service desks) and add the labels a, b".
 fn jira_access(j: &JiraScope) -> String {
-    let a = &j.access;
+    let keys = |f: fn(&crate::profiles::JiraProjectRef) -> bool| -> String {
+        j.projects
+            .iter()
+            .filter(|p| f(p))
+            .map(|p| p.key.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
     let mut can = Vec::new();
-    if a.comments {
-        can.push("comment (internal notes in service desks)".to_owned());
+    let comment = keys(|p| p.comment);
+    if !comment.is_empty() {
+        can.push(format!(
+            "comment in {comment} (internal notes in service desks)"
+        ));
     }
-    if a.set_labels {
-        can.push(format!("add the labels {}", a.labels.join(", ")));
+    let labels = keys(|p| p.labels);
+    if !labels.is_empty() {
+        can.push(format!(
+            "add the labels {} in {labels}",
+            j.access.labels.join(", ")
+        ));
+    }
+    let create = keys(|p| p.create);
+    if !create.is_empty() {
+        can.push(format!(
+            "create issues ({}, at most {} a session) in {create}",
+            j.access.create.types.join(", "),
+            j.access.create.max_per_session
+        ));
     }
     if can.is_empty() {
-        "read-only".to_owned()
-    } else {
-        format!("can read, {}", can.join(" and "))
+        return "read-only".to_owned();
     }
+    let mut out = format!("can read, {}", can.join("; "));
+    if j.access.ask {
+        out.push_str(". Each new issue, comment and reassignment waits for the user's approval");
+    }
+    out
 }
 
 fn not_connected() -> Done {

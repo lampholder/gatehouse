@@ -222,40 +222,38 @@ pub fn rate(services: &Services, facts: &Facts) -> Rating {
                 format!("couldn't check who writes in {}", unknown.join(", ")),
             ));
         }
-        // A way out (Jira handoff 6, rework handoff 4.2). A service desk's
-        // internal notes reach only agents; elsewhere, where outsiders
-        // write, a comment can reach them, or a sync can carry it out. Any
-        // label in such a project can set off automation Gatehouse can't
-        // see. A project that couldn't be checked counts as one of those.
-        let a = &j.access;
-        if a.comments {
-            let out: Vec<&str> = j
-                .projects
+        // A way out (Jira write handoff 5). Where outsiders write, a
+        // comment or a new issue can reach them, or a sync can carry it
+        // out. A service desk's comments are internal notes, which reach
+        // only agents, and it never gets new issues. Labels count in a
+        // service desk too (rework handoff 2, owner's ruling): any label
+        // can set off automation Gatehouse can't see. A project that
+        // couldn't be checked counts as one where outsiders write.
+        // Assigning, reassigning and @mentions go to colleagues only, so
+        // they don't count.
+        let outsiders = |p: &&crate::profiles::JiraProjectRef| {
+            facts.jira_flags.get(&p.id).is_none_or(|f| f.outsiders())
+        };
+        let service_desk = |p: &crate::profiles::JiraProjectRef| {
+            facts.jira_flags.get(&p.id).is_some_and(|f| f.service_desk)
+        };
+        let keys = |f: &dyn Fn(&crate::profiles::JiraProjectRef) -> bool| -> Vec<&str> {
+            j.projects
                 .iter()
-                .filter(|p| match facts.jira_flags.get(&p.id) {
-                    Some(f) => f.outsiders() && !f.service_desk,
-                    None => true,
-                })
+                .filter(outsiders)
+                .filter(|p| f(p))
                 .map(|p| p.key.as_str())
-                .collect();
+                .collect()
+        };
+        for (what, out) in [
+            ("comments", keys(&|p| p.comment && !service_desk(p))),
+            ("labels", keys(&|p| p.labels)),
+            ("new issues", keys(&|p| p.create && !service_desk(p))),
+        ] {
             if !out.is_empty() {
                 external.push(reason(
                     "jira",
-                    format!("comments in {}, where outsiders write", out.join(", ")),
-                ));
-            }
-        }
-        if a.set_labels {
-            let out: Vec<&str> = j
-                .projects
-                .iter()
-                .filter(|p| facts.jira_flags.get(&p.id).is_none_or(|f| f.outsiders()))
-                .map(|p| p.key.as_str())
-                .collect();
-            if !out.is_empty() {
-                external.push(reason(
-                    "jira",
-                    format!("labels in {}, where outsiders write", out.join(", ")),
+                    format!("{what} in {}, where outsiders write", out.join(", ")),
                 ));
             }
         }

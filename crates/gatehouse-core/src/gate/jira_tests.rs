@@ -71,14 +71,29 @@ impl J {
 
     /// Starts a session on a profile with these projects (by id).
     async fn start(&self, ids: &[&str], narrow: &str, linked: LinkedIssues) {
-        self.start_with(ids, narrow, linked, JiraAccess::default())
+        self.start_with(ids, narrow, linked, Writes::default())
             .await;
     }
 
     /// `start`, with write access.
-    async fn start_with(
+    async fn start_with(&self, ids: &[&str], narrow: &str, linked: LinkedIssues, w: Writes) {
+        let projects = ids
+            .iter()
+            .map(|id| JiraProjectRef {
+                comment: w.comment,
+                labels: w.labels,
+                create: w.create,
+                ..JiraProjectRef::read(id, "OLD")
+            })
+            .collect();
+        self.start_projects(projects, narrow, linked, w.access)
+            .await;
+    }
+
+    /// `start`, with each project's own write ticks.
+    async fn start_projects(
         &self,
-        ids: &[&str],
+        projects: Vec<JiraProjectRef>,
         narrow: &str,
         linked: LinkedIssues,
         access: JiraAccess,
@@ -90,13 +105,7 @@ impl J {
                     cloud_id: "cloud-1".into(),
                     url: "https://example.atlassian.net".into(),
                 },
-                projects: ids
-                    .iter()
-                    .map(|id| JiraProjectRef {
-                        id: id.to_string(),
-                        key: "OLD".into(),
-                    })
-                    .collect(),
+                projects,
                 narrow_jql: narrow.into(),
                 linked,
                 access,
@@ -587,19 +596,43 @@ async fn status_lists_jira() {
     );
 }
 
-fn comments_on() -> JiraAccess {
-    JiraAccess {
-        comments: true,
-        ..Default::default()
+/// What a test profile may write, in every one of its projects.
+struct Writes {
+    comment: bool,
+    labels: bool,
+    create: bool,
+    access: JiraAccess,
+}
+
+impl Default for Writes {
+    fn default() -> Self {
+        Self {
+            comment: false,
+            labels: false,
+            create: false,
+            // Not asking, unless a test is about asking.
+            access: JiraAccess {
+                ask: false,
+                ..JiraAccess::default()
+            },
+        }
     }
 }
 
-fn labels(allowed: &[&str]) -> JiraAccess {
-    JiraAccess {
-        set_labels: true,
-        labels: allowed.iter().map(|l| l.to_string()).collect(),
-        ..Default::default()
+fn comments_on() -> Writes {
+    Writes {
+        comment: true,
+        ..Writes::default()
     }
+}
+
+fn labels(allowed: &[&str]) -> Writes {
+    let mut w = Writes {
+        labels: true,
+        ..Writes::default()
+    };
+    w.access.labels = allowed.iter().map(|l| l.to_string()).collect();
+    w
 }
 
 #[tokio::test]
@@ -616,6 +649,59 @@ async fn comments_need_the_profile_to_allow_them() {
     assert!(r.is_error);
     assert_eq!(j.last().entry.reason.as_deref(), Some("comments_off"));
     assert!(j.jira.posted.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn writes_are_allowed_project_by_project() {
+    // Read PROD and ESS; comment and add labels only in PROD.
+    let j = J::new().await;
+    j.jira.issue("PROD-1", "10001", json!({}));
+    j.jira.project("10004", "ESS", "software");
+    j.jira.issue("ESS-1", "10004", json!({}));
+    let mut access = Writes::default().access;
+    access.labels = vec!["claude".into()];
+    j.start_projects(
+        vec![
+            JiraProjectRef {
+                comment: true,
+                labels: true,
+                ..JiraProjectRef::read("10001", "PROD")
+            },
+            JiraProjectRef::read("10004", "ESS"),
+        ],
+        "",
+        LinkedIssues::KeyOnly,
+        access,
+    )
+    .await;
+    let r = j
+        .call(
+            names::JIRA_ADD_COMMENT,
+            json!({"key": "ESS-1", "body": "Hi"}),
+        )
+        .await;
+    assert!(
+        r.text.contains("doesn't allow comments in ESS"),
+        "{}",
+        r.text
+    );
+    assert_eq!(j.last().entry.reason.as_deref(), Some("comments_off"));
+    let r = j
+        .call(
+            names::JIRA_ADD_LABELS,
+            json!({"key": "ESS-1", "labels": ["claude"]}),
+        )
+        .await;
+    assert!(r.is_error);
+    assert_eq!(j.last().entry.reason.as_deref(), Some("labels_off"));
+    assert!(j.jira.posted.lock().unwrap().is_empty());
+    let r = j
+        .call(
+            names::JIRA_ADD_COMMENT,
+            json!({"key": "PROD-1", "body": "Hi"}),
+        )
+        .await;
+    assert!(!r.is_error, "{}", r.text);
 }
 
 #[tokio::test]
@@ -815,19 +901,19 @@ async fn labels_come_only_from_the_profile_s_list() {
 async fn set_labels_can_t_be_saved_with_a_narrowing_search_on_labels() {
     let j = J::new().await;
     let p = j.profiles.create().await.unwrap();
-    let scope = |narrow: &str, access: JiraAccess| Services {
+    let scope = |narrow: &str, w: Writes| Services {
         jira: Some(JiraScope {
             site: JiraSiteRef {
                 cloud_id: "cloud-1".into(),
                 url: "https://example.atlassian.net".into(),
             },
             projects: vec![JiraProjectRef {
-                id: "10001".into(),
-                key: "PROD".into(),
+                labels: w.labels,
+                ..JiraProjectRef::read("10001", "PROD")
             }],
             narrow_jql: narrow.into(),
             linked: LinkedIssues::KeyOnly,
-            access,
+            access: w.access,
         }),
         ..Services::default()
     };
@@ -853,7 +939,7 @@ async fn set_labels_can_t_be_saved_with_a_narrowing_search_on_labels() {
     // With Set labels off, the narrowing search may use labels, and the
     // list is kept for later.
     let mut off = labels(&["claude", "claude"]);
-    off.set_labels = false;
+    off.labels = false;
     let saved = save(scope("labels = claude", off)).await.unwrap();
     assert_eq!(saved.services.jira.unwrap().access.labels, ["claude"]);
 }
