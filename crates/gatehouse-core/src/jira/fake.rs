@@ -7,7 +7,10 @@ use std::sync::Mutex;
 
 use serde_json::{Value, json};
 
-use super::{CommentPage, IssuePage, JiraApi, JiraError, JiraFuture, Project, Site};
+use super::{
+    CommentPage, Created, IssuePage, IssueType, JiraApi, JiraError, JiraFuture, LinkType, Person,
+    Project, Site,
+};
 
 #[derive(Default)]
 pub struct FakeJira {
@@ -34,6 +37,25 @@ pub struct FakeJira {
     pub labelled: Mutex<Vec<(String, Vec<String>)>>,
     /// The write error to return instead, once.
     pub write_error: Mutex<Option<JiraError>>,
+    /// Comment bodies as posted, by comment id: what `comment` returns.
+    pub bodies: Mutex<HashMap<String, Value>>,
+    /// Issue types by project id. Default: Task, Bug, Epic and Sub-task.
+    pub types: Mutex<HashMap<String, Vec<IssueType>>>,
+    /// Bodies sent to `POST /issue`, in order.
+    pub created: Mutex<Vec<Value>>,
+    /// Links made: (type id, from, to).
+    pub links: Mutex<Vec<(String, String, String)>>,
+    /// The link error to return instead, once.
+    pub link_error: Mutex<Option<JiraError>>,
+    /// Assignments: (issue key, account id).
+    pub assigned: Mutex<Vec<(String, String)>>,
+    /// Members by group id.
+    pub groups: Mutex<HashMap<String, Vec<Person>>>,
+    /// Calls to `group_members`.
+    pub member_lookups: Mutex<u32>,
+    /// Rewrites what Jira "stores", to test the check after writing.
+    #[allow(clippy::type_complexity)]
+    pub tamper: Mutex<Option<Box<dyn Fn(&mut Value) + Send>>>,
 }
 
 impl FakeJira {
@@ -86,6 +108,27 @@ impl FakeJira {
             key.into(),
             json!({"id": id, "key": key, "fields": fields, "names": {}}),
         );
+    }
+
+    /// A colleague group.
+    pub fn group(&self, id: &str, people: &[(&str, &str)]) {
+        self.groups.lock().unwrap().insert(
+            id.into(),
+            people
+                .iter()
+                .map(|(a, n)| Person {
+                    account_id: a.to_string(),
+                    name: n.to_string(),
+                })
+                .collect(),
+        );
+    }
+
+    fn stored(&self, mut v: Value) -> Value {
+        if let Some(t) = &*self.tamper.lock().unwrap() {
+            t(&mut v);
+        }
+        v
     }
 
     pub fn queries(&self) -> Vec<String> {
@@ -180,11 +223,30 @@ impl JiraApi for FakeJira {
 
     fn add_comment<'a>(&'a self, key: &'a str, body: Value) -> JiraFuture<'a, String> {
         let r = self.post(key, super::adf::to_text(&body), false);
+        if let Ok(id) = &r {
+            let stored = self.stored(body);
+            self.bodies.lock().unwrap().insert(id.clone(), stored);
+        }
         Box::pin(async move { r })
     }
 
     fn add_internal_note<'a>(&'a self, key: &'a str, text: &'a str) -> JiraFuture<'a, String> {
         let r = self.post(key, text.to_owned(), true);
+        if let Ok(id) = &r {
+            // Jira reads the note as wiki markup: escapes come out.
+            let mut plain = String::new();
+            let mut escaped = false;
+            for c in text.chars() {
+                if c == '\\' && !escaped {
+                    escaped = true;
+                    continue;
+                }
+                escaped = false;
+                plain.push(c);
+            }
+            let stored = self.stored(super::adf::from_text(&plain));
+            self.bodies.lock().unwrap().insert(id.clone(), stored);
+        }
         Box::pin(async move { r })
     }
 
@@ -218,9 +280,164 @@ impl JiraApi for FakeJira {
         }
         Box::pin(async move { err.map_or(Ok(()), Err) })
     }
+
+    fn comment<'a>(&'a self, _key: &'a str, id: &'a str) -> JiraFuture<'a, Value> {
+        let b = self.bodies.lock().unwrap().get(id).cloned();
+        Box::pin(async move {
+            b.map(|body| json!({ "id": id, "body": body }))
+                .ok_or(JiraError::NotFound)
+        })
+    }
+
+    fn issue_types<'a>(&'a self, project_id: &'a str) -> JiraFuture<'a, Vec<IssueType>> {
+        let t = self
+            .types
+            .lock()
+            .unwrap()
+            .get(project_id)
+            .cloned()
+            .unwrap_or_else(Self::default_types);
+        Box::pin(async move { Ok(t) })
+    }
+
+    fn create_issue<'a>(&'a self, body: &'a Value) -> JiraFuture<'a, Created> {
+        let err = self.write_error.lock().unwrap().take();
+        Box::pin(async move {
+            if let Some(e) = err {
+                return Err(e);
+            }
+            self.created.lock().unwrap().push(body.clone());
+            let f = &body["fields"];
+            let project_id = f["project"]["id"].as_str().unwrap_or_default().to_owned();
+            let pkey = self
+                .projects
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|p| p.id == project_id)
+                .map(|p| p.key.clone())
+                .unwrap_or_default();
+            let n = 900 + self.created.lock().unwrap().len();
+            let key = format!("{pkey}-{n}");
+            let mut fields = f.clone();
+            fields["issuetype"] = json!({ "id": f["issuetype"]["id"], "name": self
+                .issue_types_now(&project_id)
+                .into_iter()
+                .find(|t| Some(t.id.as_str()) == f["issuetype"]["id"].as_str())
+                .map(|t| t.name)
+                .unwrap_or_default() });
+            fields["project"]["key"] = json!(pkey);
+            if let Some(a) = f["assignee"]["accountId"].as_str() {
+                fields["assignee"] = json!({ "accountId": a });
+            }
+            fields["status"] = json!({ "name": "To Do" });
+            fields["issuelinks"] = json!([]);
+            let id = format!("{}", 5000 + n);
+            let issue = self.stored(json!({ "id": id, "key": key, "fields": fields, "names": {} }));
+            self.issues.lock().unwrap().insert(key.clone(), issue);
+            Ok(Created { id, key })
+        })
+    }
+
+    fn link_types(&self) -> JiraFuture<'_, Vec<LinkType>> {
+        let t = [
+            ("10000", "Blocks", "is blocked by", "blocks"),
+            ("10002", "Duplicate", "is duplicated by", "duplicates"),
+            ("10003", "Relates", "relates to", "relates to"),
+        ]
+        .iter()
+        .map(|(id, name, inward, outward)| LinkType {
+            id: id.to_string(),
+            name: name.to_string(),
+            inward: inward.to_string(),
+            outward: outward.to_string(),
+        })
+        .collect();
+        Box::pin(async move { Ok(t) })
+    }
+
+    fn link<'a>(&'a self, type_id: &'a str, from: &'a str, to: &'a str) -> JiraFuture<'a, ()> {
+        let err = self.link_error.lock().unwrap().take();
+        if err.is_none() {
+            self.links
+                .lock()
+                .unwrap()
+                .push((type_id.into(), from.into(), to.into()));
+            if let Some(i) = self.issues.lock().unwrap().get_mut(from)
+                && let Some(a) = i["fields"]["issuelinks"].as_array_mut()
+            {
+                a.push(json!({ "type": { "id": type_id }, "outwardIssue": { "key": to } }));
+            }
+        }
+        Box::pin(async move { err.map_or(Ok(()), Err) })
+    }
+
+    fn assign<'a>(&'a self, key: &'a str, account_id: &'a str) -> JiraFuture<'a, ()> {
+        let err = self.write_error.lock().unwrap().take();
+        if err.is_none() {
+            self.assigned
+                .lock()
+                .unwrap()
+                .push((key.into(), account_id.into()));
+            let mut issues = self.issues.lock().unwrap();
+            if let Some(i) = issues.get_mut(key) {
+                i["fields"]["assignee"] = json!({ "accountId": account_id });
+                let v = i.clone();
+                *i = self.stored(v);
+            }
+        }
+        Box::pin(async move { err.map_or(Ok(()), Err) })
+    }
+
+    fn group_members<'a>(&'a self, group_id: &'a str) -> JiraFuture<'a, Vec<Person>> {
+        *self.member_lookups.lock().unwrap() += 1;
+        let g = self.groups.lock().unwrap().get(group_id).cloned();
+        Box::pin(async move { g.ok_or(JiraError::NotFound) })
+    }
+
+    fn find_groups<'a>(&'a self, query: &'a str) -> JiraFuture<'a, Vec<(String, String)>> {
+        let q = query.to_lowercase();
+        let g = self
+            .groups
+            .lock()
+            .unwrap()
+            .keys()
+            .filter(|k| k.to_lowercase().contains(&q))
+            .map(|k| (k.clone(), k.clone()))
+            .collect();
+        Box::pin(async move { Ok(g) })
+    }
 }
 
 impl FakeJira {
+    fn issue_types_now(&self, project_id: &str) -> Vec<IssueType> {
+        self.types
+            .lock()
+            .unwrap()
+            .get(project_id)
+            .cloned()
+            .unwrap_or_else(Self::default_types)
+    }
+}
+
+impl FakeJira {
+    fn default_types() -> Vec<IssueType> {
+        [
+            ("1", "Task", 0),
+            ("2", "Bug", 0),
+            ("3", "Epic", 1),
+            ("4", "Sub-task", -1),
+        ]
+        .iter()
+        .map(|(id, name, level)| IssueType {
+            id: id.to_string(),
+            name: name.to_string(),
+            subtask: *level < 0,
+            hierarchy_level: *level,
+        })
+        .collect()
+    }
+
     fn post(&self, key: &str, text: String, internal: bool) -> Result<String, JiraError> {
         if let Some(e) = self.write_error.lock().unwrap().take() {
             return Err(e);

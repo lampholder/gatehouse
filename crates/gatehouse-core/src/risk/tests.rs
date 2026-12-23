@@ -32,10 +32,7 @@ fn jira(projects: &[(&str, &str)]) -> JiraScope {
         },
         projects: projects
             .iter()
-            .map(|(id, key)| JiraProjectRef {
-                id: id.to_string(),
-                key: key.to_string(),
-            })
+            .map(|(id, key)| JiraProjectRef::read(id, key))
             .collect(),
         narrow_jql: String::new(),
         linked: LinkedIssues::KeyOnly,
@@ -272,8 +269,10 @@ fn jira_comments_and_labels_are_a_way_out_only_where_outsiders_write() {
     };
     let with = |projects: &[(&str, &str)], comments: bool, set_labels: bool| {
         let mut j = jira(projects);
-        j.access.comments = comments;
-        j.access.set_labels = set_labels;
+        for p in &mut j.projects {
+            p.comment = comments;
+            p.labels = set_labels;
+        }
         j.access.labels = vec!["x".into()];
         rate(
             &Services {
@@ -306,6 +305,39 @@ fn jira_comments_and_labels_are_a_way_out_only_where_outsiders_write() {
     // A project that couldn't be checked counts.
     let r = with(&[("9", "NEW")], true, false);
     assert_eq!(r.external_communication.len(), 1);
+}
+
+#[test]
+fn new_issues_are_a_way_out_where_outsiders_write_and_never_in_a_service_desk() {
+    let desk = ProjectFlags {
+        service_desk: true,
+        ..Default::default()
+    };
+    let facts = Facts {
+        jira_flags: HashMap::from([
+            ("1".into(), flags(false)),
+            ("2".into(), desk),
+            ("3".into(), flags(true)),
+        ]),
+        ..Default::default()
+    };
+    let r = |id: &str, key: &str| {
+        let mut j = jira(&[(id, key)]);
+        j.projects[0].create = true;
+        rate(
+            &Services {
+                jira: Some(j),
+                ..Services::default()
+            },
+            &facts,
+        )
+    };
+    assert!(r("1", "PROD").external_communication.is_empty());
+    assert!(r("2", "SUP").external_communication.is_empty());
+    assert_eq!(
+        r("3", "BIZ").external_communication[0].text,
+        "new issues in BIZ, where outsiders write"
+    );
 }
 
 #[tokio::test]

@@ -11,7 +11,16 @@
 //! active profile allows edits. Jira comments are a separate matter (Jira
 //! handoff 4.4): Claude may read them, and add them when the profile allows,
 //! as internal notes in a service desk. Jira labels are only ever added
-//! from the profile's list, never removed (rework handoff 4.2).
+//! from the profile's list, never removed (rework handoff 4.2). New issues
+//! and reassigning (Jira write handoff 3) work only in projects the profile
+//! allows, and wait for the user's approval while it asks. Claude only
+//! ever sends plain text: Gatehouse builds what Jira gets. There's no tool
+//! for links to the web, watchers, attachments, transitions, moving or
+//! deleting, and none to edit an existing issue's fields.
+//!
+//! The list is the same for every profile (see above), so these tools are
+//! listed even when the profile doesn't allow them; they refuse with the
+//! reason.
 
 use serde_json::{Value, json};
 
@@ -37,13 +46,21 @@ pub mod names {
     pub const JIRA_GET_COMMENTS: &str = "jira_get_comments";
     pub const JIRA_ADD_COMMENT: &str = "jira_add_comment";
     pub const JIRA_ADD_LABELS: &str = "jira_add_labels";
+    pub const JIRA_CREATE_ISSUE: &str = "jira_create_issue";
+    pub const JIRA_REASSIGN_ISSUE: &str = "jira_reassign_issue";
+    pub const JIRA_FIND_COLLEAGUE: &str = "jira_find_colleague";
 
     /// The tools that read an item's content: what the live card counts
     /// as read.
     pub const READS: &[&str] = &[READ_FILE, JIRA_GET_ISSUE, JIRA_GET_COMMENTS];
 
     /// The tools that change Jira.
-    pub const JIRA_WRITES: &[&str] = &[JIRA_ADD_COMMENT, JIRA_ADD_LABELS];
+    pub const JIRA_WRITES: &[&str] = &[
+        JIRA_ADD_COMMENT,
+        JIRA_ADD_LABELS,
+        JIRA_CREATE_ISSUE,
+        JIRA_REASSIGN_ISSUE,
+    ];
 
     /// Whether a tool changes something, rather than only fetching. The
     /// menu bar's traffic runs the other way for these.
@@ -59,6 +76,9 @@ pub mod names {
         JIRA_GET_COMMENTS,
         JIRA_ADD_COMMENT,
         JIRA_ADD_LABELS,
+        JIRA_CREATE_ISSUE,
+        JIRA_REASSIGN_ISSUE,
+        JIRA_FIND_COLLEAGUE,
     ];
 
     /// Every Drive tool.
@@ -111,6 +131,8 @@ pub mod limits {
     pub const JQL_MAX_CHARS: u64 = 2000;
     /// Longest comment Claude may post, before the attribution line.
     pub const JIRA_COMMENT_MAX_CHARS: u64 = 10_000;
+    pub const JIRA_SUMMARY_MAX_CHARS: u64 = 255;
+    pub const JIRA_DESCRIPTION_MAX_CHARS: u64 = 20_000;
 }
 
 fn read_only() -> Value {
@@ -146,6 +168,16 @@ pub const FORBIDDEN_TOOL_WORDS: &[&str] =
 
 /// Words no Drive tool may have.
 pub const FORBIDDEN_DRIVE_TOOL_WORDS: &[&str] = &["comment"];
+
+fn mentions_prop() -> Value {
+    json!({
+        "type": "array",
+        "maxItems": 10,
+        "uniqueItems": true,
+        "items": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "description": "Colleagues' account IDs to mention. Write {@<account ID>} where each goes; any not in the text are added at the end."
+    })
+}
 
 fn key_prop() -> Value {
     json!({
@@ -403,16 +435,19 @@ pub fn tool_list() -> Vec<Value> {
         json!({
             "name": names::JIRA_ADD_COMMENT,
             "title": "Comment on a Jira issue",
-            "description": "Adds a comment to an issue in the active profile. Works only when the \
-                profile allows Jira comments. Plain text: blank lines separate paragraphs. \
-                Gatehouse adds a line saying Claude wrote it. In a service desk the comment is an \
-                internal note, which customers never see; Gatehouse checks that after posting \
-                and takes it back if it isn't. Existing comments can't be edited or deleted.",
+            "description": "Adds a comment to an issue in the active profile. Works only in projects \
+                where the profile allows comments, and may wait for the user's approval in \
+                Gatehouse. Plain text (see jira_create_issue for what's understood). Web \
+                addresses are made unclickable. Gatehouse adds a line saying Claude wrote it. In \
+                a service desk the comment is an internal note, which customers never see; \
+                Gatehouse checks that after posting and takes it back if it isn't. Existing \
+                comments can't be edited or deleted.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "key": key_prop(),
-                    "body": { "type": "string", "minLength": 1, "maxLength": limits::JIRA_COMMENT_MAX_CHARS, "description": "The comment, as plain text." }
+                    "body": { "type": "string", "minLength": 1, "maxLength": limits::JIRA_COMMENT_MAX_CHARS, "description": "The comment, as plain text." },
+                    "mentions": mentions_prop()
                 },
                 "required": ["key", "body"],
                 "additionalProperties": false
@@ -441,6 +476,83 @@ pub fn tool_list() -> Vec<Value> {
                 "additionalProperties": false
             },
             "annotations": edits(false)
+        }),
+        json!({
+            "name": names::JIRA_CREATE_ISSUE,
+            "title": "Create a Jira issue",
+            "description": "Creates an issue in a project where the active profile allows new \
+                issues, of a type it allows, up to its limit per session. Usually waits for the \
+                user's approval in Gatehouse: they see exactly what will be posted. Write plain \
+                text: a blank line starts a paragraph; lines starting \"- \" or \"1. \" make \
+                lists; ``` lines fence a code block; `code` and **bold** work. Nothing else is \
+                markup, and web addresses are made unclickable. The issue gets the label \
+                gatehouse-created. Assignee, mentions, links, parent and the other fields each \
+                need an option the profile allows only with approval; leave them out otherwise. \
+                Use jira_find_colleague for account IDs.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project": { "type": "string", "description": "The project key, such as PROD.", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,99}$" },
+                    "type": { "type": "string", "minLength": 1, "maxLength": 60, "description": "The issue type, such as Task or Bug." },
+                    "summary": { "type": "string", "minLength": 1, "maxLength": limits::JIRA_SUMMARY_MAX_CHARS },
+                    "description": { "type": "string", "maxLength": limits::JIRA_DESCRIPTION_MAX_CHARS, "description": "Plain text. Mention a colleague with {@<account ID>}." },
+                    "assignee": { "type": "string", "minLength": 1, "maxLength": 128, "description": "A colleague's account ID." },
+                    "links": {
+                        "type": "array",
+                        "maxItems": 10,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "type": { "type": "string", "enum": ["relates", "blocks", "duplicates"], "description": "The new issue relates to, blocks or duplicates the other one." },
+                                "issue": key_prop()
+                            },
+                            "required": ["type", "issue"],
+                            "additionalProperties": false
+                        }
+                    },
+                    "parent": key_prop(),
+                    "priority": { "type": "string", "minLength": 1, "maxLength": 60 },
+                    "components": { "type": "array", "maxItems": 10, "items": { "type": "string", "minLength": 1, "maxLength": 255 } },
+                    "fix_versions": { "type": "array", "maxItems": 10, "items": { "type": "string", "minLength": 1, "maxLength": 255 } },
+                    "due_date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "YYYY-MM-DD." }
+                },
+                "required": ["project", "type", "summary"],
+                "additionalProperties": false
+            },
+            "annotations": edits(false)
+        }),
+        json!({
+            "name": names::JIRA_REASSIGN_ISSUE,
+            "title": "Reassign a Jira issue",
+            "description": "Assigns an issue to a colleague. Needs the profile's Reassign option, \
+                comments allowed in the issue's project, and the user's approval in Gatehouse. \
+                Never in a service desk. Use jira_find_colleague for the account ID.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "key": key_prop(),
+                    "assignee": { "type": "string", "minLength": 1, "maxLength": 128, "description": "A colleague's account ID." }
+                },
+                "required": ["key", "assignee"],
+                "additionalProperties": false
+            },
+            "annotations": edits(false)
+        }),
+        json!({
+            "name": names::JIRA_FIND_COLLEAGUE,
+            "title": "Find a colleague in Jira",
+            "description": "Finds colleagues by name, for assigning and mentioning: only people in \
+                the colleague group the user chose in Gatehouse. Returns names and account IDs. \
+                Works only when the profile allows assigning, reassigning or mentions.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string", "minLength": 1, "maxLength": 100 }
+                },
+                "required": ["query"],
+                "additionalProperties": false
+            },
+            "annotations": read_only()
         }),
     ]
 }

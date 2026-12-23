@@ -5,6 +5,7 @@ import { Button } from "@vector-im/compound-web";
 
 import { answerChange, openChange, type ChangeView } from "./api";
 import { clock } from "./activityText";
+import { JiraChangeCard } from "./JiraChangeCard";
 
 export function ChangeCard({ c, onAnswered }: { c: ChangeView; onAnswered?: () => void }) {
   const [error, setError] = useState<string | null>(null);
@@ -73,14 +74,21 @@ export function ChangeCard({ c, onAnswered }: { c: ChangeView; onAnswered?: () =
   );
 }
 
-/** Every waiting change, newest first. */
+/** Every waiting change, newest first. Jira requests show one at a time,
+ * so only the one being shown is here. */
 export function Changes({ changes }: { changes: ChangeView[] }) {
-  if (changes.length === 0) return null;
+  const shown = changes.filter((c) => !c.timed_out && (c.jira === null || c.deadline_ms !== null || c.answer !== null));
+  if (shown.length === 0) return null;
+  const jiraWaiting = changes.filter((c) => c.jira && c.answer === null && !c.timed_out).length;
   return (
     <div className="gh-changes">
-      {[...changes].reverse().map((c) => (
-        <ChangeCard key={c.id} c={c} />
-      ))}
+      {[...shown].reverse().map((c) =>
+        c.jira && c.answer === null ? (
+          <JiraChangeCard key={c.id} c={{ ...c, jira: c.jira }} waiting={jiraWaiting} />
+        ) : (
+          <ChangeCard key={c.id} c={c} />
+        ),
+      )}
     </div>
   );
 }

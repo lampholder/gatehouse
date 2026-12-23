@@ -188,7 +188,7 @@ impl DriveService {
         let key = approvals::key(&ctx.profile.id, tool, args);
         match self.approvals.ask(key, view).await {
             Verdict::Allowed => Ok(true),
-            Verdict::Denied => {
+            Verdict::Denied | Verdict::TimedOut => {
                 Err(Done::error(DECLINED, "deny", Some("denied_by_user")).with_ids(ids))
             }
             Verdict::StillWaiting => Err(Done::error(

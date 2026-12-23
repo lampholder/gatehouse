@@ -232,11 +232,12 @@ async fn list_profiles(state: tauri::State<'_, AppState>) -> Result<ProfileList,
 async fn create_profile(
     app: AppHandle,
     state: tauri::State<'_, AppState>,
+    name: String,
 ) -> Result<Profile, String> {
     let p = state
         .services
         .profiles
-        .create()
+        .create_named(&name)
         .await
         .map_err(|e| e.to_string())?;
     state.services.profile_saved(&p);
@@ -601,6 +602,60 @@ impl From<&gatehouse_core::jira::outsiders::ProjectFlags> for JiraFlagsView {
             sampled_at: f.sample.as_ref().map(|s| s.at.to_rfc3339()),
         }
     }
+}
+
+/// The Jira group whose members Claude may assign and mention.
+#[tauri::command]
+fn jira_colleague_group(
+    state: tauri::State<'_, AppState>,
+) -> Option<gatehouse_core::settings::ColleagueGroup> {
+    state.services.settings.get().jira_colleagues
+}
+
+/// Sets the colleague group, on the signed-in site, or clears it.
+#[tauri::command]
+async fn set_jira_colleague_group(
+    state: tauri::State<'_, AppState>,
+    group: Option<JiraGroup>,
+) -> Result<(), String> {
+    use gatehouse_core::jira::JiraApi;
+    let group = match group {
+        Some(g) => {
+            let site = state.services.jira.site().ok_or("Sign in to Jira first.")?;
+            Some(gatehouse_core::settings::ColleagueGroup {
+                cloud_id: site.cloud_id,
+                group_id: g.group_id,
+                name: g.name,
+            })
+        }
+        None => None,
+    };
+    state.services.set_colleague_group(group).await
+}
+
+#[derive(Serialize, serde::Deserialize)]
+struct JiraGroup {
+    group_id: String,
+    name: String,
+}
+
+/// Groups on the signed-in site whose names contain `query`.
+#[tauri::command]
+async fn find_jira_groups(
+    state: tauri::State<'_, AppState>,
+    query: String,
+) -> Result<Vec<JiraGroup>, String> {
+    use gatehouse_core::jira::JiraApi;
+    let groups = state
+        .services
+        .jira
+        .find_groups(query.trim())
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(groups
+        .into_iter()
+        .map(|(group_id, name)| JiraGroup { group_id, name })
+        .collect())
 }
 
 /// Marks a Jira project as one where outsiders write, or undoes the mark.
@@ -1043,6 +1098,7 @@ fn start_core(app: &AppHandle) {
     tauri::async_runtime::spawn(async move {
         // A change Claude wants to make opens the tray popover, once.
         let mut shown_up_to = 0;
+        let mut alerted = false;
         while rx.changed().await.is_ok() {
             let snap = rx.borrow_and_update().clone();
             refresh_tray(&handle).await;
@@ -1057,6 +1113,11 @@ fn start_core(app: &AppHandle) {
                 shown_up_to = newest;
                 show_tray_window(&handle);
             }
+            // So does a failed check after Claude wrote to Jira, once.
+            if snap.jira_alert.is_some() && !alerted {
+                show_tray_window(&handle);
+            }
+            alerted = snap.jira_alert.is_some();
             let _ = handle.emit(STATUS_EVENT, status(&handle.state::<AppState>()));
         }
     });
@@ -1133,6 +1194,9 @@ pub fn run() {
             rate_services,
             jira_project_flags,
             jira_mark_outsiders,
+            jira_colleague_group,
+            set_jira_colleague_group,
+            find_jira_groups,
             extend_session,
             end_session,
             open_main,

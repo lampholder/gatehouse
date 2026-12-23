@@ -226,8 +226,8 @@ impl Gate {
         audit: Arc<AuditLog>,
     ) -> Self {
         Self {
+            jira: JiraService::new(core.clone(), None, Arc::new(Approvals::new(core.clone()))),
             drive: DriveService::new(core.clone(), drive),
-            jira: JiraService::new(core.clone(), None),
             core,
             sessions,
             profiles,
@@ -237,14 +237,28 @@ impl Gate {
 
     /// Replaces the approvals queue (tests use short waits).
     pub fn with_approvals(mut self, approvals: Arc<Approvals>) -> Self {
+        self.jira.approvals = approvals.clone();
         self.drive.approvals = approvals;
         self
     }
 
     /// Connects Jira. Without it, Jira's tools say Jira isn't connected.
     pub fn with_jira(mut self, api: Arc<dyn crate::jira::JiraApi>) -> Self {
-        self.jira = JiraService::new(self.core.clone(), Some(api));
+        let outsiders = self.jira.outsiders.take();
+        self.jira = JiraService::new(self.core.clone(), Some(api), self.drive.approvals.clone());
+        self.jira.outsiders = outsiders;
         self
+    }
+
+    /// Where Jira projects' outsider flags are, for the approval card.
+    pub fn with_outsiders(mut self, o: Arc<crate::jira::outsiders::OutsiderStore>) -> Self {
+        self.jira.outsiders = Some(o);
+        self
+    }
+
+    /// The Jira colleague group, from settings.
+    pub fn set_colleagues(&self, g: Option<crate::settings::ColleagueGroup>) {
+        self.jira.set_colleagues(g);
     }
 
     pub fn approvals(&self) -> &Arc<Approvals> {

@@ -104,40 +104,168 @@ impl Services {
 
 /// Jira (Jira handoff 2.2): the projects are the boundary, on one site.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "JiraScopeIn")]
 pub struct JiraScope {
     pub site: JiraSiteRef,
-    /// By id, which never changes; the key is for display and may be out
-    /// of date.
+    /// The projects Claude may read, each with what it may write there
+    /// (Jira write handoff 1.1: writing needs reading, so a project only
+    /// has write ticks if it's in this list). By id, which never changes;
+    /// the key is for display and may be out of date.
     pub projects: Vec<JiraProjectRef>,
     /// Optional JQL applied inside the projects. It can only narrow.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub narrow_jql: String,
     #[serde(default)]
     pub linked: LinkedIssues,
-    /// What Claude may change. Absent on disk while everything is off.
-    #[serde(default, skip_serializing_if = "JiraAccess::is_off")]
+    /// How writing works, wherever a project allows it.
+    #[serde(default)]
     pub access: JiraAccess,
 }
 
-/// Jira's write capabilities (Jira handoff 4.4, rework handoff 4.2).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+impl JiraScope {
+    /// Whether Claude may write anything anywhere in it.
+    pub fn writes(&self) -> bool {
+        self.projects.iter().any(JiraProjectRef::writes)
+    }
+
+    pub fn project(&self, id: &str) -> Option<&JiraProjectRef> {
+        self.projects.iter().find(|p| p.id == id)
+    }
+}
+
+/// How writing works (Jira write handoff 1.2). Which projects allow what is
+/// on each [`JiraProjectRef`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JiraAccess {
-    /// Claude may comment on issues it can read: internal notes only in a
-    /// service desk, and always with an attribution line.
-    #[serde(default)]
-    pub comments: bool,
-    /// Claude may add labels from `labels` to issues it can read. Never
+    /// The labels Claude may add where a project allows labels. Never
     /// removes or replaces one.
-    #[serde(default)]
-    pub set_labels: bool,
-    /// The labels Claude may add. Kept while Set labels is off.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub labels: Vec<String>,
+    #[serde(default)]
+    pub create: CreateRules,
+    /// Each new issue, comment and reassignment waits for the user's
+    /// approval in the menu bar. Labels don't wait.
+    #[serde(default = "yes")]
+    pub ask: bool,
+    /// What Claude may also do, only with approval. Kept while `ask` is off,
+    /// when they all count as off.
+    #[serde(default)]
+    pub with_approval: WithApproval,
+}
+
+impl Default for JiraAccess {
+    fn default() -> Self {
+        Self {
+            labels: Vec::new(),
+            create: CreateRules::default(),
+            ask: true,
+            with_approval: WithApproval::default(),
+        }
+    }
 }
 
 impl JiraAccess {
-    pub fn is_off(&self) -> bool {
-        *self == Self::default()
+    /// The approval-only options in force: none while asking is off.
+    pub fn approved(&self) -> WithApproval {
+        if self.ask {
+            self.with_approval
+        } else {
+            WithApproval::default()
+        }
+    }
+}
+
+/// New issues (Jira write handoff 1.2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreateRules {
+    /// Issue type names Claude may create, such as "Task". Only ones the
+    /// target project has can be used.
+    #[serde(default = "default_issue_types")]
+    pub types: Vec<String>,
+    /// New issues per session, at most.
+    #[serde(default = "default_max_per_session")]
+    pub max_per_session: u32,
+}
+
+impl Default for CreateRules {
+    fn default() -> Self {
+        Self {
+            types: default_issue_types(),
+            max_per_session: default_max_per_session(),
+        }
+    }
+}
+
+fn default_issue_types() -> Vec<String> {
+    vec!["Task".to_owned(), "Bug".to_owned()]
+}
+
+fn default_max_per_session() -> u32 {
+    5
+}
+
+pub const MAX_ISSUES_PER_SESSION: u32 = 50;
+pub const MAX_ISSUE_TYPES: usize = 20;
+
+/// What Claude may also do, only with the user's approval of each one
+/// (Jira write handoff 1.2). All off unless the user turns them on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WithApproval {
+    /// Assign a new issue, to a colleague.
+    pub assign_new: bool,
+    /// Reassign an existing issue, to a colleague, where Claude can comment.
+    /// Never in a service desk.
+    pub reassign: bool,
+    /// @mention colleagues in new issues and comments.
+    pub mention: bool,
+    /// Link a new issue to issues Claude can read.
+    pub link: bool,
+    /// Put a new issue under a parent in a project Claude can create in.
+    pub parent: bool,
+    /// Priority, components, fix versions and due date, on new issues.
+    pub fields: bool,
+}
+
+/// A Jira scope as stored: today's per-project permissions, or before them
+/// (profiles from Gatehouse 0.8 and older) profile-wide "comments" and
+/// "set_labels" switches, which become ticks on every project.
+#[derive(Deserialize)]
+struct JiraScopeIn {
+    site: JiraSiteRef,
+    projects: Vec<JiraProjectRef>,
+    #[serde(default)]
+    narrow_jql: String,
+    #[serde(default)]
+    linked: LinkedIssues,
+    #[serde(default)]
+    access: JiraAccessIn,
+}
+
+#[derive(Default, Deserialize)]
+struct JiraAccessIn {
+    #[serde(default)]
+    comments: bool,
+    #[serde(default)]
+    set_labels: bool,
+    #[serde(flatten)]
+    rest: JiraAccess,
+}
+
+impl From<JiraScopeIn> for JiraScope {
+    fn from(j: JiraScopeIn) -> Self {
+        let mut projects = j.projects;
+        for p in &mut projects {
+            p.comment |= j.access.comments;
+            p.labels |= j.access.set_labels;
+        }
+        Self {
+            site: j.site,
+            projects,
+            narrow_jql: j.narrow_jql,
+            linked: j.linked,
+            access: j.access.rest,
+        }
     }
 }
 
@@ -161,6 +289,33 @@ pub struct JiraSiteRef {
 pub struct JiraProjectRef {
     pub id: String,
     pub key: String,
+    /// Claude may comment here (internal notes only in a service desk),
+    /// and reassign issues with the Reassign option.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub comment: bool,
+    /// Claude may add labels from the profile's list here.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub labels: bool,
+    /// Claude may create issues here. Never in a service desk.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub create: bool,
+}
+
+impl JiraProjectRef {
+    /// Read only: no write ticks.
+    pub fn read(id: &str, key: &str) -> Self {
+        Self {
+            id: id.to_owned(),
+            key: key.to_owned(),
+            comment: false,
+            labels: false,
+            create: false,
+        }
+    }
+
+    pub fn writes(&self) -> bool {
+        self.comment || self.labels || self.create
+    }
 }
 
 /// What Claude sees of linked issues, parents and sub-tasks in projects
@@ -478,8 +633,28 @@ impl ProfileStore {
 
     /// A new, empty profile, saved straight away.
     pub async fn create(&self) -> Result<Profile, ProfileError> {
+        self.create_with(None).await
+    }
+
+    /// A new, empty profile with the name the user gave it ("Name this
+    /// profile"). The same checks as renaming: not blank, not too long, not
+    /// another live profile's name.
+    pub async fn create_named(&self, name: &str) -> Result<Profile, ProfileError> {
+        let name = valid_name(name)?;
+        self.create_with(Some(name)).await
+    }
+
+    async fn create_with(&self, name: Option<String>) -> Result<Profile, ProfileError> {
         self.mutate(|profiles| {
-            let name = unique_name(profiles, "New profile");
+            let name = match name {
+                Some(n) if name_taken(profiles, None, &n) => {
+                    return Err(ProfileError::Invalid(format!(
+                        "There's already a profile called \"{n}\"."
+                    )));
+                }
+                Some(n) => n,
+                None => unique_name(profiles, "New profile"),
+            };
             let p = Profile {
                 id: new_id("p"),
                 version: 1,
@@ -507,10 +682,7 @@ impl ProfileStore {
                 Some(_) => {}
             }
             let name = valid_name(&edit.name)?;
-            if profiles
-                .iter()
-                .any(|p| p.id != edit.id && !p.archived && p.name.eq_ignore_ascii_case(&name))
-            {
+            if name_taken(profiles, Some(&edit.id), &name) {
                 return Err(ProfileError::Invalid(format!(
                     "There's already a profile called \"{name}\"."
                 )));
@@ -844,15 +1016,41 @@ fn valid_jira(mut j: JiraScope) -> Result<Option<JiraScope>, ProfileError> {
             "\"{l}\" isn't a label Jira accepts: labels have no spaces."
         )));
     }
-    if j.access.set_labels {
+    if j.projects.iter().any(|p| p.labels) {
         if j.access.labels.is_empty() {
-            return bad("Set labels needs at least one label Claude may add.");
+            return bad("Adding labels needs at least one label Claude may add.");
         }
         if crate::jira::jql::mentions_labels(&j.narrow_jql) {
             return bad(
                 "Set labels isn't available while the narrowing search uses labels: Claude could label issues into its own reach.",
             );
         }
+    }
+    let c = &mut j.access.create;
+    let mut seen = HashSet::new();
+    c.types = std::mem::take(&mut c.types)
+        .into_iter()
+        .map(|t| t.trim().to_owned())
+        .filter(|t| !t.is_empty() && seen.insert(t.to_lowercase()))
+        .collect();
+    if c.types.len() > MAX_ISSUE_TYPES {
+        return Err(ProfileError::Invalid(format!(
+            "New issues can allow at most {MAX_ISSUE_TYPES} issue types."
+        )));
+    }
+    if c.types
+        .iter()
+        .any(|t| t.chars().count() > 60 || t.chars().any(char::is_control))
+    {
+        return bad("An issue type's name isn't valid.");
+    }
+    if !(1..=MAX_ISSUES_PER_SESSION).contains(&c.max_per_session) {
+        return Err(ProfileError::Invalid(format!(
+            "New issues per session must be between 1 and {MAX_ISSUES_PER_SESSION}."
+        )));
+    }
+    if j.projects.iter().any(|p| p.create) && c.types.is_empty() {
+        return bad("Creating issues needs at least one issue type.");
     }
     Ok((!j.projects.is_empty() || !j.narrow_jql.is_empty()).then_some(j))
 }
@@ -877,6 +1075,14 @@ fn valid_rules(rules: Vec<Rule>) -> Result<Vec<Rule>, ProfileError> {
 }
 
 /// `base`, or `base 2`, `base 3`… if a profile that isn't archived has it.
+/// Whether a live profile other than `except` is called `name` (case
+/// ignored).
+fn name_taken(profiles: &[Profile], except: Option<&str>, name: &str) -> bool {
+    profiles
+        .iter()
+        .any(|p| Some(p.id.as_str()) != except && !p.archived && p.name.eq_ignore_ascii_case(name))
+}
+
 fn unique_name(profiles: &[Profile], base: &str) -> String {
     let taken = |n: &str| {
         profiles
@@ -943,6 +1149,56 @@ mod tests {
         assert!(list.profiles.is_empty());
         // Nothing to write yet.
         assert!(!dir.path().join(FILE_NAME).exists());
+    }
+
+    #[test]
+    fn profile_wide_jira_switches_become_ticks_on_every_project() {
+        // A profile saved by Gatehouse 0.8: comments and labels were on for
+        // the whole profile.
+        let old = serde_json::json!({
+            "site": {"cloud_id": "c", "url": "https://example.atlassian.net"},
+            "projects": [{"id": "1", "key": "A"}, {"id": "2", "key": "B"}],
+            "access": {"comments": true, "set_labels": false, "labels": ["x"]}
+        });
+        let j: JiraScope = serde_json::from_value(old).unwrap();
+        assert!(
+            j.projects
+                .iter()
+                .all(|p| p.comment && !p.labels && !p.create)
+        );
+        assert_eq!(j.access.labels, ["x"]);
+        // Asking is on, and nothing is allowed only with approval.
+        assert!(j.access.ask);
+        assert_eq!(j.access.with_approval, WithApproval::default());
+        assert_eq!(j.access.create, CreateRules::default());
+        // Written in today's shape, and read back the same.
+        let v = serde_json::to_value(&j).unwrap();
+        assert!(v["access"].get("comments").is_none());
+        assert_eq!(v["projects"][0]["comment"], true);
+        assert_eq!(serde_json::from_value::<JiraScope>(v).unwrap(), j);
+        // With asking off, the approval-only options count as off.
+        let mut a = j.access.clone();
+        a.with_approval.mention = true;
+        assert!(a.approved().mention);
+        a.ask = false;
+        assert!(!a.approved().mention);
+    }
+
+    #[tokio::test]
+    async fn a_new_profile_takes_the_name_given() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = store(&dir).await;
+        let p = s.create_named("  Product research ").await.unwrap();
+        assert_eq!((p.name.as_str(), p.version), ("Product research", 1));
+        assert!(p.services.drive.rules.is_empty());
+        // Checked like a rename; nothing is created when it fails.
+        for bad in ["", "   ", "product RESEARCH", "a\nb"] {
+            assert!(
+                matches!(s.create_named(bad).await, Err(ProfileError::Invalid(_))),
+                "{bad:?}"
+            );
+        }
+        assert_eq!(s.list().await.profiles.len(), 1);
     }
 
     #[tokio::test]
@@ -1284,10 +1540,7 @@ mod tests {
             },
             projects: ids
                 .iter()
-                .map(|id| JiraProjectRef {
-                    id: id.to_string(),
-                    key: format!("K{id}"),
-                })
+                .map(|id| JiraProjectRef::read(id, &format!("K{id}")))
                 .collect(),
             narrow_jql: String::new(),
             linked: LinkedIssues::KeyOnly,

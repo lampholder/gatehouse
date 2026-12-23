@@ -84,8 +84,13 @@ impl Services {
         let outsiders = Arc::new(crate::jira::outsiders::OutsiderStore::load(dir.as_deref()));
         let drive = Arc::new(DriveClient::new(auth.clone()));
         let rater = Arc::new(
-            Rater::new(core.clone(), drive.clone(), Some(jira.clone()), outsiders)
-                .with_owners_in(dir.as_deref()),
+            Rater::new(
+                core.clone(),
+                drive.clone(),
+                Some(jira.clone()),
+                outsiders.clone(),
+            )
+            .with_owners_in(dir.as_deref()),
         );
         let settings = Arc::new(SettingsStore::load(dir.as_deref()));
         let audit = Arc::new(open_audit(
@@ -104,8 +109,10 @@ impl Services {
                 drive.clone(),
                 audit.clone(),
             )
-            .with_jira(jira.clone()),
+            .with_jira(jira.clone())
+            .with_outsiders(outsiders.clone()),
         );
+        gate.set_colleagues(settings.get().jira_colleagues);
         Self {
             core,
             auth,
@@ -149,12 +156,32 @@ impl Services {
             .await
             .map_err(|e| e.to_string())??;
         self.settings
-            .set(Settings { audit_dir: to })
+            .set(Settings {
+                audit_dir: to,
+                ..self.settings.get()
+            })
             .await
             .map_err(|e| {
                 format!("The log moved, but Gatehouse couldn't remember the choice ({e}).")
             })?;
         Ok(self.audit_folder())
+    }
+
+    /// Sets the Jira colleague group (Jira write handoff 4.5), or clears
+    /// it, and remembers the choice.
+    pub async fn set_colleague_group(
+        &self,
+        group: Option<crate::settings::ColleagueGroup>,
+    ) -> Result<(), String> {
+        self.settings
+            .set(Settings {
+                jira_colleagues: group.clone(),
+                ..self.settings.get()
+            })
+            .await
+            .map_err(|e| format!("Gatehouse couldn't save the choice ({e})."))?;
+        self.gate.set_colleagues(group);
+        Ok(())
     }
 
     /// Restores the sign-in and starts the session timer. Call once, inside

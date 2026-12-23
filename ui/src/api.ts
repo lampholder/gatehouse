@@ -38,6 +38,8 @@ export interface Status {
   jira_error: string | null;
   /** Changes Claude asked to make that wait for an answer, oldest first. */
   approvals: ChangeView[];
+  /** A check after Claude wrote to Jira failed; writes are blocked. */
+  jira_alert: string | null;
   /** The live session, if any. */
   session: SessionView | null;
   /** The audit log's hash chain (spec 7.2). */
@@ -81,7 +83,39 @@ export interface ChangeView {
   requested_at_ms: number;
   /** Answered, but Claude hasn't asked again yet. */
   answer: boolean | null;
+  /** A Jira write's card, instead of the change preview. */
+  jira: JiraCard | null;
+  /** When it's refused unless answered (ms since the epoch), once shown. */
+  deadline_ms: number | null;
+  /** Refused because the deadline passed. */
+  timed_out: boolean;
 }
+
+export interface JiraCard {
+  kind: "create" | "comment" | "reassign";
+  /** "PROD · Bug" or "PROD-12". */
+  head: string;
+  summary: string;
+  /** Exactly as it will be posted. */
+  body: string | null;
+  rows: { label: string; value: string; note: string | null }[];
+  /** "2 of 5 this session", for new issues. */
+  count: string | null;
+  /** Keys of outsider projects the session has read from. */
+  tainted_by: string[];
+}
+
+/** The Jira group whose members Claude may assign and mention. */
+export interface ColleagueGroup {
+  cloud_id: string;
+  group_id: string;
+  name: string;
+}
+export const jiraColleagueGroup = (): Promise<ColleagueGroup | null> => invoke("jira_colleague_group");
+export const setJiraColleagueGroup = (group: { group_id: string; name: string } | null): Promise<void> =>
+  invoke("set_jira_colleague_group", { group });
+export const findJiraGroups = (query: string): Promise<{ group_id: string; name: string }[]> =>
+  invoke("find_jira_groups", { query });
 
 export const answerChange = (id: number, allow: boolean): Promise<void> => invoke("answer_change", { id, allow });
 /** Opens the change's file (or folder) in Drive, in the browser. */
@@ -200,22 +234,45 @@ export interface Services {
 
 export interface JiraScope {
   site: { cloud_id: string; url: string };
-  /** By id; the key is for display and may be out of date. */
-  projects: { id: string; key: string }[];
+  /** By id; the key is for display and may be out of date. Being listed is
+   * Read; writing needs reading. */
+  projects: JiraProjectRef[];
   /** JQL inside the projects; it can only narrow. */
   narrow_jql?: string;
   /** Linked issues in other projects: their key only, or nothing. */
   linked: "key_only" | "hide";
-  /** What Claude may change. Absent while everything is off. */
-  access?: JiraAccess;
+  /** How writing works, wherever a project allows it. */
+  access: JiraAccess;
+}
+
+export interface JiraProjectRef {
+  id: string;
+  key: string;
+  /** Absent while false. Comments: internal notes only in service desks. */
+  comment?: boolean;
+  /** Add labels from the profile's list. */
+  labels?: boolean;
+  /** Create issues. Never in a service desk. */
+  create?: boolean;
+}
+
+export interface WithApproval {
+  assign_new: boolean;
+  reassign: boolean;
+  mention: boolean;
+  link: boolean;
+  parent: boolean;
+  fields: boolean;
 }
 
 export interface JiraAccess {
-  /** Comments: internal notes only in service desks. */
-  comments: boolean;
-  /** Add labels from `labels`; never remove one. */
-  set_labels: boolean;
+  /** Labels Claude may add; never removes one. Absent while empty. */
   labels?: string[];
+  create: { types: string[]; max_per_session: number };
+  /** Each new issue, comment and reassignment waits for approval. */
+  ask: boolean;
+  /** Only with approval; off while `ask` is. */
+  with_approval: WithApproval;
 }
 
 export interface DriveScope {
@@ -264,7 +321,8 @@ export interface RowView {
 }
 
 export const listProfiles = (): Promise<ProfileList> => invoke<ProfileList>("list_profiles");
-export const createProfile = (): Promise<Profile> => invoke<Profile>("create_profile");
+/** A new, empty profile with this name. */
+export const createProfile = (name: string): Promise<Profile> => invoke<Profile>("create_profile", { name });
 export const saveProfile = (p: Pick<Profile, "id" | "name" | "default_length" | "services">): Promise<Profile> =>
   invoke<Profile>("save_profile", {
     profile: {

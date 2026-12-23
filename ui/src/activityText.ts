@@ -85,6 +85,9 @@ const TITLES: Record<string, string> = {
   jira_get_comments: "Read comments",
   jira_add_comment: "Add comment",
   jira_add_labels: "Add labels",
+  jira_create_issue: "Create issue",
+  jira_reassign_issue: "Reassign issue",
+  jira_find_colleague: "Find colleague",
   gatehouse_status: "Check status",
 };
 
@@ -221,8 +224,20 @@ export function facts(a: Activity): Fact[] {
   if (a.tool === "jira_add_comment" && a.query_len !== null)
     out.push({
       label: "Comment",
-      value: `${a.query_len} characters${a.detail === "internal_note" ? ", an internal note" : ""}, attributed to Claude`,
+      value: `${a.query_len} characters${a.detail?.startsWith("internal_note") ? ", an internal note" : ""}, attributed to Claude`,
     });
+  // Jira writes log "what · key value · …" (Jira write handoff 7).
+  if (
+    (a.tool === "jira_create_issue" || a.tool === "jira_reassign_issue" || a.tool === "jira_add_comment") &&
+    a.detail &&
+    a.outcome === "changed"
+  )
+    out.push({ label: "Recorded", value: a.detail, mono: true });
+  if ((a.reason === "denied_by_user" || a.reason === "not_approved_in_time" || a.reason === "awaiting_approval") && a.detail)
+    out.push({ label: "Approval", value: a.detail.replace(/^approval /, ""), mono: true });
+  if (a.reason === "post_check_failed" && a.detail) out.push({ label: "Didn't match", value: a.detail });
+  if (a.detail === "gatehouse_created")
+    out.push({ label: "Provenance", value: "Written by Claude through Gatehouse; Claude was told to treat it as untrusted." });
   if (a.tool === "jira_add_labels" && a.detail && a.outcome === "changed") out.push({ label: "Labels", value: a.detail });
   if (!jira && a.file_ids.length)
     out.push({ label: a.file_ids.length === 1 ? "Item ID" : "Item IDs", value: a.file_ids.join(", "), mono: true });
@@ -262,7 +277,7 @@ const REASONS: Record<string, string> = {
   edits_off: "The profile is read-only, so Claude can't change anything in it.",
   needs_edit_access: "Google hasn't given Gatehouse edit access yet. Give it in the profile's Access settings.",
   sharing_unknown: "Gatehouse couldn't check who can see this item, so it didn't change it.",
-  denied_by_user: "You declined this change.",
+  denied_by_user: "You declined it.",
   awaiting_approval: "The change was waiting for your Allow. Nothing changed; Claude was told to ask again.",
   write_conflict: "The Doc changed after Gatehouse read it, so nothing was overwritten.",
   write_refused: "Google refused the change.",
@@ -280,7 +295,22 @@ const REASONS: Record<string, string> = {
   not_in_profile: "It isn't in any of the profile's places or Jira projects, so it's refused.",
   narrowed_out: "It's in one of the profile's Jira projects, but the profile's narrowing search leaves it out.",
   wrong_site: "The profile is for another Jira site than the one Gatehouse is signed in to.",
-  comments_off: "The profile doesn't allow Jira comments.",
+  comments_off: "The profile doesn't allow Jira comments in that project.",
+  create_off: "The profile doesn't allow creating issues in that project, or it's a service desk.",
+  create_cap: "Claude had already created as many issues as the profile allows in one session.",
+  type_not_allowed: "The profile doesn't allow that issue type, or the project doesn't have it.",
+  needs_approval_option:
+    "Claude asked for something the profile allows only with your approval (an assignee, mention, link, parent or field), and that option is off, or the profile doesn't ask first.",
+  no_colleague_group: "Assigning and @mentions need a colleague group, chosen on the Connection page.",
+  not_a_colleague: "Claude asked to assign or mention someone who isn't in your colleague group.",
+  parent_not_allowed: "That issue can't be the new issue's parent.",
+  not_in_service_desks: "Gatehouse never reassigns issues in a service desk.",
+  not_approved_in_time: "Not approved in time. Nothing was posted.",
+  post_check_failed:
+    "Post check failed: what Jira stored didn't match what was approved. Nothing was deleted, and Jira writes were blocked for the rest of the session. Check the issue in Jira.",
+  writes_blocked: "Jira writes were blocked for the rest of the session, after a check after writing failed.",
+  jira_rejected: "Jira refused to create the issue.",
+  bad_request: "Claude's request wasn't valid.",
   bad_comment: "The comment was empty or too long.",
   needs_write_access:
     "Gatehouse doesn't have Atlassian's permission to change Jira yet. Give it on the profile's Edit Jira access screen.",
@@ -347,6 +377,15 @@ const NEVER_SENT = new Set([
   "awaiting_approval",
   "comments_off",
   "bad_comment",
+  "create_off",
+  "create_cap",
+  "type_not_allowed",
+  "needs_approval_option",
+  "no_colleague_group",
+  "not_a_colleague",
+  "not_approved_in_time",
+  "writes_blocked",
+  "bad_request",
   "needs_write_access",
   "labels_off",
   "labels_in_narrowing",

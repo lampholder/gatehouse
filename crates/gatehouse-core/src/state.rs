@@ -34,6 +34,9 @@ pub struct Snapshot {
     pub audit: Option<crate::audit::AuditView>,
     /// Changes waiting for the user's Allow, oldest first (phase 6).
     pub approvals: Vec<crate::approvals::ChangeView>,
+    /// A check after Claude wrote to Jira failed: Jira writes are blocked
+    /// for the rest of the session, and the menu bar says why.
+    pub jira_alert: Option<String>,
 }
 
 /// Google sign-in state, as the UI and `gatehouse_status` show it.

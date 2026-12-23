@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Button } from "@vector-im/compound-web";
 
 import {
-  createProfile,
   getStatus,
   inTauri,
   listProfiles,
@@ -23,6 +22,7 @@ import { ProfilePage } from "./ProfilePage";
 import { EditDrive } from "./EditDrive";
 import { EditJira } from "./EditJira";
 import { ReauthBanner } from "./GoogleAccount";
+import { NewProfileDialog } from "./NewProfileDialog";
 
 /** The tray names pages as "profile:<id>", "activity" or "connection". */
 function pageOf(name: string): Page {
@@ -46,7 +46,8 @@ export function App() {
    * to create a profile then. */
   const [pending, setPending] = useState<Page | "new" | null>(null);
   /** A profile just created or duplicated, until the user moves on. */
-  const [fresh, setFresh] = useState<string | null>(null);
+  /** The "Name this profile" dialog is open. */
+  const [naming, setNaming] = useState(false);
   const [ratings, setRatings] = useState<Record<string, Rating>>({});
   /** The sidebar's Red pills: the same ratings as the profile pages. */
   const loadRatings = useCallback(() => {
@@ -83,22 +84,19 @@ export function App() {
 
   const go = (next: Page) => {
     if (JSON.stringify(next) === JSON.stringify(page)) return;
-    setFresh(null);
     if (dirty) setPending(next);
     else setPage(next);
   };
   const goRef = useRef(go);
   goRef.current = go;
 
-  const create = () =>
-    createProfile().then(
-      (p) => {
-        setProfiles((ps) => [...ps, p]);
-        setFresh(p.id);
-        setPage({ kind: "profile", id: p.id });
-      },
-      (e) => setProfilesError(String(e)),
-    );
+  // Ask for a name; the profile is made when you confirm.
+  const create = () => setNaming(true);
+  const created = (p: Profile) => {
+    setNaming(false);
+    setProfiles((ps) => [...ps, p]);
+    setPage({ kind: "profile", id: p.id });
+  };
 
   const discard = () => {
     const next = pending;
@@ -185,7 +183,6 @@ export function App() {
             profile={current}
             status={status}
             locked={profilesError !== null}
-            fresh={fresh === current.id}
             showVersion={page.version}
             onEdit={(service) => go({ kind: "edit", id: current.id, service })}
             onSaved={saved}
@@ -193,7 +190,6 @@ export function App() {
             onActivity={() => go({ kind: "activity", profile: current.id })}
             onDuplicated={(p) => {
               setProfiles((ps) => [...ps, p]);
-              setFresh(p.id);
               setPage({ kind: "profile", id: p.id });
             }}
           />
@@ -233,6 +229,7 @@ export function App() {
         )}
         {page.kind === "settings" && <SettingsPage />}
       </main>
+      {naming && <NewProfileDialog onClose={() => setNaming(false)} onCreated={created} />}
     </div>
   );
 }

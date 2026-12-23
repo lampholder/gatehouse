@@ -243,6 +243,9 @@ fn needs_you(s: &Snapshot) -> Option<&'static str> {
     if s.approvals.iter().any(|a| a.answer.is_none()) {
         return Some("Claude is waiting for you to allow a change");
     }
+    if s.jira_alert.is_some() {
+        return Some("a check after Claude wrote to Jira failed");
+    }
     if matches!(s.google, GoogleStatus::NeedsSignIn { .. }) {
         return Some("sign in to Google again");
     }

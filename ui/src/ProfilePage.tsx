@@ -1,12 +1,11 @@
 // A profile's page (rework handoff 2.2): a read-only description of what
 // Claude can reach. Nothing here changes access; each service's Edit access
 // opens its edit screen. Start is the one place a session begins.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, Button } from "@vector-im/compound-web";
 import OverflowIcon from "@vector-im/compound-design-tokens/assets/web/icons/overflow-horizontal";
 import PlusIcon from "@vector-im/compound-design-tokens/assets/web/icons/plus";
 import ChevronDownIcon from "@vector-im/compound-design-tokens/assets/web/icons/chevron-down";
-import CloseIcon from "@vector-im/compound-design-tokens/assets/web/icons/close";
 
 import {
   archiveProfile,
@@ -23,6 +22,7 @@ import {
 import { Menu } from "./Menu";
 import { ProfileHistory } from "./ProfileHistory";
 import { accessLine, hasDrive, hasJira, LENGTHS, servicesLine } from "./profileText";
+import { Dialog } from "./Dialog";
 import { DriveCard, JiraCard } from "./ServiceCards";
 import { SERVICES } from "./services";
 import { LENGTH_PHRASE, pastSix, useNow } from "./session";
@@ -33,7 +33,6 @@ export function ProfilePage({
   status,
   locked,
   showVersion,
-  fresh,
   onEdit,
   onSaved,
   onDuplicated,
@@ -46,8 +45,6 @@ export function ProfilePage({
   locked: boolean;
   /** Open Version history at this version (from Activity). */
   showVersion?: number;
-  /** Just created or duplicated: ask for a name straight away. */
-  fresh: boolean;
   onEdit: (service: ServiceId) => void;
   onSaved: (p: Profile) => void;
   onDuplicated: (p: Profile) => void;
@@ -59,7 +56,7 @@ export function ProfilePage({
   const [rating, setRating] = useState<Rating | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [renaming, setRenaming] = useState(fresh && !locked);
+  const [renaming, setRenaming] = useState(false);
   const [history, setHistory] = useState(showVersion !== undefined);
   const archived = !!profile.archived;
   const frozen = locked || archived;
@@ -300,41 +297,6 @@ function AddServiceCard({
       button={inner}
       items={missing.map((svc) => ({ label: svc.name, onSelect: () => onEdit(svc.id) }))}
     />
-  );
-}
-
-function Dialog({
-  title,
-  onClose,
-  children,
-  wide,
-}: {
-  title: string;
-  onClose: () => void;
-  children: React.ReactNode;
-  wide?: boolean;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const d = ref.current;
-    d?.showModal();
-    return () => d?.close();
-  }, []);
-  return (
-    <dialog
-      ref={ref}
-      className={wide ? "gh-dialog gh-dialog--wide" : "gh-dialog"}
-      aria-label={title}
-      onClose={onClose}
-    >
-      <div className="gh-dialog-head">
-        <h2 className="gh-h2">{title}</h2>
-        <button type="button" className="gh-icon-button" aria-label="Close" onClick={onClose}>
-          <CloseIcon width={20} height={20} />
-        </button>
-      </div>
-      {children}
-    </dialog>
   );
 }
 

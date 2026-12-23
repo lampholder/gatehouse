@@ -1,12 +1,16 @@
 // Connection, card 1 (Jira handoff 7, screen 06): every service Gatehouse
 // signs in to, one row each, with the account, what Gatehouse may do there,
 // and signing in and out.
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Alert, Badge, Button } from "@vector-im/compound-web";
 import InfoIcon from "@vector-im/compound-design-tokens/assets/web/icons/info";
 import PlusIcon from "@vector-im/compound-design-tokens/assets/web/icons/plus";
 
 import {
+  findJiraGroups,
+  jiraColleagueGroup,
+  setJiraColleagueGroup,
+  type ColleagueGroup,
   cancelSignIn,
   jiraCancelSignIn,
   jiraSignOut,
@@ -227,8 +231,8 @@ function JiraRow({ status }: { status: Status | null }) {
       }
       scopesTitle={
         write
-          ? "Gatehouse can read and comment on anything you can see on the site, and add labels. Your profiles decide what Claude may do."
-          : "Gatehouse can read anything you can see on the site. Changing Jira is asked for when you let a profile comment or set labels."
+          ? "Gatehouse can read and change anything you can see on the site. Your profiles decide what Claude may do."
+          : "Gatehouse can read anything you can see on the site. Changing Jira is asked for when you let a profile write."
       }
       onSignIn={startJiraSignIn}
       onSignOut={() => void out.go()}
@@ -250,7 +254,84 @@ function JiraRow({ status }: { status: Status | null }) {
         onReopen={startJiraSignIn}
         busy={out.busy}
       />
+      {j.state === "signed_in" && <ColleagueGroupPicker />}
     </ServiceRow>
+  );
+}
+
+/** The Jira group whose members Claude may assign and @mention, with
+ * approval (Jira write handoff 4.5). An email suffix isn't enough:
+ * partners and guests have accounts too. */
+function ColleagueGroupPicker() {
+  const [group, setGroup] = useState<ColleagueGroup | null>(null);
+  const [query, setQuery] = useState("");
+  const [found, setFound] = useState<{ group_id: string; name: string }[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    jiraColleagueGroup().then(setGroup, () => {});
+  }, []);
+  const search = () => {
+    if (!query.trim()) return;
+    setError(null);
+    findJiraGroups(query).then(setFound, (e) => setError(String(e)));
+  };
+  const choose = async (g: { group_id: string; name: string } | null) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await setJiraColleagueGroup(g);
+      setGroup(await jiraColleagueGroup());
+      setFound(null);
+      setQuery("");
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="gh-colleagues">
+      <div className="gh-colleagues-head">
+        <span className="gh-svc-name">Colleagues</span>
+        <span className="gh-secondary gh-small">
+          {group
+            ? `Members of ${group.name}. Claude may assign and @mention only them, and only with your approval.`
+            : "Choose the Jira group of your colleagues. Until you do, Claude can't assign, reassign or @mention anyone."}
+        </span>
+      </div>
+      <div className="gh-colleagues-row">
+        {group && (
+          <button type="button" className="gh-link" disabled={busy} onClick={() => void choose(null)}>
+            Clear
+          </button>
+        )}
+        <input
+          className="gh-jira-input"
+          placeholder={group ? "Find another group" : "Find a group, such as staff"}
+          aria-label="Find a Jira group"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && search()}
+        />
+        <Button kind="secondary" size="md" disabled={!query.trim()} onClick={search}>
+          Find
+        </Button>
+      </div>
+      {found && (
+        <ul className="gh-colleagues-found">
+          {found.length === 0 && <li className="gh-secondary gh-small">No group matches.</li>}
+          {found.map((g) => (
+            <li key={g.group_id}>
+              <button type="button" className="gh-link" disabled={busy} onClick={() => void choose(g)}>
+                {g.name}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {error && <p className="gh-note gh-note--critical gh-small">{error}</p>}
+    </div>
   );
 }
 

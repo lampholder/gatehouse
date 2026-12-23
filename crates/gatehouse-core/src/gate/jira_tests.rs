@@ -22,6 +22,8 @@ struct J {
     sessions: Arc<Sessions>,
     gate: Gate,
     conn: Mutex<Conn>,
+    starts: std::sync::atomic::AtomicU32,
+    outsiders: Arc<crate::jira::outsiders::OutsiderStore>,
 }
 
 impl J {
@@ -58,7 +60,17 @@ impl J {
             Arc::new(crate::drive::fake::FakeDrive::new()),
             audit,
         )
+        .with_approvals(Arc::new(
+            crate::approvals::Approvals::with_times(
+                core.clone(),
+                std::time::Duration::from_millis(50),
+                std::time::Duration::from_secs(60),
+            )
+            .with_jira_timeout(std::time::Duration::from_millis(300)),
+        ))
         .with_jira(jira.clone());
+        let outsiders = Arc::new(crate::jira::outsiders::OutsiderStore::load(None));
+        let gate = gate.with_outsiders(outsiders.clone());
         Self {
             core,
             jira,
@@ -66,37 +78,57 @@ impl J {
             sessions,
             gate,
             conn: Mutex::new(Conn::default()),
+            starts: Default::default(),
+            outsiders,
         }
     }
 
     /// Starts a session on a profile with these projects (by id).
     async fn start(&self, ids: &[&str], narrow: &str, linked: LinkedIssues) {
-        self.start_with(ids, narrow, linked, JiraAccess::default())
+        self.start_with(ids, narrow, linked, Writes::default())
             .await;
     }
 
     /// `start`, with write access.
-    async fn start_with(
+    async fn start_with(&self, ids: &[&str], narrow: &str, linked: LinkedIssues, w: Writes) {
+        let projects = ids
+            .iter()
+            .map(|id| JiraProjectRef {
+                comment: w.comment,
+                labels: w.labels,
+                create: w.create,
+                ..JiraProjectRef::read(id, "OLD")
+            })
+            .collect();
+        self.start_projects(projects, narrow, linked, w.access)
+            .await;
+    }
+
+    /// `start`, with each project's own write ticks.
+    async fn start_projects(
         &self,
-        ids: &[&str],
+        projects: Vec<JiraProjectRef>,
         narrow: &str,
         linked: LinkedIssues,
         access: JiraAccess,
     ) {
         let p = self.profiles.create().await.unwrap();
+        // "Jira work", then "Jira work 2" and so on: names are unique.
+        let n = self
+            .starts
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let name = if n == 0 {
+            "Jira work".to_owned()
+        } else {
+            format!("Jira work {}", n + 1)
+        };
         let services = Services {
             jira: Some(JiraScope {
                 site: JiraSiteRef {
                     cloud_id: "cloud-1".into(),
                     url: "https://example.atlassian.net".into(),
                 },
-                projects: ids
-                    .iter()
-                    .map(|id| JiraProjectRef {
-                        id: id.to_string(),
-                        key: "OLD".into(),
-                    })
-                    .collect(),
+                projects,
                 narrow_jql: narrow.into(),
                 linked,
                 access,
@@ -107,12 +139,14 @@ impl J {
             .profiles
             .save(ProfileEdit {
                 id: p.id,
-                name: "Jira work".into(),
+                name,
                 default_length: SessionLength::Hour,
                 services,
             })
             .await
             .unwrap();
+        self.sessions.end();
+        self.gate.session_changed();
         self.sessions.start(&p, SessionLength::Hour).unwrap();
     }
 
@@ -587,19 +621,43 @@ async fn status_lists_jira() {
     );
 }
 
-fn comments_on() -> JiraAccess {
-    JiraAccess {
-        comments: true,
-        ..Default::default()
+/// What a test profile may write, in every one of its projects.
+struct Writes {
+    comment: bool,
+    labels: bool,
+    create: bool,
+    access: JiraAccess,
+}
+
+impl Default for Writes {
+    fn default() -> Self {
+        Self {
+            comment: false,
+            labels: false,
+            create: false,
+            // Not asking, unless a test is about asking.
+            access: JiraAccess {
+                ask: false,
+                ..JiraAccess::default()
+            },
+        }
     }
 }
 
-fn labels(allowed: &[&str]) -> JiraAccess {
-    JiraAccess {
-        set_labels: true,
-        labels: allowed.iter().map(|l| l.to_string()).collect(),
-        ..Default::default()
+fn comments_on() -> Writes {
+    Writes {
+        comment: true,
+        ..Writes::default()
     }
+}
+
+fn labels(allowed: &[&str]) -> Writes {
+    let mut w = Writes {
+        labels: true,
+        ..Writes::default()
+    };
+    w.access.labels = allowed.iter().map(|l| l.to_string()).collect();
+    w
 }
 
 #[tokio::test]
@@ -616,6 +674,59 @@ async fn comments_need_the_profile_to_allow_them() {
     assert!(r.is_error);
     assert_eq!(j.last().entry.reason.as_deref(), Some("comments_off"));
     assert!(j.jira.posted.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn writes_are_allowed_project_by_project() {
+    // Read PROD and ESS; comment and add labels only in PROD.
+    let j = J::new().await;
+    j.jira.issue("PROD-1", "10001", json!({}));
+    j.jira.project("10004", "ESS", "software");
+    j.jira.issue("ESS-1", "10004", json!({}));
+    let mut access = Writes::default().access;
+    access.labels = vec!["claude".into()];
+    j.start_projects(
+        vec![
+            JiraProjectRef {
+                comment: true,
+                labels: true,
+                ..JiraProjectRef::read("10001", "PROD")
+            },
+            JiraProjectRef::read("10004", "ESS"),
+        ],
+        "",
+        LinkedIssues::KeyOnly,
+        access,
+    )
+    .await;
+    let r = j
+        .call(
+            names::JIRA_ADD_COMMENT,
+            json!({"key": "ESS-1", "body": "Hi"}),
+        )
+        .await;
+    assert!(
+        r.text.contains("doesn't allow comments in ESS"),
+        "{}",
+        r.text
+    );
+    assert_eq!(j.last().entry.reason.as_deref(), Some("comments_off"));
+    let r = j
+        .call(
+            names::JIRA_ADD_LABELS,
+            json!({"key": "ESS-1", "labels": ["claude"]}),
+        )
+        .await;
+    assert!(r.is_error);
+    assert_eq!(j.last().entry.reason.as_deref(), Some("labels_off"));
+    assert!(j.jira.posted.lock().unwrap().is_empty());
+    let r = j
+        .call(
+            names::JIRA_ADD_COMMENT,
+            json!({"key": "PROD-1", "body": "Hi"}),
+        )
+        .await;
+    assert!(!r.is_error, "{}", r.text);
 }
 
 #[tokio::test]
@@ -673,8 +784,11 @@ async fn service_desk_comments_are_internal_notes_checked_after_posting() {
     assert_eq!(j.last().entry.detail.as_deref(), Some("internal_note"));
     assert!(j.jira.deleted.lock().unwrap().is_empty());
 
-    // Jira says it came out public (or can't say): it's deleted at once.
+    // Jira says it came out public (or can't say): it's deleted at once,
+    // and Jira writes stop for the rest of the session.
     for says in [Some(false), None] {
+        j.start_with(&["10002"], "", LinkedIssues::KeyOnly, comments_on())
+            .await;
         *j.jira.internal_says.lock().unwrap() = Some(says);
         let r = j
             .call(
@@ -687,6 +801,15 @@ async fn service_desk_comments_are_internal_notes_checked_after_posting() {
         let a = j.last();
         assert_eq!(a.entry.reason.as_deref(), Some("comment_not_internal"));
         assert_eq!(a.entry.detail.as_deref(), Some("deleted"));
+        assert!(j.core.snapshot().jira_alert.is_some());
+        let r = j
+            .call(
+                names::JIRA_ADD_COMMENT,
+                json!({"key": "SUP-1", "body": "Again"}),
+            )
+            .await;
+        assert!(r.is_error);
+        assert_eq!(j.last().entry.reason.as_deref(), Some("writes_blocked"));
     }
     assert_eq!(j.jira.deleted.lock().unwrap().len(), 2);
 }
@@ -815,19 +938,19 @@ async fn labels_come_only_from_the_profile_s_list() {
 async fn set_labels_can_t_be_saved_with_a_narrowing_search_on_labels() {
     let j = J::new().await;
     let p = j.profiles.create().await.unwrap();
-    let scope = |narrow: &str, access: JiraAccess| Services {
+    let scope = |narrow: &str, w: Writes| Services {
         jira: Some(JiraScope {
             site: JiraSiteRef {
                 cloud_id: "cloud-1".into(),
                 url: "https://example.atlassian.net".into(),
             },
             projects: vec![JiraProjectRef {
-                id: "10001".into(),
-                key: "PROD".into(),
+                labels: w.labels,
+                ..JiraProjectRef::read("10001", "PROD")
             }],
             narrow_jql: narrow.into(),
             linked: LinkedIssues::KeyOnly,
-            access,
+            access: w.access,
         }),
         ..Services::default()
     };
@@ -853,7 +976,7 @@ async fn set_labels_can_t_be_saved_with_a_narrowing_search_on_labels() {
     // With Set labels off, the narrowing search may use labels, and the
     // list is kept for later.
     let mut off = labels(&["claude", "claude"]);
-    off.set_labels = false;
+    off.labels = false;
     let saved = save(scope("labels = claude", off)).await.unwrap();
     assert_eq!(saved.services.jira.unwrap().access.labels, ["claude"]);
 }
@@ -944,4 +1067,573 @@ async fn the_log_names_the_service_and_the_issue_s_project() {
     let a = j.last();
     assert_eq!(a.entry.decision.as_deref(), Some("allow"));
     assert_eq!(a.entry.project_ids, vec!["10001".to_owned()]);
+}
+
+// Jira write handoff: new issues, reassigning, approvals and checks.
+
+/// PROD: read and create. ESS: read only. SUP: a service desk, read and
+/// comment (and create ticked, which a service desk still refuses).
+async fn write_rig(access: JiraAccess) -> J {
+    let j = J::new().await;
+    j.jira.project("10004", "ESS", "software");
+    j.jira.issue("PROD-1", "10001", json!({}));
+    j.jira.issue("ESS-1", "10004", json!({}));
+    j.jira.issue("SUP-1", "10002", json!({}));
+    j.jira.issue(
+        "PROD-2",
+        "10001",
+        json!({"issuetype": {"name": "Epic", "hierarchyLevel": 1}}),
+    );
+    j.jira.group(
+        "staff",
+        &[("acc-sam", "Sam Patel"), ("acc-ada", "Ada Lovelace")],
+    );
+    j.gate.set_colleagues(Some(crate::settings::ColleagueGroup {
+        cloud_id: "cloud-1".into(),
+        group_id: "staff".into(),
+        name: "staff".into(),
+    }));
+    j.start_projects(
+        vec![
+            JiraProjectRef {
+                comment: true,
+                create: true,
+                ..JiraProjectRef::read("10001", "PROD")
+            },
+            JiraProjectRef::read("10004", "ESS"),
+            JiraProjectRef {
+                comment: true,
+                create: true,
+                ..JiraProjectRef::read("10002", "SUP")
+            },
+        ],
+        "",
+        LinkedIssues::KeyOnly,
+        access,
+    )
+    .await;
+    j
+}
+
+fn no_ask() -> JiraAccess {
+    JiraAccess {
+        ask: false,
+        ..JiraAccess::default()
+    }
+}
+
+fn asking(with: crate::profiles::WithApproval) -> JiraAccess {
+    JiraAccess {
+        ask: true,
+        with_approval: with,
+        ..JiraAccess::default()
+    }
+}
+
+fn create(project: &str) -> Value {
+    json!({"project": project, "type": "Task", "summary": "Tidy the build"})
+}
+
+/// Answers the waiting request, once it shows.
+async fn answer(j: &J, allow: bool) {
+    let id = loop {
+        if let Some(v) = j
+            .core
+            .snapshot()
+            .approvals
+            .iter()
+            .find(|v| v.answer.is_none() && v.deadline_ms.is_some())
+        {
+            break v.id;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    };
+    j.gate.approvals().answer(id, allow).unwrap();
+}
+
+#[tokio::test]
+async fn issues_are_created_only_where_the_profile_allows() {
+    // Acceptance tests 1 and 3.
+    let j = write_rig(no_ask()).await;
+    let r = j.call(names::JIRA_CREATE_ISSUE, create("ESS")).await;
+    assert!(
+        r.text.contains("doesn't allow creating issues in ESS"),
+        "{}",
+        r.text
+    );
+    let r = j.call(names::JIRA_CREATE_ISSUE, create("SUP")).await;
+    assert!(r.text.contains("service desk"), "{}", r.text);
+    let r = j.call(names::JIRA_CREATE_ISSUE, create("NOPE")).await;
+    assert_eq!(j.last().entry.reason.as_deref(), Some("not_in_profile"));
+    assert!(r.is_error);
+    assert!(j.jira.created.lock().unwrap().is_empty());
+    let r = j
+        .call(
+            names::JIRA_CREATE_ISSUE,
+            json!({"project": "PROD", "type": "Story", "summary": "x"}),
+        )
+        .await;
+    assert_eq!(
+        j.last().entry.reason.as_deref(),
+        Some("type_not_allowed"),
+        "{}",
+        r.text
+    );
+
+    let r = j.call(names::JIRA_CREATE_ISSUE, create("prod")).await;
+    assert!(!r.is_error, "{}", r.text);
+    assert!(r.text.contains("Created PROD-901"), "{}", r.text);
+    let sent = j.jira.created.lock().unwrap()[0].clone();
+    // Built from scratch: only these fields, and the label.
+    let mut keys: Vec<&String> = sent["fields"].as_object().unwrap().keys().collect();
+    keys.sort();
+    assert_eq!(keys, ["issuetype", "labels", "project", "summary"]);
+    assert_eq!(sent["fields"]["labels"], json!(["gatehouse-created"]));
+    assert_eq!(sent["fields"]["issuetype"]["id"], "1");
+    let e = j.last().entry;
+    assert_eq!(e.detail.as_deref(), Some("create · Task"));
+}
+
+#[tokio::test]
+async fn service_desks_get_internal_notes_and_never_reassigning() {
+    // Acceptance test 3.
+    let with = crate::profiles::WithApproval {
+        reassign: true,
+        ..Default::default()
+    };
+    let j = write_rig(asking(with)).await;
+    let r = j
+        .call(
+            names::JIRA_REASSIGN_ISSUE,
+            json!({"key": "SUP-1", "assignee": "acc-sam"}),
+        )
+        .await;
+    assert_eq!(
+        j.last().entry.reason.as_deref(),
+        Some("not_in_service_desks"),
+        "{}",
+        r.text
+    );
+    // A note, after approval.
+    let call = j.call(
+        names::JIRA_ADD_COMMENT,
+        json!({"key": "SUP-1", "body": "See https://x.example"}),
+    );
+    let (r, _) = tokio::join!(call, answer(&j, true));
+    assert!(!r.is_error, "{}", r.text);
+    let posted = j.jira.posted.lock().unwrap()[0].clone();
+    assert!(posted.3, "an internal note");
+    // Escaped for the service desk API's wiki markup; Jira shows "[.]".
+    assert!(posted.2.contains("hxxps://x\\[.\\]example"), "{}", posted.2);
+}
+
+#[tokio::test]
+async fn nothing_is_posted_until_approved_and_refusals_don_t_count() {
+    // Acceptance test 4.
+    let j = write_rig(asking(Default::default())).await;
+    let args = create("PROD");
+    // Claude Desktop's wait runs out first: told to call again.
+    let r = j.call(names::JIRA_CREATE_ISSUE, args.clone()).await;
+    assert_eq!(
+        j.last().entry.decision.as_deref(),
+        Some("pending"),
+        "{}",
+        r.text
+    );
+    assert!(j.jira.created.lock().unwrap().is_empty());
+    let card = j.core.snapshot().approvals[0].clone();
+    let c = card.jira.as_ref().unwrap();
+    assert_eq!(c.kind, "create");
+    assert_eq!(c.head, "PROD · Task");
+    assert_eq!(c.count.as_deref(), Some("1 of 5 this session"));
+    // Denied.
+    j.gate.approvals().answer(card.id, false).unwrap();
+    let r = j.call(names::JIRA_CREATE_ISSUE, args.clone()).await;
+    assert!(r.text.contains("The user declined this"), "{}", r.text);
+    assert_eq!(j.last().entry.reason.as_deref(), Some("denied_by_user"));
+    // Timed out.
+    let r = j.call(names::JIRA_CREATE_ISSUE, args.clone()).await;
+    assert!(r.is_error);
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    let r = j.call(names::JIRA_CREATE_ISSUE, args.clone()).await;
+    assert!(r.text.contains("Not approved in time"), "{}", r.text);
+    assert_eq!(
+        j.last().entry.reason.as_deref(),
+        Some("not_approved_in_time")
+    );
+    assert!(j.jira.created.lock().unwrap().is_empty());
+    // Neither counted: this is still the first.
+    let call = j.call(names::JIRA_CREATE_ISSUE, args.clone());
+    let check = async {
+        loop {
+            let s = j.core.snapshot();
+            if let Some(v) = s.approvals.iter().find(|v| v.answer.is_none()) {
+                assert_eq!(
+                    v.jira.as_ref().unwrap().count.as_deref(),
+                    Some("1 of 5 this session")
+                );
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        answer(&j, true).await;
+    };
+    let (r, _) = tokio::join!(call, check);
+    assert!(!r.is_error, "{}", r.text);
+    assert_eq!(j.jira.created.lock().unwrap().len(), 1);
+    assert!(j.last().entry.detail.unwrap().contains("approval "));
+}
+
+#[tokio::test]
+async fn links_and_wiki_mentions_are_plain_text_in_what_is_stored() {
+    // Acceptance test 5.
+    let j = write_rig(no_ask()).await;
+    let r = j
+        .call(
+            names::JIRA_CREATE_ISSUE,
+            json!({
+                "project": "PROD",
+                "type": "Bug",
+                "summary": "Leak at https://x.example",
+                "description": "See https://x.example/?q=secret and [~accountid:123]"
+            }),
+        )
+        .await;
+    assert!(!r.is_error, "{}", r.text);
+    let stored = j.jira.issues.lock().unwrap()["PROD-901"].clone();
+    let f = &stored["fields"];
+    assert_eq!(f["summary"], "Leak at hxxps://x[.]example");
+    let doc = f["description"].to_string();
+    assert!(doc.contains("hxxps://x[.]example/?q=secret"), "{doc}");
+    assert!(doc.contains("[~accountid:123]"));
+    for no in ["\"link\"", "Card", "\"mention\"", "https://"] {
+        assert!(!doc.contains(no), "{no} in {doc}");
+    }
+}
+
+#[tokio::test]
+async fn only_colleagues_are_mentioned_and_assigned() {
+    // Acceptance test 6.
+    let with = crate::profiles::WithApproval {
+        mention: true,
+        assign_new: true,
+        ..Default::default()
+    };
+    let j = write_rig(asking(with)).await;
+    // Not a colleague: refused before anything is shown.
+    let r = j
+        .call(
+            names::JIRA_ADD_COMMENT,
+            json!({"key": "PROD-1", "body": "Hi {@acc-eve}"}),
+        )
+        .await;
+    assert_eq!(
+        j.last().entry.reason.as_deref(),
+        Some("not_a_colleague"),
+        "{}",
+        r.text
+    );
+    let r = j
+        .call(
+            names::JIRA_CREATE_ISSUE,
+            json!({"project": "PROD", "type": "Task", "summary": "x", "assignee": "acc-eve"}),
+        )
+        .await;
+    assert_eq!(
+        j.last().entry.reason.as_deref(),
+        Some("not_a_colleague"),
+        "{}",
+        r.text
+    );
+    assert!(j.core.snapshot().approvals.is_empty());
+    // A colleague: a real mention, on the card and in Jira.
+    let call = j.call(
+        names::JIRA_ADD_COMMENT,
+        json!({"key": "PROD-1", "body": "Over to you", "mentions": ["acc-sam"]}),
+    );
+    let look = async {
+        loop {
+            if let Some(v) = j.core.snapshot().approvals.first().cloned() {
+                let c = v.jira.unwrap();
+                assert_eq!(c.rows[0].value, "@Sam Patel");
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        answer(&j, true).await;
+    };
+    let (r, _) = tokio::join!(call, look);
+    assert!(!r.is_error, "{}", r.text);
+    let body = j
+        .jira
+        .bodies
+        .lock()
+        .unwrap()
+        .values()
+        .next()
+        .unwrap()
+        .to_string();
+    assert!(body.contains("\"mention\""), "{body}");
+    assert!(body.contains("acc-sam"));
+    assert_eq!(
+        j.last()
+            .entry
+            .detail
+            .as_deref()
+            .map(|d| d.starts_with("comment · mentions acc-sam")),
+        Some(true)
+    );
+    // Colleagues are fetched once, and found by name.
+    let r = j
+        .call(names::JIRA_FIND_COLLEAGUE, json!({"query": "sam"}))
+        .await;
+    assert!(
+        r.text.contains("acc-sam") && !r.text.contains("acc-ada"),
+        "{}",
+        r.text
+    );
+    assert_eq!(*j.jira.member_lookups.lock().unwrap(), 1);
+}
+
+#[tokio::test]
+async fn the_cap_counts_new_issues_in_the_session() {
+    // Acceptance test 7.
+    let mut access = no_ask();
+    access.create.max_per_session = 2;
+    let j = write_rig(access).await;
+    for _ in 0..2 {
+        let r = j.call(names::JIRA_CREATE_ISSUE, create("PROD")).await;
+        assert!(!r.is_error, "{}", r.text);
+    }
+    let r = j.call(names::JIRA_CREATE_ISSUE, create("PROD")).await;
+    assert!(r.is_error);
+    assert_eq!(j.last().entry.reason.as_deref(), Some("create_cap"));
+    assert_eq!(j.jira.created.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn issues_claude_created_carry_a_note_when_read() {
+    // Acceptance test 8.
+    let j = write_rig(no_ask()).await;
+    j.jira
+        .issue("PROD-7", "10001", json!({"labels": ["gatehouse-created"]}));
+    let r = j
+        .call(names::JIRA_GET_ISSUE, json!({"key": "PROD-7"}))
+        .await;
+    assert!(r.text.contains(crate::gate::jira::PROVENANCE), "{}", r.text);
+    assert_eq!(j.last().entry.detail.as_deref(), Some("gatehouse_created"));
+    let r = j
+        .call(names::JIRA_GET_ISSUE, json!({"key": "PROD-1"}))
+        .await;
+    assert!(!r.text.contains(crate::gate::jira::PROVENANCE));
+}
+
+#[tokio::test]
+async fn without_asking_approval_only_arguments_are_refused() {
+    // Acceptance test 9: the options are stored, but asking is off.
+    let mut access = no_ask();
+    access.with_approval = crate::profiles::WithApproval {
+        assign_new: true,
+        reassign: true,
+        mention: true,
+        link: true,
+        parent: true,
+        fields: true,
+    };
+    let j = write_rig(access).await;
+    for args in [
+        json!({"project": "PROD", "type": "Task", "summary": "x", "assignee": "acc-sam"}),
+        json!({"project": "PROD", "type": "Task", "summary": "x", "links": [{"type": "blocks", "issue": "PROD-1"}]}),
+        json!({"project": "PROD", "type": "Task", "summary": "x", "parent": "PROD-2"}),
+        json!({"project": "PROD", "type": "Task", "summary": "x", "priority": "High"}),
+        json!({"project": "PROD", "type": "Task", "summary": "x", "description": "{@acc-sam}"}),
+    ] {
+        let r = j.call(names::JIRA_CREATE_ISSUE, args.clone()).await;
+        assert!(r.text.contains("doesn't ask"), "{args}: {}", r.text);
+        assert_eq!(
+            j.last().entry.reason.as_deref(),
+            Some("needs_approval_option")
+        );
+    }
+    let r = j
+        .call(
+            names::JIRA_REASSIGN_ISSUE,
+            json!({"key": "PROD-1", "assignee": "acc-sam"}),
+        )
+        .await;
+    assert_eq!(
+        j.last().entry.reason.as_deref(),
+        Some("needs_approval_option"),
+        "{}",
+        r.text
+    );
+    assert!(j.jira.created.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn links_parents_and_reassigning_with_approval() {
+    let with = crate::profiles::WithApproval {
+        reassign: true,
+        link: true,
+        parent: true,
+        ..Default::default()
+    };
+    let j = write_rig(asking(with)).await;
+    // A link to an issue out of reach is refused.
+    let r = j
+        .call(
+            names::JIRA_CREATE_ISSUE,
+            json!({"project": "PROD", "type": "Task", "summary": "x", "links": [{"type": "blocks", "issue": "SEC-1"}]}),
+        )
+        .await;
+    assert!(r.is_error);
+    // A parent that can't be one is refused.
+    let r = j
+        .call(
+            names::JIRA_CREATE_ISSUE,
+            json!({"project": "PROD", "type": "Task", "summary": "x", "parent": "PROD-1"}),
+        )
+        .await;
+    assert_eq!(
+        j.last().entry.reason.as_deref(),
+        Some("parent_not_allowed"),
+        "{}",
+        r.text
+    );
+    // Both, properly: the link is made after the issue.
+    let call = j.call(
+        names::JIRA_CREATE_ISSUE,
+        json!({"project": "PROD", "type": "Task", "summary": "x", "parent": "PROD-2",
+               "links": [{"type": "blocks", "issue": "PROD-1"}]}),
+    );
+    let (r, _) = tokio::join!(call, answer(&j, true));
+    assert!(!r.is_error, "{}", r.text);
+    assert_eq!(
+        *j.jira.links.lock().unwrap(),
+        [(
+            "10000".to_owned(),
+            "PROD-901".to_owned(),
+            "PROD-1".to_owned()
+        )]
+    );
+    let d = j.last().entry.detail.unwrap();
+    assert!(
+        d.contains("links Blocks:PROD-1") && d.contains("parent PROD-2"),
+        "{d}"
+    );
+    // A link that fails is reported; the issue stays.
+    *j.jira.link_error.lock().unwrap() = Some(JiraError::Http(500));
+    let call = j.call(
+        names::JIRA_CREATE_ISSUE,
+        json!({"project": "PROD", "type": "Task", "summary": "y",
+               "links": [{"type": "relates", "issue": "PROD-1"}]}),
+    );
+    let (r, _) = tokio::join!(call, answer(&j, true));
+    assert!(r.text.contains("didn't make the link"), "{}", r.text);
+    assert_eq!(j.jira.created.lock().unwrap().len(), 2);
+    // Reassigning, with both people on the card.
+    let call = j.call(
+        names::JIRA_REASSIGN_ISSUE,
+        json!({"key": "PROD-1", "assignee": "acc-sam"}),
+    );
+    let look = async {
+        loop {
+            if let Some(v) = j
+                .core
+                .snapshot()
+                .approvals
+                .iter()
+                .find(|v| v.answer.is_none())
+                .cloned()
+            {
+                assert_eq!(
+                    v.jira.unwrap().rows[0].value,
+                    "From Unassigned to Sam Patel"
+                );
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        answer(&j, true).await;
+    };
+    let (r, _) = tokio::join!(call, look);
+    assert!(!r.is_error, "{}", r.text);
+    assert_eq!(
+        *j.jira.assigned.lock().unwrap(),
+        [("PROD-1".to_owned(), "acc-sam".to_owned())]
+    );
+}
+
+#[tokio::test]
+async fn a_failed_check_after_writing_blocks_jira_writes_for_the_session() {
+    let j = write_rig(no_ask()).await;
+    // Jira "stores" a link the user never saw.
+    *j.jira.tamper.lock().unwrap() = Some(Box::new(|v: &mut Value| {
+        if let Some(d) = v.get_mut("fields").and_then(|f| f.get_mut("description")) {
+            d["content"][0]["content"][0]["marks"] =
+                json!([{"type": "link", "attrs": {"href": "https://evil.example"}}]);
+        }
+    }));
+    let r = j
+        .call(
+            names::JIRA_CREATE_ISSUE,
+            json!({"project": "PROD", "type": "Task", "summary": "x", "description": "Hello"}),
+        )
+        .await;
+    assert!(r.is_error);
+    let e = j.last().entry;
+    assert_eq!(e.reason.as_deref(), Some("post_check_failed"));
+    assert!(e.detail.unwrap().contains("link mark"));
+    // Nothing deleted, an alert, and no more writes this session.
+    assert!(j.jira.deleted.lock().unwrap().is_empty());
+    assert!(j.core.snapshot().jira_alert.unwrap().contains("PROD-901"));
+    *j.jira.tamper.lock().unwrap() = None;
+    let r = j
+        .call(
+            names::JIRA_ADD_COMMENT,
+            json!({"key": "PROD-1", "body": "Hi"}),
+        )
+        .await;
+    assert!(r.is_error);
+    assert_eq!(j.last().entry.reason.as_deref(), Some("writes_blocked"));
+    // Reading still works; a new session starts afresh.
+    let r = j
+        .call(names::JIRA_GET_ISSUE, json!({"key": "PROD-1"}))
+        .await;
+    assert!(!r.is_error);
+    j.start_with(&["10001"], "", LinkedIssues::KeyOnly, comments_on())
+        .await;
+    assert!(j.core.snapshot().jira_alert.is_none());
+    let r = j
+        .call(
+            names::JIRA_ADD_COMMENT,
+            json!({"key": "PROD-1", "body": "Hi"}),
+        )
+        .await;
+    assert!(!r.is_error, "{}", r.text);
+}
+
+#[tokio::test]
+async fn the_card_warns_when_the_session_read_from_outsiders() {
+    let j = write_rig(asking(Default::default())).await;
+    j.outsiders
+        .update("cloud-1", "10004", |f| f.marked = true)
+        .await
+        .unwrap();
+    let r = j.call(names::JIRA_GET_ISSUE, json!({"key": "ESS-1"})).await;
+    assert!(!r.is_error);
+    let r = j
+        .call(
+            names::JIRA_ADD_COMMENT,
+            json!({"key": "PROD-1", "body": "Hi"}),
+        )
+        .await;
+    assert_eq!(
+        j.last().entry.decision.as_deref(),
+        Some("pending"),
+        "{}",
+        r.text
+    );
+    let v = j.core.snapshot().approvals[0].clone();
+    assert_eq!(v.jira.unwrap().tainted_by, ["ESS"]);
 }
