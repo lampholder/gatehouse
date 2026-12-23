@@ -1008,7 +1008,7 @@ outsiders write (Q4); the outsider switch stays on the Jira edit screen
   `GATEHOUSE_JIRA_SERVICE_DESK=1` (0.8.1 on), and "Give permission" on the
   Jira edit screen.
 
-## Unreleased: Jira writes (Jira write handoff)
+## 0.9.0: Jira writes (Jira write handoff)
 
 - **Per project:** each Jira project in a profile has Read, Comment,
   Labels and Create. Writing needs reading: unticking Read clears the row.
@@ -1060,7 +1060,7 @@ Where this differs from the handoff, the code's existing behaviour won:
 - "Approval shown" isn't logged as its own marker; the waiting call's
   entry ("pending") carries the approval id.
 
-## Unreleased: naming a new profile
+## 0.9.0: naming a new profile
 
 - The sidebar's + opens "Name this profile". Nothing is created until you
   press Create, so Cancel leaves no stray "New profile". The name is
